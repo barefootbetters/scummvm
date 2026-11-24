@@ -19,8 +19,8 @@
  *
  */
 
-#ifndef TERRAGLYPH_INVENTORY_H
-#define TERRAGLYPH_INVENTORY_H
+#ifndef TERRAGLYPH_GRAPHICS_INVENTORY_H
+#define TERRAGLYPH_GRAPHICS_INVENTORY_H
 
 #include "common/array.h"
 #include "common/formats/ini-file.h"
@@ -272,4 +272,4 @@ private:
 
 } // End of namespace Terraglyph
 
-#endif // TERRAGLYPH_INVENTORY_H
+#endif // TERRAGLYPH_GRAPHICS_INVENTORY_H

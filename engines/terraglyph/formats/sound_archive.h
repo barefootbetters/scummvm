@@ -19,8 +19,8 @@
  *
  */
 
-#ifndef TERRAGLYPH_SOUND_ARCHIVE_H
-#define TERRAGLYPH_SOUND_ARCHIVE_H
+#ifndef TERRAGLYPH_FORMATS_SOUND_ARCHIVE_H
+#define TERRAGLYPH_FORMATS_SOUND_ARCHIVE_H
 
 #include "common/array.h"
 #include "common/hash-str.h"
@@ -94,4 +94,4 @@ private:
 
 } // End of namespace Terraglyph
 
-#endif // TERRAGLYPH_SOUND_ARCHIVE_H
+#endif // TERRAGLYPH_FORMATS_SOUND_ARCHIVE_H

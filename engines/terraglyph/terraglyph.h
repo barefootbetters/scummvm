@@ -19,8 +19,8 @@
  *
  */
 
-#ifndef TERRAGLYPH_H
-#define TERRAGLYPH_H
+#ifndef TERRAGLYPH_TERRAGLYPH_H
+#define TERRAGLYPH_TERRAGLYPH_H
 
 #include "common/scummsys.h"
 #include "common/error.h"
@@ -81,7 +81,7 @@ private:
 	void checkOptionsCredits();
 	void checkAccusation();
 	void checkMusicFade();
-	// Each room's profile section (room_setup.cpp).
+	// Each room's profile section (setup.cpp).
 	void saveRoomKeys(Common::INIFile &profile);
 	void loadRoomKeys(const Common::INIFile &profile);
 	void checkRoomSetup();   // story_check.cpp
@@ -173,7 +173,7 @@ private:
 	/** The button came up at @p p: the room's class sees it over the sprite there, unless input is held. */
 	bool handleRelease(const Common::Point &p);
 
-	// Room classes (room_class.h), built once per room name and kept, as the
+	// Room classes (class.h), built once per room name and kept, as the
 	// original's factory builds them when the game starts.
 	Common::HashMap<Common::String, RoomClass *> _roomClasses;
 	RoomClass *_roomClass = nullptr;
@@ -279,7 +279,7 @@ public:
 	Common::String getFirstGameRoom() const;
 	/** The class of @p room, built on first use, or nullptr for the base class. */
 	RoomClass *getRoomClass(const Common::String &room);
-	/** The game's music (room_setup.h). */
+	/** The game's music (setup.h). */
 	Music *getMusic() const { return _music; }
 	/** Whether @p name is one of ClueOwners0-4 (game +0xD8, 0x40A870). */
 	bool isClueOwner(const Common::String &name) const;
@@ -464,4 +464,4 @@ extern TerraglyphEngine *g_engine;
 
 } // End of namespace Terraglyph
 
-#endif // TERRAGLYPH_H
+#endif // TERRAGLYPH_TERRAGLYPH_H

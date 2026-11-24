@@ -19,8 +19,8 @@
  *
  */
 
-#ifndef TERRAGLYPH_ROOM_SCRIPT_H
-#define TERRAGLYPH_ROOM_SCRIPT_H
+#ifndef TERRAGLYPH_ROOMS_SCRIPT_H
+#define TERRAGLYPH_ROOMS_SCRIPT_H
 
 #include "common/array.h"
 #include "common/formats/ini-file.h"
@@ -397,4 +397,4 @@ private:
 
 } // End of namespace Terraglyph
 
-#endif // TERRAGLYPH_ROOM_SCRIPT_H
+#endif // TERRAGLYPH_ROOMS_SCRIPT_H

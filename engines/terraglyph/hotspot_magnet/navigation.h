@@ -19,8 +19,8 @@
  *
  */
 
-#ifndef TERRAGLYPH_HOTSPOT_MAGNET_H
-#define TERRAGLYPH_HOTSPOT_MAGNET_H
+#ifndef TERRAGLYPH_HOTSPOT_MAGNET_NAVIGATION_H
+#define TERRAGLYPH_HOTSPOT_MAGNET_NAVIGATION_H
 
 #include "common/array.h"
 #include "common/rect.h"

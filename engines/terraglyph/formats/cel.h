@@ -19,8 +19,8 @@
  *
  */
 
-#ifndef TERRAGLYPH_CEL_H
-#define TERRAGLYPH_CEL_H
+#ifndef TERRAGLYPH_FORMATS_CEL_H
+#define TERRAGLYPH_FORMATS_CEL_H
 
 #include "common/array.h"
 #include "common/str.h"
@@ -103,4 +103,4 @@ void checkAllCels(const ArtArchive &art);
 
 } // End of namespace Terraglyph
 
-#endif // TERRAGLYPH_CEL_H
+#endif // TERRAGLYPH_FORMATS_CEL_H

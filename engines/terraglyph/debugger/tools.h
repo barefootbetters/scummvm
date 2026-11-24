@@ -19,8 +19,8 @@
  *
  */
 
-#ifndef TERRAGLYPH_DEBUG_TOOLS_H
-#define TERRAGLYPH_DEBUG_TOOLS_H
+#ifndef TERRAGLYPH_DEBUGGER_TOOLS_H
+#define TERRAGLYPH_DEBUGGER_TOOLS_H
 
 #include "terraglyph/graphics/room.h"
 
@@ -37,4 +37,4 @@ uint16 blendHitColor(uint16 pixel, uint16 color);
 
 } // End of namespace Terraglyph
 
-#endif // TERRAGLYPH_DEBUG_TOOLS_H
+#endif // TERRAGLYPH_DEBUGGER_TOOLS_H
