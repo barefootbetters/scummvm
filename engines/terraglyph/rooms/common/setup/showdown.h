@@ -19,10 +19,10 @@
  *
  */
 
-#ifndef TERRAGLYPH_ROOMS_SHOWDOWN_SETUP_H
-#define TERRAGLYPH_ROOMS_SHOWDOWN_SETUP_H
+#ifndef TERRAGLYPH_ROOMS_COMMON_SETUP_SHOWDOWN_H
+#define TERRAGLYPH_ROOMS_COMMON_SETUP_SHOWDOWN_H
 
-#include "terraglyph/rooms/common/setup/room_setup.h"
+#include "terraglyph/rooms/common/setup/setup.h"
 
 namespace Terraglyph {
 

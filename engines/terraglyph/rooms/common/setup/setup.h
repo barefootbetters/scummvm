@@ -19,8 +19,8 @@
  *
  */
 
-#ifndef TERRAGLYPH_ROOM_SETUP_H
-#define TERRAGLYPH_ROOM_SETUP_H
+#ifndef TERRAGLYPH_ROOMS_COMMON_SETUP_SETUP_H
+#define TERRAGLYPH_ROOMS_COMMON_SETUP_SETUP_H
 
 #include "common/hashmap.h"
 #include "common/str.h"
@@ -82,4 +82,4 @@ private:
 
 } // End of namespace Terraglyph
 
-#endif // TERRAGLYPH_ROOM_SETUP_H
+#endif // TERRAGLYPH_ROOMS_COMMON_SETUP_SETUP_H

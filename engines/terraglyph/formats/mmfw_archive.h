@@ -19,8 +19,8 @@
  *
  */
 
-#ifndef TERRAGLYPH_MMFW_ARCHIVE_H
-#define TERRAGLYPH_MMFW_ARCHIVE_H
+#ifndef TERRAGLYPH_FORMATS_MMFW_ARCHIVE_H
+#define TERRAGLYPH_FORMATS_MMFW_ARCHIVE_H
 
 #include "common/archive.h"
 #include "common/array.h"
@@ -119,4 +119,4 @@ private:
 
 } // End of namespace Terraglyph
 
-#endif // TERRAGLYPH_MMFW_ARCHIVE_H
+#endif // TERRAGLYPH_FORMATS_MMFW_ARCHIVE_H

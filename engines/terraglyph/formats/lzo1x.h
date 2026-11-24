@@ -19,8 +19,8 @@
  *
  */
 
-#ifndef TERRAGLYPH_LZO1X_H
-#define TERRAGLYPH_LZO1X_H
+#ifndef TERRAGLYPH_FORMATS_LZO1X_H
+#define TERRAGLYPH_FORMATS_LZO1X_H
 
 #include "common/scummsys.h"
 
@@ -37,4 +37,4 @@ const char *decompressLzo1x(const byte *src, uint32 srcSize, byte *dst, uint32 d
 
 } // End of namespace Terraglyph
 
-#endif // TERRAGLYPH_LZO1X_H
+#endif // TERRAGLYPH_FORMATS_LZO1X_H

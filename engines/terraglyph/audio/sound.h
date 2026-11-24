@@ -19,8 +19,8 @@
  *
  */
 
-#ifndef TERRAGLYPH_SOUND_H
-#define TERRAGLYPH_SOUND_H
+#ifndef TERRAGLYPH_AUDIO_SOUND_H
+#define TERRAGLYPH_AUDIO_SOUND_H
 
 #include "audio/mixer.h"
 #include "common/array.h"
@@ -179,4 +179,4 @@ private:
 
 } // End of namespace Terraglyph
 
-#endif // TERRAGLYPH_SOUND_H
+#endif // TERRAGLYPH_AUDIO_SOUND_H

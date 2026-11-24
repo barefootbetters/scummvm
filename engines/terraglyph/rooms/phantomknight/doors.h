@@ -19,10 +19,10 @@
  *
  */
 
-#ifndef TERRAGLYPH_DOORS_ROOMS_H
-#define TERRAGLYPH_DOORS_ROOMS_H
+#ifndef TERRAGLYPH_ROOMS_PHANTOMKNIGHT_DOORS_H
+#define TERRAGLYPH_ROOMS_PHANTOMKNIGHT_DOORS_H
 
-#include "terraglyph/rooms/room_class.h"
+#include "terraglyph/rooms/class.h"
 
 namespace Terraglyph {
 
@@ -124,4 +124,4 @@ RoomClass *createDoorsRoom(TerraglyphEngine &engine, const Common::String &room)
 
 } // End of namespace Terraglyph
 
-#endif // TERRAGLYPH_DOORS_ROOMS_H
+#endif // TERRAGLYPH_ROOMS_PHANTOMKNIGHT_DOORS_H

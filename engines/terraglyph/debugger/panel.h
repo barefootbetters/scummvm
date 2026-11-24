@@ -19,8 +19,8 @@
  *
  */
 
-#ifndef TERRAGLYPH_DEBUG_PANEL_H
-#define TERRAGLYPH_DEBUG_PANEL_H
+#ifndef TERRAGLYPH_DEBUGGER_PANEL_H
+#define TERRAGLYPH_DEBUGGER_PANEL_H
 
 namespace Terraglyph {
 
@@ -33,4 +33,4 @@ void onImGuiCleanup();
 
 } // End of namespace Terraglyph
 
-#endif // TERRAGLYPH_DEBUG_PANEL_H
+#endif // TERRAGLYPH_DEBUGGER_PANEL_H

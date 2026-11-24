@@ -19,8 +19,8 @@
  *
  */
 
-#ifndef TERRAGLYPH_ROOM_CLASS_H
-#define TERRAGLYPH_ROOM_CLASS_H
+#ifndef TERRAGLYPH_ROOMS_CLASS_H
+#define TERRAGLYPH_ROOMS_CLASS_H
 
 #include "common/array.h"
 #include "common/formats/ini-file.h"
@@ -28,7 +28,7 @@
 #include "common/str.h"
 
 #include "terraglyph/graphics/room.h"
-#include "terraglyph/rooms/room_script.h"
+#include "terraglyph/rooms/script.h"
 
 namespace Terraglyph {
 
@@ -172,4 +172,4 @@ RoomClass *createRoomClass(TerraglyphEngine &engine, const Common::String &room)
 
 } // End of namespace Terraglyph
 
-#endif // TERRAGLYPH_ROOM_CLASS_H
+#endif // TERRAGLYPH_ROOMS_CLASS_H

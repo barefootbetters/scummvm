@@ -19,6 +19,9 @@
  *
  */
 
+#ifndef TERRAGLYPH_DETECTION_TABLES_H
+#define TERRAGLYPH_DETECTION_TABLES_H
+
 namespace Terraglyph {
 
 const PlainGameDescriptor terraglyphGames[] = {
@@ -130,3 +133,5 @@ const TerraglyphGameDescription gameDescriptions[] = {
 };
 
 } // End of namespace Terraglyph
+
+#endif // TERRAGLYPH_DETECTION_TABLES_H
