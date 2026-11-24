@@ -20,12 +20,12 @@
  */
 
 #include "terraglyph/console.h"
-#include "terraglyph/art_archive.h"
-#include "terraglyph/inventory.h"
-#include "terraglyph/debug_tools.h"
-#include "terraglyph/room.h"
+#include "terraglyph/formats/art_archive.h"
+#include "terraglyph/graphics/inventory.h"
+#include "terraglyph/debugger/tools.h"
+#include "terraglyph/graphics/room.h"
 #include "terraglyph/terraglyph.h"
-#include "terraglyph/sound.h"
+#include "terraglyph/audio/sound.h"
 
 namespace Terraglyph {
 
