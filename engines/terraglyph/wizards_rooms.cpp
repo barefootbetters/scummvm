@@ -80,8 +80,18 @@ int WizardsSkullRoom::findSprite(const Common::String &object) const {
 	return -1;
 }
 
+// The demo's hand starts this far below its rest and parks this far below
+// the last skull (0x45F504); it moves at most 5 px a tick (0x45EDA0).
+static const float kHandDrop = 480.0f;
+static const float kHandSpeed = 5.0f;
+
+static Common::String skullFace(int skull, int state) {
+	return Common::String::format("ANIM_SKULL%d", skull + 1) + (char)('A' + state);
+}
+
 void WizardsSkullRoom::reset() {
-	// 0x42D8B0, after the base reset: the four rotations and the room's flags.
+	// 0x42D8B0, after the base reset: the four rotations, the skulls, the
+	// re-read and IntroDone (and the Skull_Slide clip, preloaded).
 	for (int i = 0; i < 4; i++) {
 		_state[i] = 0;
 		_skull[i] = -1;
@@ -92,181 +102,194 @@ void WizardsSkullRoom::reset() {
 	_handStep = 0;
 	_turnCount = 0;
 	_hand = -1;
+	_exit = -1;
 }
 
 void WizardsSkullRoom::claimPlacement(const Common::String &object, Room::Claim &claim) {
-	// 0x42DBF0: the four skulls are clickables, each showing the face its saved
-	// rotation names (ANIM_SKULL{n} + 'A'+state); the wizard's hand a sprite
-	// hidden until the demo shows it; the exit back to the magic mirror room.
+	// 0x42DBF0: the four skulls are clickables (0x408DC0), each started
+	// stopped on the face its saved rotation names (ANIM_SKULL{n} + 'A' +
+	// state) and given that state (0x401780). The hand and the exit are
+	// claimed and not built: the claim keeps the hand's position and the
+	// exit's names, and the entry builds them.
 	for (int i = 0; i < 4; i++) {
 		if (object == Common::String::format("OBJ_SKULL%d", i + 1)) {
 			claim.build = Room::Claim::kClickable;
-			claim.anim = Common::String::format("ANIM_SKULL%d", i + 1) + (char)('A' + _state[i]);
+			claim.anim = skullFace(i, _state[i]);
 			return;
 		}
 	}
 	if (object == kSkullHand) {
-		// Built, but shown only while the hand demo runs (enter from off the
-		// mirror room). The engine places it at its object.ini position.
-		claim.build = Room::Claim::kSprite;
-		claim.hidden = true;
+		claim.build = Room::Claim::kSkip;
+		_handPlacedX = claim.x;
+		_handPlacedY = claim.y;
 	} else if (object == kSkullExit) {
-		// The way back to the magic mirror room (its destination is in object.ini).
-		claim.build = Room::Claim::kExit;
+		claim.build = Room::Claim::kSkip;
+		_exitAnim = claim.placedAnim;
 	}
 }
 
 void WizardsSkullRoom::enter(const Common::String &from) {
-	// 0x42D910, after the base entry. The four skulls must be in the scene
-	// ("4 Skulls must be placed in the skull room!"). From the magic mirror room
-	// the gang attempts the puzzle (SkullPuzzleAttempted; the first time the
-	// wizard's 300D_ intro plays); from anywhere else the wizard's hand
-	// demonstrates the combination (SkullMovie) and returns to the mirror room.
+	// 0x42D910, after the base entry (the toolbar hidden, 0x407CC0, is the
+	// fork's toolbar list). The four skulls must be in the scene. The faces
+	// are read again on the first tick that allows it (+0xF4).
 	Room &room = *_engine.getRoom();
 	RoomScript &script = *_engine.getScript();
 
 	for (int i = 0; i < 4; i++)
 		_skull[i] = findSprite(Common::String::format("OBJ_SKULL%d", i + 1));
-	if (_skull[0] < 0 || _skull[1] < 0 || _skull[2] < 0 || _skull[3] < 0)
-		debugC(1, kDebugScript, "wizard's skull: not all four skulls placed");
+	if (_skull[0] < 0 || _skull[1] < 0 || _skull[2] < 0 || _skull[3] < 0) {
+		warning("4 Skulls must be placed in the skull room!");
+		return;
+	}
+	// The claim's state (0x401780) wins over the one the save file's
+	// Clickables section gave the clickable: the faces are Skull1..4.
+	for (int i = 0; i < 4; i++) {
+		script.setClickable(_skull[i], skullFace(i, _state[i]));
+		room.startAnim(_skull[i], script.getClickableState(_skull[i]), 0, -1);
+		int w, h;
+		room.getSize(_skull[i], w, h);
+		debugC(2, kDebugScript, "wizard's skull: skull %d at (%d, %d), %dx%d", i + 1, room.getX(_skull[i]), room.getY(_skull[i]), w, h);
+	}
+	_recheck = true;
+	_hand = -1;
+	_exit = -1;
+	_handRelX = (float)(_handPlacedX - room.getOffsetX(_skull[0]));
+	_handRelY = (float)(_handPlacedY - room.getOffsetY(_skull[0]));
 
-	_hand = findSprite(kSkullHand);
-	_handMode = 0;
-	_handStep = 0;
-	_turnCount = 0;
-
-	if (from == kMirrorRoom) {
-		// From the magic mirror room: the wizard's hand demonstrates the
-		// combination. Reset the four skulls to face A, show the hand at its
-		// rest, and start the easing state machine (input held); it ends by
-		// returning to the mirror room.
-		_engine.setGameFlag("SkullMovie", true);
-		for (int i = 0; i < 4; i++)
-			if (_skull[i] >= 0)
-				room.startAnim(_skull[i], Common::String::format("ANIM_SKULL%d", i + 1) + 'A', 3, 0, 3);
-		if (_hand >= 0) {
-			room.setHidden(_hand, false);
-			_handRelX = room.getOffsetX(_hand) - (_skull[0] >= 0 ? room.getOffsetX(_skull[0]) : 0);
-			_handRelY = room.getOffsetY(_hand) - (_skull[0] >= 0 ? room.getOffsetY(_skull[0]) : 0);
-			_handX = (float)room.getOffsetX(_hand);
-			_handY = (float)room.getOffsetY(_hand);
+	if (from != kMirrorRoom) {
+		// The gang attempts the puzzle: the exit back to the mirror room is
+		// built (0x401850, at the root, depth 0), and the first time the
+		// wizard's 300D_ intro plays, input held.
+		_engine.setGameFlag("SkullPuzzleAttempted", true);
+		_handMode = 0;
+		_exit = room.addExitSprite(-1, kSkullExit, _exitAnim, 0);
+		if (!_introDone) {
+			script.startScene(kIntro, true);
+			_introDone = true;
+			debugC(1, kDebugScript, "wizard's skull: the intro");
 		}
-		script.startScene(kDemo, true);
-		_handMode = 1;
-		debugC(1, kDebugScript, "wizard's skull: the hand demo (from %s)", from.c_str());
+		debugC(1, kDebugScript, "wizard's skull: an attempt (from %s), faces %d %d %d %d", from.c_str(), _state[0], _state[1],
+		       _state[2], _state[3]);
 		return;
 	}
 
-	// From anywhere else the gang attempts the puzzle; the first time the
-	// wizard's 300D_ intro plays. The exit back to the mirror room is built by
-	// the claim.
-	_engine.setGameFlag("SkullPuzzleAttempted", true);
-	if (!_introDone) {
-		script.startScene(kIntro, true);
-		_introDone = true;
-		debugC(1, kDebugScript, "wizard's skull: the intro");
+	// From the magic mirror room the wizard's hand demonstrates the
+	// combination. The hand (0x4314C0: HANDLIFT, at the root, depth 1, mode 5,
+	// its last step stopped) starts 480 px below its rest by skull 1; the four
+	// skulls go back to face A, stopped; input is held and the cursor hidden;
+	// the wizard's lines play.
+	_engine.setGameFlag("SkullMovie", true);
+	_handX = (float)room.getOffsetX(_skull[0]) + _handRelX;
+	_handY = (float)room.getOffsetY(_skull[0]) + _handRelY + kHandDrop;
+	_hand = room.addEngineSprite(-1, kSkullHand, kHandLift, 1, (int)_handX, (int)_handY, 0, "skull hand");
+	room.setPlayer(_hand, 5, 0, 3);
+	_handMode = 1;
+	_handStep = 0;
+	for (int i = 0; i < 4; i++) {
+		room.startAnim(_skull[i], skullFace(i, 0), 0, -1);
+		script.setClickable(_skull[i], skullFace(i, 0));
 	}
-	debugC(1, kDebugScript, "wizard's skull: attempt (from %s)", from.c_str());
+	script.startScene(kDemo, true);
+	debugC(1, kDebugScript, "wizard's skull: the hand demo (from %s), combination %d %d %d %d", from.c_str(),
+	       _engine.getGameInt("SkullCombo0"), _engine.getGameInt("SkullCombo1"), _engine.getGameInt("SkullCombo2"),
+	       _engine.getGameInt("SkullCombo3"));
 }
 
 void WizardsSkullRoom::roomLeft() {
-	// 0x42DBD0, after the base leave: drop the skull-sprite handles.
+	// 0x42DBD0, after the base leave: drop the skull-sprite handles. (The
+	// fork drops the hand's and the exit's too: its sprite indices are the
+	// room's.)
 	for (int i = 0; i < 4; i++)
 		_skull[i] = -1;
+	_hand = -1;
+	_exit = -1;
 }
 
 void WizardsSkullRoom::event(const Common::String &object, bool success) {
-	// 0x42E060: a click on any skull (the original matches the first nine
-	// characters, "OBJ_SKULL") slides it (the engine's clickable cycles its
-	// face) and plays Skull_Slide; the tick then re-reads the four faces.
+	// 0x42E060: a click on a skull (the first nine characters "OBJ_SKULL")
+	// stops and plays Skull_Slide; any event has the faces read again. The
+	// clickable has already moved on to its next face.
 	(void)success;
-	if (!object.hasPrefix("OBJ_SKULL"))
-		return;
-	// The hand and the exit share the prefix but are not clickables, so only a
-	// true skull click reaches here; guard anyway.
-	if (object == kSkullHand || object == kSkullExit)
-		return;
-	_engine.getSound()->play(kSlide);
+	if (object.hasPrefix("OBJ_SKULL")) {
+		_engine.getSound()->stopClip(kSlide);
+		_engine.getSound()->play(kSlide);
+		debugC(1, kDebugScript, "wizard's skull: %s slid", object.c_str());
+	}
 	_recheck = true;
-	debugC(1, kDebugScript, "wizard's skull: %s slid", object.c_str());
 }
 
 void WizardsSkullRoom::tick() {
-	// 0x42E100, after the base tick: the hand demo (0x42E3F0) and then the
-	// solve/exit check (0x42E280).
+	// 0x42E100, after the base tick: the hand demo (0x42E3F0), then the
+	// faces and the ways out (0x42E280).
 	Room &room = *_engine.getRoom();
 	RoomScript &script = *_engine.getScript();
+	if (_skull[0] < 0 || _skull[1] < 0 || _skull[2] < 0 || _skull[3] < 0)
+		return;
 
-	// --- the wizard-hand demonstration (0x42E3F0) ---
-	// An easing state machine: the hand walks to each skull in turn (5 px/tick),
-	// turns it SkullCombo{n} times (queuing a click each time), then parks off
-	// the bottom of the screen and the demo is done (state 6).
-	auto handIdle = [&]() { return _hand < 0 || room.getMode(_hand) == 0; };
+	// --- the wizard's hand (0x42E3F0) ---
+	// To each skull the combination turns (SkullCombo{n} != 0), lowered on
+	// it (HANDLIFT backwards), turning it that many times (HANDTURN, a click
+	// queued on the skull each time, HANDRETURN between), lifted (HANDLIFT);
+	// then 480 px below the last skull, lowered, and done.
+	auto handIdle = [&]() { return room.getMode(_hand) == 0; };
+	auto combo = [&](int i) { return _engine.getGameInt(Common::String::format("SkullCombo%d", i)); };
 	switch (_handMode) {
-	case 1: { // approach the next skull that needs turning
+	case 1: {
 		_turnCount = 0;
-		while (_handStep < 4 && _engine.getGameInt(Common::String::format("SkullCombo%d", _handStep)) == 0)
+		while (_handStep < 4 && combo(_handStep) == 0)
 			_handStep++;
-		float tx, ty;
-		const int ref = _handStep < 4 ? _handStep : 3;
-		tx = (float)(room.getOffsetX(_skull[ref]) + _handRelX);
-		ty = (float)(room.getOffsetY(_skull[ref]) + _handRelY) + (_handStep < 4 ? 0.0f : 480.0f);
-		const float dx = tx - _handX, dy = ty - _handY;
+		const int at = _handStep < 4 ? _handStep : 3;
+		const float tx = (float)room.getOffsetX(_skull[at]) + _handRelX;
+		const float ty = (float)room.getOffsetY(_skull[at]) + _handRelY + (_handStep < 4 ? 0.0f : kHandDrop);
+		float dx = tx - _handX, dy = ty - _handY;
 		const float dist = sqrtf(dx * dx + dy * dy);
-		if (dist > 5.0f) {
-			_handX += 5.0f / dist * dx;
-			_handY += 5.0f / dist * dy;
-		} else {
-			_handX = tx;
-			_handY = ty;
+		if (dist > kHandSpeed) {
+			dx = kHandSpeed / dist * dx;
+			dy = kHandSpeed / dist * dy;
 		}
-		if (_hand >= 0)
-			room.setOffset(_hand, (int)_handX, (int)_handY);
-		if (dist == 0.0f) { // was already at the target: lift
-			if (_hand >= 0)
-				room.startAnim(_hand, kHandLift, 3, 0, 3);
+		_handX += dx;
+		_handY += dy;
+		room.setOffset(_hand, (int)_handX, (int)_handY);
+		if (dist == 0.0f) {
+			room.startAnim(_hand, kHandLift, 4, -1);
 			_handMode = 2;
+			debugC(2, kDebugScript, "wizard's skull: the hand lowered at %s", _handStep < 4 ? Common::String::format("skull %d", _handStep + 1).c_str() : "its rest");
 		}
 		break;
 	}
-	case 2: // at the skull: start turning it, or finish if past the last
+	case 2:
 		if (_handStep == 4) {
 			_handMode = 6;
-			return;
+			break;
 		}
 		if (handIdle()) {
 			_turnCount = 0;
-			if (_hand >= 0)
-				room.startAnim(_hand, kHandTurn, 3, 0, 3);
+			room.startAnim(_hand, kHandTurn, 3, -1);
 			_handMode = 3;
-			if (_skull[_handStep] >= 0)
-				script.queueClickable(_skull[_handStep]);
+			script.queueClickable(_skull[_handStep]);
 		}
 		break;
-	case 3: // a turn landed: another if the count is short of the combo, else lift
+	case 3:
 		if (handIdle()) {
 			_turnCount++;
-			if (_turnCount == _engine.getGameInt(Common::String::format("SkullCombo%d", _handStep))) {
-				if (_hand >= 0)
-					room.startAnim(_hand, kHandLift, 3, 0, 3);
+			if (_turnCount == combo(_handStep)) {
+				room.startAnim(_hand, kHandLift, 3, -1);
 				_handMode = 5;
 			} else {
-				if (_hand >= 0)
-					room.startAnim(_hand, kHandReturn, 3, 0, 3);
+				room.startAnim(_hand, kHandReturn, 3, -1);
 				_handMode = 4;
 			}
+			debugC(2, kDebugScript, "wizard's skull: skull %d turned %d of %d", _handStep + 1, _turnCount, combo(_handStep));
 		}
 		break;
-	case 4: // return, then turn the same skull again
+	case 4:
 		if (handIdle()) {
-			if (_hand >= 0)
-				room.startAnim(_hand, kHandTurn, 3, 0, 3);
-			if (_skull[_handStep] >= 0)
-				script.queueClickable(_skull[_handStep]);
+			room.startAnim(_hand, kHandTurn, 3, -1);
+			script.queueClickable(_skull[_handStep]);
 			_handMode = 3;
 		}
 		break;
-	case 5: // the skull is set: on to the next
+	case 5:
 		if (handIdle()) {
 			_handMode = 1;
 			_handStep++;
@@ -276,29 +299,24 @@ void WizardsSkullRoom::tick() {
 		break;
 	}
 
-	// --- the solve / exit check (0x42E280) ---
+	// --- the faces and the ways out (0x42E280) ---
 	if (_handMode == 6) {
-		// The demo is done: back to the magic mirror room (movie 31).
+		// The demo is done: back to the magic mirror room (movie 31), asked
+		// every tick until the room changes.
 		_engine.requestRoom(kMirrorRoom, 31);
-		_handMode = 0;
 		return;
 	}
 	if (_handMode != 0 || !_recheck)
 		return;
-	// A skull was slid: once all four have settled, read their faces and, if the
-	// four match SkullCombo0-3, the puzzle is solved.
 	for (int i = 0; i < 4; i++)
-		if (_skull[i] < 0 || room.getMode(_skull[i]) != 0)
+		if (room.getMode(_skull[i]) != 0)
 			return;
 	_recheck = false;
 	for (int i = 0; i < 4; i++) {
 		const Common::String st = script.getClickableState(_skull[i]);
 		_state[i] = st.empty() ? 0 : (st.lastChar() - 'A');
 	}
-	bool solved = true;
-	for (int i = 0; i < 4; i++)
-		solved = solved && _state[i] == _engine.getGameInt(Common::String::format("SkullCombo%d", i));
-	if (solved) {
+	if (_state[0] == combo(0) && _state[1] == combo(1) && _state[2] == combo(2) && _state[3] == combo(3)) {
 		_engine.requestRoom(kBedroom, 6);
 		_engine.setGameFlag("SkullPuzzle", true);
 		debugC(1, kDebugScript, "wizard's skull: solved -> the wizard's bedroom");

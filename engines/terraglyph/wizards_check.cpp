@@ -100,8 +100,8 @@ void TerraglyphEngine::checkWizards() {
 		const Room::Claim s1 = claimOf(rc, "OBJ_SKULL1");
 		const Room::Claim hand = claimOf(rc, "OBJ_SKULL_HAND");
 		const Room::Claim exit = claimOf(rc, "OBJ_SKULL_EXIT");
-		debugC(3, kDebugScript, "wizards check Skull claims: SKULL1 %s anim '%s'; HAND %s hidden %d; EXIT %s",
-		       wizBuildName(s1.build), s1.anim.c_str(), wizBuildName(hand.build), hand.hidden ? 1 : 0, wizBuildName(exit.build));
+		debugC(3, kDebugScript, "wizards check Skull claims: SKULL1 %s anim '%s'; HAND %s; EXIT %s",
+		       wizBuildName(s1.build), s1.anim.c_str(), wizBuildName(hand.build), wizBuildName(exit.build));
 
 		// The saved rotations drive the skull faces: a loaded Skull1=2 shows face C.
 		Common::INIFile saved;
@@ -124,6 +124,167 @@ void TerraglyphEngine::checkWizards() {
 		debugC(3, kDebugScript, "wizards check Skull flow: attempt flag SkullPuzzleAttempted; demo flag SkullMovie; solved -> %s movie 6 + SkullPuzzle; demo done -> %s movie 31; combo keys SkullCombo0-3",
 		       "ROOM_P24_Wizards_Bedroom", "ROOM_P08_Magic_Mirror_Room");
 		delete rc;
+	}
+
+	// The puzzle played through the engine's tick (WP-095): the combination
+	// pinned to 1,0,3,2, the saved rotations 2,0,3,1, and the save file's
+	// Clickables section holding another face for skull 1.
+	{
+		Common::String next;
+		int movie = -1;
+		auto tick1 = [&]() {
+			next.clear();
+			movie = -1;
+			return tickOnce(next, movie);
+		};
+		auto skull = [&]() { return dynamic_cast<WizardsSkullRoom *>(getRoomClass(kSkull)); };
+		auto begin = [&](const char *from, const char *saved, bool introDone) {
+			newGameForCheck();
+			_sound->stop();
+			static const int kCombo[4] = { 1, 0, 3, 2 };
+			for (int i = 0; i < 4; i++)
+				setGameInt(Common::String::format("SkullCombo%d", i), kCombo[i]);
+			WizardsSkullRoom *sk = skull();
+			Common::INIFile keys;
+			for (int i = 0; i < 4; i++)
+				keys.setKey(Common::String::format("Skull%d", i + 1), kSkull, Common::String(saved[i]));
+			keys.setKey("IntroDone", kSkull, introDone ? "Yes" : "No");
+			sk->loadKeys(keys);
+			_script->setClickableState("OBJ_SKULL1", "ANIM_SKULL1D");
+			showRoom(from);
+			showRoom(kSkull);
+			return sk;
+		};
+		auto faces = [&](WizardsSkullRoom *sk, bool clickables) {
+			Common::String s;
+			for (int i = 0; i < 4; i++) {
+				const Common::String a = clickables ? _script->getClickableState(sk->getSkull(i)) : _currentRoom->getAnim(sk->getSkull(i));
+				s += Common::String(i ? " " : "") + (a.empty() ? '-' : a.lastChar());
+			}
+			return s;
+		};
+		auto rotations = [&](WizardsSkullRoom *sk) {
+			return Common::String::format("%d,%d,%d,%d", sk->getState(0), sk->getState(1), sk->getState(2), sk->getState(3));
+		};
+		auto exitName = [&](WizardsSkullRoom *sk) {
+			return sk->getExit() >= 0 ? _currentRoom->getObjectName(sk->getExit()) : Common::String("-");
+		};
+		// A click on a skull, then the ticks until it rests on its next face.
+		auto click = [&](WizardsSkullRoom *sk, int i) {
+			_script->clickClickable(sk->getSkull(i));
+			bool moved = false;
+			for (int t = 0; t < 400; t++) {
+				if (tick1())
+					moved = true;
+				if (!_script->isClickablePlaying(sk->getSkull(i)) && _currentRoom->isStopped(sk->getSkull(i)) && t > 0)
+					break;
+			}
+			// The puzzle reads the faces on the tick after the rest.
+			if (!moved && tick1())
+				moved = true;
+			return moved;
+		};
+
+		// An attempt, from the library, the intro not yet heard.
+		{
+			WizardsSkullRoom *sk = begin("ROOM_P25_Wizards_Library", "2031", false);
+			debugC(3, kDebugScript, "wizards check Skull attempt: faces %s, clickables %s; exit %s, hand %s; SkullPuzzleAttempted %d, SkullMovie %d; intro playing %d, IntroDone %d, busy %d",
+			       faces(sk, false).c_str(), faces(sk, true).c_str(), exitName(sk).c_str(), sk->getHand() >= 0 ? "built" : "-",
+			       getGameFlag("SkullPuzzleAttempted") ? 1 : 0, getGameFlag("SkullMovie") ? 1 : 0, _script->isBusy() ? 1 : 0,
+			       sk->introDone() ? 1 : 0, sk->isBusy() ? 1 : 0);
+			_script->skip();
+			const bool moved = tick1();
+			debugC(3, kDebugScript, "wizards check Skull attempt first tick: rotations %s, room %s", rotations(sk).c_str(),
+			       moved ? next.c_str() : "-");
+
+			Common::String out;
+			Common::String room3 = "-", room4 = "-";
+			int movie4 = -1;
+			for (int c = 0; c < 3; c++) {
+				if (click(sk, 0))
+					room3 = next;
+				out += Common::String(c ? " " : "") + _script->getClickableState(sk->getSkull(0)).lastChar();
+			}
+			if (click(sk, 3)) {
+				room4 = next;
+				movie4 = movie;
+			}
+			debugC(3, kDebugScript, "wizards check Skull solve: SKULL1 %s, SKULL4 %c; after 3 clicks %s; after the 4th %s movie %d; SkullPuzzle %d; rotations %s",
+			       out.c_str(), _script->getClickableState(sk->getSkull(3)).lastChar(), room3.c_str(), room4.c_str(), movie4,
+			       getGameFlag("SkullPuzzle") ? 1 : 0, rotations(sk).c_str());
+		}
+
+		// The faces already at the combination: read on the first tick.
+		{
+			WizardsSkullRoom *sk = begin("ROOM_P25_Wizards_Library", "1032", true);
+			(void)sk;
+			int at = -1;
+			Common::String to = "-";
+			for (int t = 1; t <= 5 && at < 0; t++) {
+				if (tick1()) {
+					at = t;
+					to = next;
+				}
+			}
+			debugC(3, kDebugScript, "wizards check Skull at the combination: %s movie %d on tick %d", to.c_str(), movie, at);
+		}
+
+		// The hand's demonstration, from the magic mirror room.
+		{
+			WizardsSkullRoom *sk = begin("ROOM_P08_Magic_Mirror_Room", "2031", true);
+			const int hand = sk->getHand();
+			Common::String handText = "-";
+			if (hand >= 0)
+				handText = Common::String::format("built, depth %d, dx %d dy %d from its placement, %s on %s, %s", _currentRoom->getDepth(hand),
+				                                  _currentRoom->getOffsetX(hand) - sk->getHandPlacedX(), _currentRoom->getOffsetY(hand) - sk->getHandPlacedY(),
+				                                  _currentRoom->getAnim(hand).c_str(),
+				                                  _currentRoom->getStep(hand) + 1 == _currentRoom->getStepCount(hand) ? "its last step" : "another step",
+				                                  _currentRoom->isStopped(hand) ? "stopped" : "playing");
+			debugC(3, kDebugScript, "wizards check Skull demo: faces %s, clickables %s; hand %s; exit %s; SkullMovie %d, SkullPuzzleAttempted %d; busy %d, cursor hidden %d",
+			       faces(sk, false).c_str(), faces(sk, true).c_str(), handText.c_str(), exitName(sk).c_str(),
+			       getGameFlag("SkullMovie") ? 1 : 0, getGameFlag("SkullPuzzleAttempted") ? 1 : 0, sk->isBusy() ? 1 : 0,
+			       sk->hidesCursor() ? 1 : 0);
+
+			const int relX = sk->getHandPlacedX() - _currentRoom->getOffsetX(sk->getSkull(0));
+			const int relY = sk->getHandPlacedY() - _currentRoom->getOffsetY(sk->getSkull(0));
+			Common::String trace;
+			bool onSpot = true, busy = true, moved = false;
+			int mode = sk->handMode();
+			for (int t = 0; t < 6000 && !moved; t++) {
+				moved = tick1();
+				const int now = sk->handMode();
+				if (now != mode && hand >= 0) {
+					const char *what = nullptr;
+					Common::String where;
+					if (now == 2) {
+						const int step = sk->handStep();
+						const int at = step < 4 ? step : 3;
+						where = step < 4 ? Common::String::format("lower %d", step + 1) : Common::String("lower rest");
+						onSpot = onSpot && _currentRoom->getOffsetX(hand) == _currentRoom->getOffsetX(sk->getSkull(at)) + relX &&
+						         _currentRoom->getOffsetY(hand) == _currentRoom->getOffsetY(sk->getSkull(at)) + relY + (step < 4 ? 0 : 480);
+					} else if (now == 3) {
+						what = "turn";
+					} else if (now == 4) {
+						what = "return";
+					} else if (now == 5) {
+						what = "lift";
+					} else if (now == 6) {
+						what = "done";
+					}
+					if (what)
+						where = what;
+					if (!where.empty())
+						trace += (trace.empty() ? "" : ", ") + where;
+					mode = now;
+				}
+				if (!moved)
+					busy = busy && sk->isBusy();
+			}
+			debugC(3, kDebugScript, "wizards check Skull demo trace: %s; each lowering on its spot %d; busy all through %d",
+			       trace.c_str(), onSpot ? 1 : 0, busy ? 1 : 0);
+			debugC(3, kDebugScript, "wizards check Skull demo end: %s movie %d; faces %s; rotations %s",
+			       moved ? next.c_str() : "-", movie, faces(sk, true).c_str(), rotations(sk).c_str());
+		}
 	}
 
 	// -----------------------------------------------------------------------
