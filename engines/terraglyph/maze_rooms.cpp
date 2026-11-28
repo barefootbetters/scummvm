@@ -23,15 +23,24 @@
 
 #include "terraglyph/detection.h"
 #include "terraglyph/inventory.h"
+#include "terraglyph/character.h"
 #include "terraglyph/maze_rooms.h"
 #include "terraglyph/room.h"
+#include "terraglyph/room_script.h"
 #include "terraglyph/terraglyph.h"
 #include "terraglyph/sound.h"
 
 namespace Terraglyph {
 
 static const int kLoop = 1;
-static const int kOnce = 3;
+
+static const char *const kHedge = "ROOM_Hedge_Maze";
+static const char *const kMap = "ROOM_Maze_Map";
+static const char *const kGarden = "ROOM_P06_Garden";
+static const char *const kCenter = "ROOM_P23_Maze_Center";
+static const char *const kBalcony = "ROOM_P27_Below_Balcony";
+static const char *const kMazeMap = "OBJ_INV_MAZE_MAP";
+static const char *const kUnicycleName = "UNICYCLE";
 
 // The cell mask's bits, which are also the move's +0xc0 dir codes.
 enum { kUp = 1, kDown = 4, kRight = 2, kLeft = 8 };
@@ -49,13 +58,13 @@ const char *HedgeMazeRoom::kIdle[3] = { "Hedge_Maze.240A_", "Hedge_Maze.240A1_",
 // one it lands on (enter's switch), and its passage/wall anims.
 const HedgeMazeRoom::Move HedgeMazeRoom::kMoves[4] = {
 	{ "OBJ_HEDGE_MAZE_BACK", kUp, 0, -1, "Hedge_Maze.Unicycle_Start_Up", "Hedge_Maze.Unicycle_End_Down",
-	  "ANIM_HEDGE_MAZE_BACKOVERLAY", "ANIM_HEDGE_MAZE_BACKEXIT" },
+	  "ANIM_HEDGE_MAZE_BACKOVERLAY", "ANIM_HEDGE_MAZE_BACKEXIT", "U", "D" },
 	{ "OBJ_HEDGE_MAZE_FRONT", kDown, 0, 1, "Hedge_Maze.Unicycle_Start_Down", "Hedge_Maze.Unicycle_End_Up",
-	  "ANIM_HEDGE_MAZE_FRONTOVERLAY", "ANIM_HEDGE_MAZE_FRONTEXIT" },
+	  "ANIM_HEDGE_MAZE_FRONTOVERLAY", "ANIM_HEDGE_MAZE_FRONTEXIT", "D", "U" },
 	{ "OBJ_HEDGE_MAZE_R", kRight, 1, 0, "Hedge_Maze.Unicycle_Start_Right", "Hedge_Maze.Unicycle_End_Left",
-	  "ANIM_HEDGE_MAZE_ROVERLAY", "ANIM_HEDGE_MAZE_REXIT" },
+	  "ANIM_HEDGE_MAZE_ROVERLAY", "ANIM_HEDGE_MAZE_REXIT", "R", "L" },
 	{ "OBJ_HEDGE_MAZE_L", kLeft, -1, 0, "Hedge_Maze.Unicycle_Start_Left", "Hedge_Maze.Unicycle_End_Right",
-	  "ANIM_HEDGE_MAZE_LOVERLAY", "ANIM_HEDGE_MAZE_LEXIT" },
+	  "ANIM_HEDGE_MAZE_LOVERLAY", "ANIM_HEDGE_MAZE_LEXIT", "L", "R" },
 };
 
 // The per-level cell tables (cell = Y + X*10), the binary's resolved code
@@ -101,22 +110,24 @@ void HedgeMazeRoom::levelPath(int level, const Cell *&cells, uint &count) {
 	}
 }
 
-// The cell enter forces to mask 0xb when the center path is taken (+0x440).
+// The cell enter forces to mask 0xb when the center path is taken (+0x440):
+// +0x12C, +0x134 and +0x140 of the mask table.
 int HedgeMazeRoom::patchCell(int level) {
-	return level == 0 ? 24 : level == 1 ? 26 : 32;
+	return level == 0 ? 24 : level == 1 ? 26 : 29;
 }
 
 HedgeMazeRoom::Start HedgeMazeRoom::computeStart(const Common::String &from, int level, bool centerFlag) {
-	// enter's ELSE branch: the cell the gang starts in by which maze location it
-	// came from. From the garden it rides up (dir 1); below the balcony, down
-	// (dir 4); from the center, two cases by game+0x289, always on the center path.
-	if (from == "ROOM_P06_Garden") {
+	// enter's outside branch: the cell the gang starts in by which maze
+	// location it came from. From the garden it rides up (dir 1); below the
+	// balcony, down (dir 4); from the center, two cases by game+0x289, always
+	// on the center path.
+	if (from == kGarden) {
 		const int y[] = { 4, 6, 9 };
 		return Start{ 2, y[level], kUp, 0 };
 	}
-	if (from == "ROOM_P27_Below_Balcony")
+	if (from == kBalcony)
 		return Start{ 1, 0, kDown, 0 };
-	if (from == "ROOM_P23_Maze_Center") {
+	if (from == kCenter) {
 		if (!centerFlag) {
 			static const Start s[] = { { 0, 2, kLeft, 1 }, { 0, 4, kLeft, 1 }, { 3, 3, kUp, 1 } };
 			return s[level];
@@ -129,13 +140,31 @@ HedgeMazeRoom::Start HedgeMazeRoom::computeStart(const Common::String &from, int
 }
 
 void HedgeMazeRoom::gardenExits(int level, const int *&cells, uint &count, Start &reposition) {
+	// The top of enter: level 1's (4,4); level 2's (4,1), (0,4) and (5,8).
 	static const int l1[] = { 44 };
-	static const int l2[] = { 41, 40, 58 };
+	static const int l2[] = { 41, 4, 58 };
 	switch (level) {
 	case 0: cells = nullptr; count = 0; reposition = Start{ 2, 4, kUp, 0 }; break;
 	case 1: cells = l1; count = ARRAYSIZE(l1); reposition = Start{ 2, 6, kUp, 0 }; break;
 	default: cells = l2; count = ARRAYSIZE(l2); reposition = Start{ 2, 9, kUp, 0 }; break;
 	}
+}
+
+const char *HedgeMazeRoom::nextRoom(int level, int x, int y) {
+	// 0x42C530: off the top to below the balcony, off the bottom to the
+	// garden, onto the centre's cell to the centre; else the maze again.
+	static const int gardenY[3] = { 5, 7, 10 };
+	static const int centerX[3] = { 1, 1, 3 };
+	static const int centerY[3] = { 2, 4, 4 };
+	if (level < 0 || level > 2)
+		return kHedge;
+	if (x == 1 && y == -1)
+		return kBalcony;
+	if (x == 2 && y == gardenY[level])
+		return kGarden;
+	if (x == centerX[level] && y == centerY[level])
+		return kCenter;
+	return kHedge;
 }
 
 void HedgeMazeRoom::loadLevel(int level, bool centerPath) {
@@ -153,65 +182,122 @@ void HedgeMazeRoom::loadLevel(int level, bool centerPath) {
 		_grid[patchCell(level)] = 0xb; // enter's +0x440 patch
 }
 
-void HedgeMazeRoom::playClip(const Common::String &name) {
-	_engine.getSound()->play(name);
+void HedgeMazeRoom::stopClips() {
+	for (int i = 0; i < 9; i++)
+		_engine.getSound()->stopClip(kUnicycle[i]);
 }
 
+// The path signs (claim 0x42BB00): each object's slot, +0x3EC + 4 * the value
+// the path table gives a cell.
+static const struct { const char *object; int value; } kPathSigns[6] = {
+	{ "OBJ_HEDGE_MAZE_PATH_SE", 1 }, { "OBJ_HEDGE_MAZE_PATH_NE", 2 }, { "OBJ_HEDGE_MAZE_PATH_SW", 3 },
+	{ "OBJ_HEDGE_MAZE_PATH_NW", 4 }, { "OBJ_HEDGE_MAZE_PATH_NS", 5 }, { "OBJ_HEDGE_MAZE_PATH_EW", 6 }
+};
+
 void HedgeMazeRoom::claimPlacement(const Common::String &object, Room::Claim &claim) {
-	// 0x42BB00: the four directional buttons and the six path indicators are
-	// clickables the room drives; everything else falls to the base path.
+	// 0x42BB00: the four direction buttons are exits (0x408D20: layer 0,
+	// depth -1000, the front one moved to 500) whose click is the room's move
+	// handler; the six path signs are sprites (0x4314C0: layer 0, depth -1,
+	// looping), hidden until entry shows the cell's.
 	for (int i = 0; i < 4; i++) {
 		if (object == kMoves[i].object) {
-			claim.build = Room::Claim::kClickable;
+			claim.build = Room::Claim::kExit;
+			claim.layer = 0;
+			claim.depth = i == 1 ? 500 : -1000;
 			return;
 		}
 	}
-	static const char *const kPaths[] = {
-		"OBJ_HEDGE_MAZE_PATH_EW", "OBJ_HEDGE_MAZE_PATH_NS", "OBJ_HEDGE_MAZE_PATH_NE",
-		"OBJ_HEDGE_MAZE_PATH_NW", "OBJ_HEDGE_MAZE_PATH_SE", "OBJ_HEDGE_MAZE_PATH_SW"
-	};
-	for (int i = 0; i < 6; i++)
-		if (object == kPaths[i])
-			claim.build = Room::Claim::kClickable;
+	for (int i = 0; i < 6; i++) {
+		if (object == kPathSigns[i].object) {
+			claim.build = Room::Claim::kSprite;
+			claim.layer = 0;
+			claim.depth = -1;
+			claim.hidden = true;
+			return;
+		}
+	}
 }
 
 void HedgeMazeRoom::drawCell() {
-	// enter's per-cell draw: each button shows a passage (EXIT) where the cell's
-	// mask bit is set, a wall (OVERLAY) where it is not.
+	// enter: each button a passage (EXIT) where the cell's mask has its bit,
+	// a wall (OVERLAY) where not, looping; the cell's path sign shown.
 	Room &room = *_engine.getRoom();
-	const int mask = (_x * kCols + _y >= 0 && _x * kCols + _y < kGrid) ? _grid[_x * kCols + _y] : -1;
+	const int cell = _x * kCols + _y;
+	const int mask = cell >= 0 && cell < kGrid ? _grid[cell] : -1;
 	for (int i = 0; i < 4; i++) {
 		if (_button[i] < 0)
 			continue;
 		const bool open = mask >= 0 && (mask & kMoves[i].code);
-		room.setSequence(_button[i], kMoves[i].object, open ? kMoves[i].exitAnim : kMoves[i].overlay, kOnce, 0);
+		room.startAnim(_button[i], open ? kMoves[i].exitAnim : kMoves[i].overlay, kLoop, -1);
 	}
+	const int sign = cell >= 0 && cell < kGrid ? _path[cell] : -1;
+	if (sign > 0 && sign < 7 && _pathSprite[sign] >= 0)
+		room.setHidden(_pathSprite[sign], false);
 }
 
 void HedgeMazeRoom::enter(const Common::String &from) {
-	// 0x42AEB0, after the base entry. The original's enter also routes the maze
-	// map item (active in the toolbar) to ROOM_Maze_Map; here the navigation
-	// setup: the start cell by entry source, the level table, the cell's draw.
+	// 0x42AEB0, after the base entry.
 	Room &room = *_engine.getRoom();
+	RoomScript &script = *_engine.getScript();
+	Inventory &inventory = *_engine.getInventory();
 	const int level = _engine.getDifficulty();
 
-	if (from == "ROOM_P06_Garden" || from == "ROOM_P23_Maze_Center" || from == "ROOM_P27_Below_Balcony") {
-		// From the centre the start cell depends on how the centre was reached
-		// (MazeCenterFromGarden, the centre's game+0x289); it is ignored for the
-		// other sources.
-		const bool centerFlag = from == "ROOM_P23_Maze_Center" && _engine.getGameFlag("MazeCenterFromGarden");
+	// With the maze map held, the maze is the map. The first time it leaves
+	// the toolbar (0x406C80). (The original also writes the room's name to
+	// the game's pending-opening string, +0x8E, which names no clip.)
+	if (inventory.hasItem(kMazeMap)) {
+		for (uint i = 0; i < Inventory::kSlotCount; i++) {
+			if (inventory.getSlot(i) == kMazeMap) {
+				inventory.removeItem(kMazeMap);
+				break;
+			}
+		}
+		_engine.requestRoom(kMap);
+		debugC(1, kDebugScript, "hedge maze: the maze map is held, to %s", kMap);
+		return;
+	}
+
+	// A move into one of the level's trap cells: back to the garden's start,
+	// through movie 36.
+	const int *traps;
+	uint n;
+	Start garden;
+	gardenExits(level, traps, n, garden);
+	for (uint e = 0; e < n; e++) {
+		if (_x * kCols + _y == traps[e]) {
+			debugC(1, kDebugScript, "hedge maze: cell (%d,%d) sends the gang back to the garden, movie 36", _x, _y);
+			_x = garden.x;
+			_y = garden.y;
+			_dir = garden.dir;
+			_engine.requestRoom(kGarden, 36);
+			return;
+		}
+	}
+
+	if (from == kGarden || from == kCenter || from == kBalcony) {
+		// From a maze location: the start cell, then the maze again through
+		// movie 41, or 42 once the maze has been entered. From the centre the
+		// start depends on how the centre was reached (game+0x289, the fork's
+		// MazeCenterFromGarden).
+		const bool centerFlag = from == kCenter && _engine.getGameFlag("MazeCenterFromGarden");
 		const Start s = computeStart(from, level, centerFlag);
 		_x = s.x;
 		_y = s.y;
 		_dir = s.dir;
 		_centerPath = s.patch != 0;
+		const int movie = _engine.getGameFlag("MazeEntered") ? 42 : 41;
+		debugC(1, kDebugScript, "hedge maze: in from %s at (%d,%d) dir %d, movie %d", from.c_str(), _x, _y, _dir, movie);
+		_engine.requestRoom(kHedge, movie);
+		return;
 	}
-	loadLevel(level, _centerPath);
 
-	// Locate the four directional buttons among the placements, then draw the
-	// current cell's passages and walls.
+	// In the maze: the level's tables, the landing after a move, the cell.
+	_engine.setGameFlag("MazeEntered", true);
+	loadLevel(level, _centerPath);
 	for (int i = 0; i < 4; i++)
 		_button[i] = -1;
+	for (int i = 0; i < 7; i++)
+		_pathSprite[i] = -1;
 	for (uint sp = 0; sp < room.getSpriteCount(); sp++) {
 		if (room.isEngineSprite(sp))
 			continue;
@@ -219,62 +305,78 @@ void HedgeMazeRoom::enter(const Common::String &from) {
 		for (int i = 0; i < 4; i++)
 			if (obj == kMoves[i].object)
 				_button[i] = sp;
+		for (int i = 0; i < 6; i++)
+			if (obj == kPathSigns[i].object)
+				_pathSprite[kPathSigns[i].value] = sp;
+	}
+	Character *unicycle = script.getCharacter(kUnicycleName);
+	if (from == kHedge) {
+		// The unicycle lands from the side it rode toward (0x406020,
+		// 0x405F60, 0x405FE0, 0x405FA0) and its landing clip plays.
+		int i = 0;
+		while (i < 3 && kMoves[i].code != _dir)
+			i++;
+		if (unicycle)
+			unicycle->walkIn(room, *_engine.getSound(), kMoves[i].landFrom);
+		stopClips();
+		_engine.getSound()->play(kMoves[i].endClip);
 	}
 	drawCell();
+	// The unicycle shows no open hand (+0xB5).
+	if (unicycle && unicycle->getSprite() >= 0)
+		room.setRollover(unicycle->getSprite(), "");
 	const int cell = _x * kCols + _y;
-	debugC(1, kDebugScript, "hedge maze: enter from '%s' level %d cell (%d,%d)=%d mask %d; buttons %d %d %d %d",
-	       from.c_str(), level, _x, _y, cell, cell >= 0 && cell < kGrid ? _grid[cell] : -1,
+	debugC(1, kDebugScript, "hedge maze: in cell (%d,%d)=%d mask %d path %d, from %s; buttons %d %d %d %d", _x, _y, cell,
+	       cell >= 0 && cell < kGrid ? _grid[cell] : -1, cell >= 0 && cell < kGrid ? _path[cell] : -1, from.c_str(),
 	       _button[0], _button[1], _button[2], _button[3]);
 }
 
 void HedgeMazeRoom::roomLeft() {
-	// 0x42BAE0.
+	// 0x42BAE0, after the base leave: the ride's room forgotten.
+	_next.clear();
 	for (int i = 0; i < 4; i++)
 		_button[i] = -1;
+	for (int i = 0; i < 7; i++)
+		_pathSprite[i] = -1;
 }
 
 void HedgeMazeRoom::tick() {
-	// 0x42AD00: the unicycle's rare idle mutterings.
+	// 0x42AD00, after the base tick.
+	Room &room = *_engine.getRoom();
+	RoomScript &script = *_engine.getScript();
+	Sound &sound = *_engine.getSound();
+	Character *unicycle = script.getCharacter(kUnicycleName);
+	// The unicycle idle: its idle clip again whenever it has stopped.
+	if (unicycle && unicycle->getState() == Character::kStateIdle && !sound.isClipPlaying(kUnicycle[0])) {
+		stopClips();
+		sound.play(kUnicycle[0]);
+	}
+	// Each tick, 1 in 3000 for each of the gang's mutterings, as scenes.
 	for (int i = 0; i < 3; i++)
-		if (_engine.getRandomNumber(2999) == 0)
-			_engine.getSound()->play(kIdle[i]);
+		if (_engine.getRandomNumber(2999) == 0 && _mutter)
+			script.startScene(kIdle[i]);
+	// The ride: once the unicycle has gone, the next room (game vtable +0x04,
+	// no movie).
+	if (!_next.empty() && (!unicycle || unicycle->getSprite() < 0 || room.getMode(unicycle->getSprite()) == 0))
+		_engine.requestRoom(_next);
 }
 
 bool HedgeMazeRoom::click(int sprite) {
-	// A directional button: ride to the adjacent cell if it is a passage. Moving
-	// into a garden-exit cell leaves the maze to the garden.
+	// A button's handler (0x42C0F0, 0x42C200, 0x42C310, 0x42C420): the
+	// direction, the step, the room it leads to, the unicycle rides off, and
+	// its clip. A wall's OVERLAY has no polygon to click.
 	for (int i = 0; i < 4; i++) {
-		if (sprite != _button[i])
+		if (sprite < 0 || sprite != _button[i])
 			continue;
-		const int cell = _x * kCols + _y;
-		const int mask = (cell >= 0 && cell < kGrid) ? _grid[cell] : -1;
-		if (mask < 0 || !(mask & kMoves[i].code))
-			return true; // a wall: no move
+		_dir = kMoves[i].code;
 		_x += kMoves[i].dx;
 		_y += kMoves[i].dy;
-		_dir = kMoves[i].code;
-		playClip(kMoves[i].startClip);
-
-		const int level = _engine.getDifficulty();
-		const int *exits;
-		uint n;
-		Start repo;
-		gardenExits(level, exits, n, repo);
-		const int here = _x * kCols + _y;
-		for (uint e = 0; e < n; e++) {
-			if (here == exits[e]) {
-				_x = repo.x;
-				_y = repo.y;
-				_dir = repo.dir;
-				debugC(1, kDebugScript, "hedge maze: %s into garden-exit cell %d, to ROOM_P06_Garden", kMoves[i].object, here);
-				_engine.requestRoom("ROOM_P06_Garden");
-				return true;
-			}
-		}
-		playClip(kMoves[i].endClip);
-		drawCell();
-		debugC(1, kDebugScript, "hedge maze: %s to cell (%d,%d)=%d mask %d", kMoves[i].object, _x, _y, here,
-		       here >= 0 && here < kGrid ? _grid[here] : -1);
+		_next = nextRoom(_engine.getDifficulty(), _x, _y);
+		if (Character *unicycle = _engine.getScript()->getCharacter(kUnicycleName))
+			unicycle->walk(*_engine.getRoom(), *_engine.getSound(), kMoves[i].rideTo);
+		stopClips();
+		_engine.getSound()->play(kMoves[i].startClip);
+		debugC(1, kDebugScript, "hedge maze: %s to (%d,%d), then %s", kMoves[i].object, _x, _y, _next.c_str());
 		return true;
 	}
 	return false;
