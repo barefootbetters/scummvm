@@ -460,8 +460,9 @@ final class PackageStore {
 			writeJson(sideFile, side);
 
 			InputStream in = c.getInputStream();
-			OutputStream out = new FileOutputStream(part, offset > 0);
+			FileOutputStream out = new FileOutputStream(part, offset > 0);
 			long total = offset;
+			long syncMs = -1;
 			try {
 				byte[] buf = new byte[64 * 1024];
 				long nextReport = 0;
@@ -485,13 +486,19 @@ final class PackageStore {
 						nextReport = total + 1024 * 1024;
 					}
 				}
+				// On disk before it's verified and extracted: without this a power
+				// cut can shorten a download that was already verified (WP-096).
+				long t0 = System.currentTimeMillis();
+				out.getFD().sync();
+				syncMs = System.currentTimeMillis() - t0;
 			} finally {
 				out.close();
 				in.close();
 				updateSidecarBytes(sideFile, side, part.length());
 			}
 			log("Downloaded " + what + ": fetched " + (total - offset) + " bytes this time"
-				+ (offset > 0 ? ", resumed from byte " + offset : "") + "; " + total + " of " + e.size + " on disk");
+				+ (offset > 0 ? ", resumed from byte " + offset : "") + "; " + total + " of " + e.size + " on disk"
+				+ " (synced in " + syncMs + " ms)");
 		} finally {
 			c.disconnect();
 		}
