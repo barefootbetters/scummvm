@@ -1,13 +1,20 @@
 package org.scummvm.scummvm.advanced;
 
 import android.content.Context;
+import android.os.Build;
+import android.os.storage.StorageManager;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
 import android.util.Log;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -23,6 +30,7 @@ import java.util.Date;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
 import java.util.zip.ZipInputStream;
@@ -32,11 +40,14 @@ import java.util.zip.ZipInputStream;
  *
  * Layout under getFilesDir() (kept across app updates, removed on uninstall):
  * <pre>
- *   packages/.staging/        downloads and extraction in progress
+ *   packages/.staging/        downloads and extraction in progress; an interrupted
+ *                             download stays as &lt;id&gt;-&lt;version&gt;.zip.part (+ .part.json)
  *   packages/&lt;id&gt;/&lt;version&gt;/  an installed package (game data only)
+ *   packages/&lt;id&gt;/&lt;version&gt;.files.json  its files' paths, sizes and CRC-32s, for Verify
  *   packages/installed.json   id -&gt; {version, sha256, installed}
  *   packages/pending.json     an operation for ScummVM's config, applied while the ScummVM thread is stopped
  *   packages/store.log        this store's log
+ *   packages/debug-free-bytes optional: a byte count that replaces the measured free space (testing)
  * </pre>
  *
  * A package is data only: nothing in it is ever loaded or run by the app.
@@ -121,6 +132,56 @@ final class PackageStore {
 		writeJson(new File(_root, "installed.json"), installed);
 	}
 
+	// -------------------------------------------------------------- space
+
+	/** A file whose content (a byte count) replaces the measured free space, for testing the space rule. */
+	File freeSpaceOverrideFile() {
+		return new File(_root, "debug-free-bytes");
+	}
+
+	/** @return the override in bytes, or -1 if none is set. */
+	long freeSpaceOverride() {
+		File f = freeSpaceOverrideFile();
+		if (!f.exists()) {
+			return -1;
+		}
+		try {
+			return Long.parseLong(new String(readFully(new FileInputStream(f), 64), "UTF-8").trim());
+		} catch (IOException | NumberFormatException e) {
+			log("Ignoring " + f.getName() + ": " + e.getMessage());
+			return -1;
+		}
+	}
+
+	/** Bytes the app can allocate on the volume holding getFilesDir(), or -1 below API 26 or on error. */
+	long allocatableBytes() {
+		if (Build.VERSION.SDK_INT < 26) {
+			return -1;
+		}
+		try {
+			StorageManager sm = (StorageManager) _context.getSystemService(Context.STORAGE_SERVICE);
+			return sm.getAllocatableBytes(sm.getUuidForPath(_filesDir));
+		} catch (IOException | RuntimeException e) {
+			Log.w(AdvancedMode.TAG, "getAllocatableBytes failed: " + e);
+			return -1;
+		}
+	}
+
+	/**
+	 * The free space the space rule uses: getAllocatableBytes on API 26+
+	 * (it counts cache Android can clear), else getUsableSpace. The debug
+	 * override replaces it when set. Logs every figure, tagged with the point.
+	 */
+	long freeBytes(String point) {
+		long usable = _filesDir.getUsableSpace();
+		long allocatable = allocatableBytes();
+		long override = freeSpaceOverride();
+		long measured = allocatable >= 0 ? allocatable : usable;
+		log("Space " + point + ": allocatable " + allocatable + ", usable " + usable
+			+ (override >= 0 ? ", OVERRIDE " + override + " (" + freeSpaceOverrideFile().getName() + ")" : ""));
+		return override >= 0 ? override : measured;
+	}
+
 	// ------------------------------------------------------------ network
 
 	/** Fetches a manifest over HTTPS. */
@@ -141,18 +202,44 @@ final class PackageStore {
 	}
 
 	private HttpURLConnection open(String url) throws IOException, RefusedException {
+		HttpURLConnection c = open(url, 0, null);
+		int code = c.getResponseCode();
+		if (code != HttpURLConnection.HTTP_OK) {
+			c.disconnect();
+			throw new IOException("HTTP " + code + " from " + c.getURL().getHost());
+		}
+		return c;
+	}
+
+	/**
+	 * Opens a connection, following redirects. With rangeFrom &gt; 0 it sends
+	 * Range: bytes=rangeFrom- and, if given, If-Range. 200 is returned, and for
+	 * a range request 206 and 416 too; the caller decides. Anything else is an
+	 * IOException.
+	 */
+	private HttpURLConnection open(String url, long rangeFrom, String ifRange) throws IOException, RefusedException {
 		HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
 		c.setConnectTimeout(15000);
 		c.setReadTimeout(30000);
 		// HttpURLConnection follows redirects only within one protocol, so an
-		// HTTPS request can't be redirected to plain HTTP.
+		// HTTPS request can't be redirected to plain HTTP. Request headers
+		// (Range, If-Range) are sent again on each redirect. The redirect target
+		// is never stored: a resume always starts again from the manifest's URL.
 		c.setInstanceFollowRedirects(true);
+		if (rangeFrom > 0) {
+			c.setRequestProperty("Range", "bytes=" + rangeFrom + "-");
+			if (ifRange != null) {
+				c.setRequestProperty("If-Range", ifRange);
+			}
+		}
 		int code = c.getResponseCode();
 		if (!"https".equals(c.getURL().getProtocol())) {
 			c.disconnect();
 			throw new RefusedException("redirected away from HTTPS");
 		}
-		if (code != HttpURLConnection.HTTP_OK) {
+		boolean ok = code == HttpURLConnection.HTTP_OK
+			|| (rangeFrom > 0 && (code == HttpURLConnection.HTTP_PARTIAL || code == 416));
+		if (!ok) {
 			c.disconnect();
 			throw new IOException("HTTP " + code + " from " + c.getURL().getHost());
 		}
@@ -161,11 +248,51 @@ final class PackageStore {
 
 	// ------------------------------------------------------------ install
 
+	/** The partial (or complete, not yet installed) download of a package. */
+	File partFile(String id, String version) {
+		return new File(_staging, id + "-" + version + ".zip.part");
+	}
+
+	/** The partial download's sidecar: URL, manifest size and SHA-256, bytes written, validator. */
+	File sidecarFile(String id, String version) {
+		return new File(_staging, id + "-" + version + ".zip.part.json");
+	}
+
+	/** @return null if the partial download can be continued for this entry, else why not */
+	private static String whyNotResumable(PackageManifest.Entry e, File part, JSONObject side) {
+		if (!part.isFile()) {
+			return "no partial file";
+		}
+		if (!e.url.equals(side.optString("url"))) {
+			return "the sidecar is missing or names another URL";
+		}
+		if (e.size != side.optLong("size", -1) || !e.sha256.equals(side.optString("sha256"))) {
+			return "the manifest's size or SHA-256 changed";
+		}
+		if (side.optString("validator", "").isEmpty()) {
+			return "the server gave no ETag or Last-Modified to resume against";
+		}
+		if (part.length() > e.size) {
+			return "the partial file is larger than the package";
+		}
+		return null;
+	}
+
+	/** Bytes of this entry already downloaded and usable by a resume. */
+	long resumableBytes(PackageManifest.Entry e) {
+		File part = partFile(e.id, e.version);
+		return whyNotResumable(e, part, readJson(sidecarFile(e.id, e.version))) == null ? part.length() : 0;
+	}
+
 	/**
 	 * Downloads a package to the staging folder, refuses it unless its size and
 	 * SHA-256 match the manifest, extracts it (data only), and moves it to
 	 * packages/&lt;id&gt;/&lt;version&gt;/. Doesn't touch an installed version or
 	 * ScummVM's configuration.
+	 *
+	 * An interrupted download stays as &lt;id&gt;-&lt;version&gt;.zip.part with
+	 * a sidecar, and the next fetch of the same id and version continues it. A
+	 * refusal, or running out of space, deletes it.
 	 */
 	File fetch(PackageManifest.Entry e, Progress progress) throws IOException, RefusedException {
 		JSONObject installed = readInstalled();
@@ -173,54 +300,172 @@ final class PackageStore {
 		if (current != null && e.version.equals(current.optString("version"))) {
 			throw new RefusedException(e.id + " " + e.version + " is already installed");
 		}
-		cleanStaging();
+		String what = e.id + " " + e.version;
+
+		// Storage preflight: refuse before anything is written to .staging/.
+		long have = resumableBytes(e);
+		long free = freeBytes("before download of " + what);
+		long need = Space.required(e.size - have, e.installedSize);
+		String note = (e.installedSize < 0 ? " (download only: the manifest has no installedSize)" : "")
+			+ (have > 0 ? " (" + have + " bytes already downloaded)" : "");
+		String refusal = Space.refusal(what, need, free);
+		if (refusal != null) {
+			log("REFUSED " + what + ": " + refusal + note);
+			freeBytes("after refusal of " + what);
+			throw new RefusedException(refusal);
+		}
+		log("Space check passed for " + what + ": needs " + Space.mb(need) + ", " + Space.mb(free) + " free" + note);
+
+		cleanStaging(e.id, e.version);
 		_staging.mkdirs();
-		File zip = new File(_staging, e.id + "-" + e.version + ".zip");
+		File part = partFile(e.id, e.version);
+		File side = sidecarFile(e.id, e.version);
 		File tmpDir = new File(_staging, e.id + "-" + e.version + ".d");
+		String phase = "downloading";
+		boolean keepPart = false;
 		try {
-			log("Downloading " + e.id + " " + e.version + " from " + new URL(e.url).getHost());
-			String sha = download(e, zip, progress);
-			if (zip.length() != e.size) {
-				throw new RefusedException("size " + zip.length() + " doesn't match the manifest's " + e.size);
+			String sha = download(e, part, side, progress);
+			if (part.length() != e.size) {
+				throw new RefusedException("size " + part.length() + " doesn't match the manifest's " + e.size);
 			}
 			if (!sha.equals(e.sha256)) {
 				throw new RefusedException("SHA-256 " + sha + " doesn't match the manifest's " + e.sha256);
 			}
-			log("Verified " + e.id + " " + e.version + ": SHA-256 " + sha + ", " + e.size + " bytes");
+			log("Verified " + what + ": SHA-256 " + sha + ", " + e.size + " bytes");
+
+			// Second check, now that the zip's central directory gives the exact extracted size.
+			phase = "checking space";
+			long extracted = Space.zipInstalledSize(part);
+			if (e.installedSize >= 0 && e.installedSize != extracted) {
+				log("Note: the manifest's installedSize " + e.installedSize + " differs from the zip's " + extracted + "; using the zip's");
+			}
+			free = freeBytes("after download of " + what);
+			need = Space.required(0, extracted);
+			refusal = Space.refusal(what, need, free);
+			if (refusal != null) {
+				throw new RefusedException(refusal + " (to extract " + Space.mb(extracted) + ")");
+			}
+			log("Space check before extracting " + what + ": needs " + Space.mb(need) + ", " + Space.mb(free) + " free");
+
+			phase = "extracting";
 			progress.onProgress("Verified. Extracting...");
-			int files = extract(zip, tmpDir);
+			FileList.Builder list = new FileList.Builder();
+			long t0 = System.currentTimeMillis();
+			int files = extract(part, tmpDir, list);
+			long extractMs = System.currentTimeMillis() - t0;
+			freeBytes("at the end of the extract of " + what);
 			File dest = versionDir(e.id, e.version);
 			if (dest.exists()) {
 				deleteRecursive(dest);
 			}
 			dest.getParentFile().mkdirs();
+			writeFileList(e.id, e.version, list.build());
 			if (!tmpDir.renameTo(dest)) {
 				throw new IOException("could not move the package into " + rel(dest));
 			}
-			log("Extracted " + files + " file(s) to " + rel(dest));
+			syncDir(dest.getParentFile());
+			log("Extracted " + files + " file(s) to " + rel(dest) + " in " + extractMs + " ms (each file synced); file list "
+				+ rel(fileListFile(e.id, e.version)));
 			return dest;
 		} catch (RefusedException ex) {
-			log("REFUSED " + e.id + " " + e.version + ": " + ex.getMessage());
+			log("REFUSED " + what + ": " + ex.getMessage());
 			throw ex;
 		} catch (IOException ex) {
-			log("FAILED " + e.id + " " + e.version + ": " + ex);
+			if (Space.isNoSpace(ex)) {
+				log("FAILED " + what + ": out of space (ENOSPC) while " + phase + "; deleting its staging files. " + ex);
+				throw new IOException("out of space while " + phase, ex);
+			}
+			// Anything else (a dropped connection, a timeout) keeps the partial
+			// download, so a retry continues it.
+			keepPart = part.exists();
+			log("FAILED " + what + " while " + phase + ": " + ex
+				+ (keepPart ? "; kept " + part.length() + " bytes in " + part.getName() + " to resume" : ""));
 			throw ex;
 		} finally {
-			zip.delete();
+			if (!keepPart) {
+				part.delete();
+				side.delete();
+			}
 			deleteRecursive(tmpDir);
+			freeBytes("after " + what + " (staging cleared" + (keepPart ? ", partial download kept" : "") + ")");
 		}
 	}
 
-	private String download(PackageManifest.Entry e, File zip, Progress progress) throws IOException, RefusedException {
+	/**
+	 * Downloads into the .part file, continuing it if its sidecar matches.
+	 * @return the SHA-256 of the whole file
+	 */
+	private String download(PackageManifest.Entry e, File part, File sideFile, Progress progress) throws IOException, RefusedException {
+		String what = e.id + " " + e.version;
+		String host = new URL(e.url).getHost();
 		MessageDigest md = sha256();
-		HttpURLConnection c = open(e.url);
+		JSONObject side = readJson(sideFile);
+		long offset = 0;
+		if (part.exists()) {
+			String why = whyNotResumable(e, part, side);
+			if (why == null) {
+				long t0 = System.currentTimeMillis();
+				offset = hashInto(part, md);
+				log("Resuming " + what + ": re-hashed the " + offset + " bytes already downloaded in "
+					+ (System.currentTimeMillis() - t0) + " ms");
+			} else {
+				log("Not resuming " + what + " (" + why + "); starting from byte 0");
+				part.delete();
+				sideFile.delete();
+				side = new JSONObject();
+			}
+		}
+		if (offset == e.size) {
+			log("Reusing the complete download of " + what + " (" + offset + " bytes); not fetching it again");
+			return hex(md.digest());
+		}
+
+		String stored = side.optString("validator", "");
+		if (stored.isEmpty()) {
+			stored = null;
+		}
+		log("Downloading " + what + " from " + host + (offset > 0 ? ", Range: bytes=" + offset + "-, If-Range: " + stored : ""));
+		HttpURLConnection c = open(e.url, offset, stored);
 		try {
+			int code = c.getResponseCode();
+			String received = Resume.validator(c.getHeaderField("ETag"), c.getHeaderField("Last-Modified"));
+			if (offset > 0) {
+				Resume.Decision d = Resume.decide(offset, e.size, code, c.getHeaderField("Content-Range"), stored, received);
+				log("Resume answer for " + what + ": HTTP " + code + ", Content-Range " + c.getHeaderField("Content-Range")
+					+ ", validator " + received + " -> " + d.action + " (" + d.reason + ")");
+				if (d.action == Resume.Action.ERROR) {
+					throw new IOException("resume: " + d.reason);
+				}
+				if (d.action != Resume.Action.APPEND) {
+					part.delete();
+					md.reset();
+					offset = 0;
+					if (d.action == Resume.Action.RESTART_NEW_REQUEST) {
+						c.disconnect();
+						c = open(e.url, 0, null);
+						received = Resume.validator(c.getHeaderField("ETag"), c.getHeaderField("Last-Modified"));
+					}
+				}
+			}
+			try {
+				side = new JSONObject();
+				side.put("url", e.url);
+				side.put("size", e.size);
+				side.put("sha256", e.sha256);
+				side.put("validator", received == null ? "" : received);
+				side.put("bytes", offset);
+			} catch (JSONException ex) {
+				throw new IOException(ex);
+			}
+			writeJson(sideFile, side);
+
 			InputStream in = c.getInputStream();
-			OutputStream out = new FileOutputStream(zip);
+			OutputStream out = new FileOutputStream(part, offset > 0);
+			long total = offset;
 			try {
 				byte[] buf = new byte[64 * 1024];
-				long total = 0;
 				long nextReport = 0;
+				long nextSidecar = total + SIDECAR_EVERY;
 				int n;
 				while ((n = in.read(buf)) > 0) {
 					total += n;
@@ -229,27 +474,65 @@ final class PackageStore {
 					}
 					md.update(buf, 0, n);
 					out.write(buf, 0, n);
+					if (total >= nextSidecar) {
+						updateSidecarBytes(sideFile, side, total);
+						nextSidecar = total + SIDECAR_EVERY;
+					}
 					if (total >= nextReport) {
-						progress.onProgress(String.format(Locale.US, "Downloading %s: %.1f of %.1f MB",
-							e.id, total / 1048576.0, e.size / 1048576.0));
+						progress.onProgress(String.format(Locale.US, "Downloading %s: %.1f of %.1f MB%s",
+							e.id, total / 1048576.0, e.size / 1048576.0,
+							offset > 0 ? String.format(Locale.US, " (resumed at %.1f MB)", offset / 1048576.0) : ""));
 						nextReport = total + 1024 * 1024;
 					}
 				}
 			} finally {
 				out.close();
 				in.close();
+				updateSidecarBytes(sideFile, side, part.length());
 			}
+			log("Downloaded " + what + ": fetched " + (total - offset) + " bytes this time"
+				+ (offset > 0 ? ", resumed from byte " + offset : "") + "; " + total + " of " + e.size + " on disk");
 		} finally {
 			c.disconnect();
 		}
 		return hex(md.digest());
 	}
 
+	/** How often the sidecar's byte count is refreshed during a download. */
+	private static final long SIDECAR_EVERY = 16L * 1024 * 1024;
+
+	private void updateSidecarBytes(File sideFile, JSONObject side, long bytes) {
+		try {
+			side.put("bytes", bytes);
+			writeJson(sideFile, side);
+		} catch (IOException | JSONException ignored) {
+			// Informational only: a resume uses the .part file's length.
+		}
+	}
+
+	/** Feeds a file into a digest. @return its length */
+	static long hashInto(File f, MessageDigest md) throws IOException {
+		InputStream in = new FileInputStream(f);
+		try {
+			byte[] buf = new byte[256 * 1024];
+			long total = 0;
+			int n;
+			while ((n = in.read(buf)) > 0) {
+				md.update(buf, 0, n);
+				total += n;
+			}
+			return total;
+		} finally {
+			in.close();
+		}
+	}
+
 	/**
 	 * Extracts a data-only zip; refuses executables and paths outside the folder.
+	 * Records each file's path, size and CRC-32 in list (if not null).
 	 * Static and free of Android classes, so a desktop JVM can exercise it too.
 	 */
-	static int extract(File zip, File dir) throws IOException, RefusedException {
+	static int extract(File zip, File dir, FileList.Builder list) throws IOException, RefusedException {
 		deleteRecursive(dir);
 		dir.mkdirs();
 		String root = dir.getCanonicalPath() + File.separator;
@@ -277,7 +560,9 @@ final class PackageStore {
 					}
 				}
 				out.getParentFile().mkdirs();
-				OutputStream os = new FileOutputStream(out);
+				FileOutputStream os = new FileOutputStream(out);
+				CRC32 crc = new CRC32();
+				long size = 0;
 				try {
 					byte[] head = new byte[4];
 					int headLen = 0;
@@ -294,6 +579,8 @@ final class PackageStore {
 						}
 					}
 					os.write(head, 0, headLen);
+					crc.update(head, 0, headLen);
+					size += headLen;
 					total += headLen;
 					while ((n = zin.read(buf)) > 0) {
 						total += n;
@@ -301,9 +588,17 @@ final class PackageStore {
 							throw new RefusedException("extracts to more than " + MAX_EXTRACTED_BYTES + " bytes");
 						}
 						os.write(buf, 0, n);
+						crc.update(buf, 0, n);
+						size += n;
 					}
+					// On disk before the folder is renamed into place, so a power
+					// cut can't leave a renamed folder with unwritten files.
+					os.getFD().sync();
 				} finally {
 					os.close();
+				}
+				if (list != null) {
+					list.add(path.substring(root.length()).replace(File.separatorChar, '/'), size, crc.getValue());
 				}
 				files++;
 			}
@@ -319,11 +614,43 @@ final class PackageStore {
 		return files;
 	}
 
+	/**
+	 * The start-up sweep: deletes everything in .staging/ except partial
+	 * downloads (*.zip.part) and their sidecars, which a retry continues.
+	 */
 	void cleanStaging() {
-		deleteRecursive(_staging);
+		cleanStaging(null, null);
 	}
 
-	/** Removes version folders that installed.json doesn't name (left by an interrupted update). */
+	/**
+	 * Deletes everything in .staging/ except the partial download of
+	 * id/version (with id null: except every partial download). Logs each
+	 * deletion.
+	 */
+	void cleanStaging(String id, String version) {
+		File[] files = _staging.listFiles();
+		if (files == null) {
+			return;
+		}
+		String keepPart = id == null ? null : partFile(id, version).getName();
+		String keepSide = id == null ? null : sidecarFile(id, version).getName();
+		for (File f : files) {
+			String name = f.getName();
+			boolean isPart = f.isFile() && (name.endsWith(".zip.part") || name.endsWith(".zip.part.json"));
+			boolean keep = isPart && (id == null || name.equals(keepPart) || name.equals(keepSide));
+			if (keep) {
+				continue;
+			}
+			log("Staging sweep: deleting " + rel(f) + (f.isDirectory() ? " (an incomplete extraction)" : ""));
+			deleteRecursive(f);
+		}
+	}
+
+	/**
+	 * Removes version folders (and file lists) that installed.json and
+	 * pending.json don't name, left by an interrupted install or update, and
+	 * temp files left by an interrupted write. Logs each deletion.
+	 */
 	void cleanOrphans() {
 		JSONObject installed = readInstalled();
 		JSONObject pending = readJson(new File(_root, "pending.json"));
@@ -332,6 +659,11 @@ final class PackageStore {
 			return;
 		}
 		for (File idDir : ids) {
+			if (idDir.isFile() && idDir.getName().endsWith(".tmp")) {
+				log("Cleaning up " + rel(idDir) + " (an interrupted write)");
+				idDir.delete();
+				continue;
+			}
 			if (!idDir.isDirectory() || idDir.getName().startsWith(".")) {
 				continue;
 			}
@@ -339,8 +671,15 @@ final class PackageStore {
 			File[] versions = idDir.listFiles();
 			if (versions != null) {
 				for (File v : versions) {
-					boolean keep = cur != null && v.getName().equals(cur.optString("version"));
-					keep |= idDir.getName().equals(pending.optString("id")) && v.getName().equals(pending.optString("version"));
+					// A version folder, or its file list <version>.files.json.
+					String version = v.getName();
+					if (v.isFile() && version.endsWith(FILE_LIST_SUFFIX)) {
+						version = version.substring(0, version.length() - FILE_LIST_SUFFIX.length());
+					} else if (v.isFile()) {
+						version = null;
+					}
+					boolean keep = version != null && cur != null && version.equals(cur.optString("version"));
+					keep |= version != null && idDir.getName().equals(pending.optString("id")) && version.equals(pending.optString("version"));
 					if (!keep) {
 						log("Cleaning up " + rel(v) + " (not an installed version)");
 						deleteRecursive(v);
@@ -416,6 +755,7 @@ final class PackageStore {
 			writeInstalled(installed);
 			if (old != null && !old.getString("version").equals(version)) {
 				deleteRecursive(versionDir(id, old.getString("version")));
+				fileListFile(id, old.getString("version")).delete();
 				log("Removed the old version " + id + " " + old.getString("version"));
 			}
 			if (needAdd) {
@@ -450,6 +790,102 @@ final class PackageStore {
 		} catch (IOException e) {
 			return new ArrayList<>();
 		}
+	}
+
+	// ---------------------------------------------------------- integrity
+
+	static final String FILE_LIST_SUFFIX = ".files.json";
+
+	/** packages/&lt;id&gt;/&lt;version&gt;.files.json: beside the version folder, so ScummVM's detection never sees it. */
+	File fileListFile(String id, String version) {
+		return new File(new File(_root, id), version + FILE_LIST_SUFFIX);
+	}
+
+	void writeFileList(String id, String version, List<FileList.Rec> recs) throws IOException {
+		try {
+			JSONObject o = new JSONObject();
+			o.put("id", id);
+			o.put("version", version);
+			JSONArray files = new JSONArray();
+			long bytes = 0;
+			for (FileList.Rec r : recs) {
+				JSONObject f = new JSONObject();
+				f.put("path", r.path);
+				f.put("size", r.size);
+				f.put("crc32", FileList.crcHex(r.crc));
+				files.put(f);
+				bytes += r.size;
+			}
+			o.put("count", recs.size());
+			o.put("bytes", bytes);
+			o.put("files", files);
+			writeJson(fileListFile(id, version), o);
+		} catch (JSONException ex) {
+			throw new IOException(ex);
+		}
+	}
+
+	/** @return the recorded file list, or null if there is none (a package installed before Verify existed). */
+	List<FileList.Rec> readFileList(String id, String version) throws IOException {
+		File f = fileListFile(id, version);
+		if (!f.isFile()) {
+			return null;
+		}
+		try {
+			JSONArray files = new JSONObject(new String(readFully(new FileInputStream(f), 64L * 1024 * 1024), "UTF-8")).getJSONArray("files");
+			List<FileList.Rec> recs = new ArrayList<>();
+			for (int i = 0; i < files.length(); ++i) {
+				JSONObject r = files.getJSONObject(i);
+				recs.add(new FileList.Rec(r.getString("path"), r.getLong("size"), Long.parseLong(r.getString("crc32"), 16)));
+			}
+			return recs;
+		} catch (JSONException | NumberFormatException ex) {
+			throw new IOException("unreadable " + f.getName() + ": " + ex.getMessage());
+		}
+	}
+
+	/**
+	 * Re-reads every file of the installed version of id and compares its
+	 * size and CRC-32 with the file list. Logs and returns the result.
+	 */
+	String verify(String id) {
+		JSONObject rec = readInstalled().optJSONObject(id);
+		if (rec == null) {
+			return "Verify " + id + ": not installed";
+		}
+		String version = rec.optString("version");
+		String what = id + " " + version;
+		String result;
+		try {
+			List<FileList.Rec> list = readFileList(id, version);
+			if (list == null) {
+				result = "Verify " + what + ": no file list (installed before Verify existed); reinstall it to verify";
+			} else {
+				long t0 = System.currentTimeMillis();
+				FileList.Result r = FileList.compare(versionDir(id, version), list);
+				long ms = System.currentTimeMillis() - t0;
+				StringBuilder sb = new StringBuilder("Verify " + what + ": ");
+				if (r.passed()) {
+					sb.append(String.format(Locale.US, "PASS, %d of %d files match (%d bytes, %d ms)", r.checked, list.size(), r.bytes, ms));
+				} else {
+					sb.append("FAILED");
+					for (String m : r.missing) {
+						sb.append("; missing ").append(m);
+					}
+					for (String c : r.changed) {
+						sb.append("; changed ").append(c);
+					}
+				}
+				for (String x : r.extra) {
+					sb.append("; not in the list: ").append(x);
+				}
+				result = sb.toString();
+			}
+		} catch (IOException ex) {
+			result = "Verify " + what + ": FAILED, " + ex.getMessage();
+		}
+		log(result);
+		return result;
 	}
 
 	// ------------------------------------------------------------ helpers
@@ -499,22 +935,42 @@ final class PackageStore {
 		}
 	}
 
+	/** Writes a temp file, syncs it, renames it over f and syncs the folder: f is either old or new after a power cut. */
 	static void writeJson(File f, JSONObject o) throws IOException {
 		f.getParentFile().mkdirs();
 		File tmp = new File(f.getPath() + ".tmp");
-		OutputStream out = new FileOutputStream(tmp);
+		FileOutputStream out = new FileOutputStream(tmp);
 		try {
 			try {
 				out.write(o.toString(2).getBytes("UTF-8"));
 			} catch (JSONException e) {
 				throw new IOException(e);
 			}
+			out.getFD().sync();
 		} finally {
 			out.close();
 		}
 		if (!tmp.renameTo(f)) {
 			tmp.delete();
 			throw new IOException("could not write " + f.getName());
+		}
+		syncDir(f.getParentFile());
+	}
+
+	/** Makes a rename in dir durable (fsync of the folder). Best effort; needs API 21. */
+	static void syncDir(File dir) {
+		if (Build.VERSION.SDK_INT < 21) {
+			return;
+		}
+		try {
+			FileDescriptor fd = Os.open(dir.getPath(), OsConstants.O_RDONLY, 0);
+			try {
+				Os.fsync(fd);
+			} finally {
+				Os.close(fd);
+			}
+		} catch (ErrnoException e) {
+			Log.w(AdvancedMode.TAG, "fsync of " + dir.getName() + " failed: " + e);
 		}
 	}
 
