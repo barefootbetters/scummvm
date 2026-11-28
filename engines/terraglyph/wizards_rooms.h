@@ -38,13 +38,14 @@ namespace Terraglyph {
  * Four skulls (OBJ_SKULL1..4) are clickables that rotate through four faces
  * (ANIM_SKULL{n}A..D); the gang turns each to the per-game SkullCombo{n} and,
  * once all four match, the way to the wizard's bedroom opens (movie 6 to
- * ROOM_P24_Wizards_Bedroom) and SkullPuzzle is set. The exit OBJ_SKULL_EXIT
- * leads back to the magic mirror room. Entered from the mirror room the
- * wizard's hand demonstrates the combination (OBJ_SKULL_HAND, the HANDLIFT /
- * HANDTURN / HANDRETURN loop), sets SkullMovie, then returns to the mirror room
- * (movie 31); entered from anywhere else the gang attempts the puzzle itself
- * (SkullPuzzleAttempted; the first time the wizard's 300D_ intro plays). Music
- * "Skull_Puzzle.Music", no opening.
+ * ROOM_P24_Wizards_Bedroom) and SkullPuzzle is set. Entered from the mirror
+ * room the wizard's hand demonstrates the combination (OBJ_SKULL_HAND, the
+ * HANDLIFT / HANDTURN / HANDRETURN loop), sets SkullMovie, then returns to the
+ * mirror room (movie 31); entered from anywhere else the gang attempts the
+ * puzzle itself (SkullPuzzleAttempted; the first time the wizard's 300D_ intro
+ * plays), and only then is the exit OBJ_SKULL_EXIT, back to the mirror room,
+ * built. Music "Skull_Puzzle.Music", no opening. The demo and the attempt are
+ * played through the tick by the self-test (WP-095).
  */
 class WizardsSkullRoom : public RoomClass {
 public:
@@ -58,7 +59,10 @@ public:
 	void claimPlacement(const Common::String &object, Room::Claim &claim) override;  // 0x42DBF0
 	void saveKeys(Common::INIFile &profile) override;                                // 0x42E120
 	void loadKeys(const Common::INIFile &profile) override;                          // 0x42E1D0
-	bool isBusy() const override { return _handMode != 0; } // input held during the hand demo (game +0x24)
+	// Input held and the cursor hidden through the hand demo, every tick
+	// (0x42E3F0: game +0x24, cursor 0x435E80 with 0).
+	bool isBusy() const override { return _handMode != 0; }
+	bool hidesCursor() const override { return _handMode != 0; }
 
 	static const char *kIntro;      // Wizards_Library.300D_  (first attempt, from the mirror room)
 	static const char *kDemo;       // Magic_Mirror_Room.Wizard_  (the hand demo)
@@ -71,6 +75,12 @@ public:
 	int getState(int i) const { return _state[i]; }
 	bool introDone() const { return _introDone; }
 	int handMode() const { return _handMode; }
+	int handStep() const { return _handStep; }
+	int getSkull(int i) const { return _skull[i]; }
+	int getHand() const { return _hand; }
+	int getExit() const { return _exit; }
+	int getHandPlacedX() const { return _handPlacedX; }
+	int getHandPlacedY() const { return _handPlacedY; }
 
 private:
 	int findSprite(const Common::String &object) const;
@@ -78,18 +88,24 @@ private:
 	int _skull[4] = { -1, -1, -1, -1 }; // +0xB8/BC/C0/C4: the four skull clickables
 	int _state[4] = { 0, 0, 0, 0 };     // +0xC8/CC/D0/D4, saved Skull1..4: the rotation (0..3)
 	bool _introDone = false;            // +0x114, saved IntroDone
-	bool _recheck = false;              // +0xF4: a skull was slid, re-check the combo
+	bool _recheck = false;              // +0xF4: read the faces again (on entry and after any event)
 
-	// The wizard-hand demonstration (0x42E3F0), run when entered from off the
-	// mirror room: an easing state machine moving OBJ_SKULL_HAND at 5 px/tick.
-	int _handMode = 0;   // +0xE8: 0 idle; 1 approach; 2 lift; 3 turn; 4 return; 5 settle; 6 done
+	// The claim keeps the hand's and the exit's placements; entry builds them.
+	int _handPlacedX = 0;      // the hand's placement (+0x84/+0x86), into +0xDC/+0xE0
+	int _handPlacedY = 0;
+	Common::String _exitAnim;  // +0x100: the exit's placement ANIM
+	int _exit = -1;            // the exit sprite, built on an attempt
+
+	// The wizard-hand demonstration (0x42E3F0), run when entered from the
+	// mirror room: a state machine moving OBJ_SKULL_HAND at 5 px a tick.
+	int _handMode = 0;   // +0xE8: 0 idle; 1 approach; 2 lowered; 3 turning; 4 returning; 5 lifting; 6 done
 	int _handStep = 0;   // +0xE4: which skull the hand is at (0..4)
 	int _turnCount = 0;  // +0xF0: turns done on the current skull
 	int _hand = -1;      // +0xD8: the hand sprite
-	float _handX = 0;    // the hand's position, eased toward the target each tick
+	float _handX = 0;    // the hand's position (its sprite's +0xC/+0x10, floats in the original)
 	float _handY = 0;
-	int _handRelX = 0;   // +0xDC/+0xE0: the hand's rest offset from a skull
-	int _handRelY = 0;
+	float _handRelX = 0; // +0xDC/+0xE0: the hand's rest offset from skull 1
+	float _handRelY = 0;
 };
 
 /**
