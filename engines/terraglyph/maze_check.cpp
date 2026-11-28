@@ -25,10 +25,13 @@
 #include "common/debug.h"
 
 #include "terraglyph/art_archive.h"
+#include "terraglyph/character.h"
 #include "terraglyph/detection.h"
+#include "terraglyph/inventory.h"
 #include "terraglyph/maze_rooms.h"
 #include "terraglyph/room.h"
 #include "terraglyph/room_class.h"
+#include "terraglyph/room_script.h"
 #include "terraglyph/terraglyph.h"
 #include "terraglyph/sound.h"
 
@@ -134,6 +137,185 @@ void TerraglyphEngine::checkMaze() {
 		       "maze check starts %d: garden %d %d dir %d; balcony %d %d dir %d; center0 %d %d dir %d patch %d; center1 %d %d dir %d patch %d; garden-exits %s -> %d %d dir %d",
 		       l, g.x, g.y, g.dir, b.x, b.y, b.dir, c0.x, c0.y, c0.dir, c0.patch, c1.x, c1.y, c1.dir, c1.patch,
 		       n ? ex.c_str() : "none", repo.x, repo.y, repo.dir);
+	}
+
+	// The maze played through the engine (WP-097): in from the garden, the
+	// landing, a click on a button through the engine's mouse, the ride and
+	// the room it leads to.
+	{
+		const char *const kGarden = "ROOM_P06_Garden";
+		static const char *const kName[4] = { "back", "front", "r", "l" };
+		static const char *const kSign[7] = { "-", "SE", "NE", "SW", "NW", "NS", "EW" };
+		Common::String next;
+		int movie = -1;
+		auto tick1 = [&]() {
+			next.clear();
+			movie = -1;
+			return tickOnce(next, movie);
+		};
+		auto maze = [&]() { return dynamic_cast<HedgeMazeRoom *>(getRoomClass(kHedge)); };
+		// Up to @p limit ticks for a room change; "-" if none.
+		auto until = [&](int limit) {
+			for (int t = 0; t < limit; t++)
+				if (tick1())
+					return Common::String::format("%s movie %d", next.c_str(), movie);
+			return Common::String("-");
+		};
+		auto fresh = [&](int level) {
+			story(level);
+			maze()->setMutteringsForCheck(false);
+		};
+		// A point that hits the button, or (-1, -1).
+		auto pointOn = [&](int sprite) {
+			for (int y = 0; y < 480; y += 3)
+				for (int x = 0; x < 640; x += 3)
+					if (_currentRoom->hitTest(x, y) == sprite)
+						return Common::Point(x, y);
+			return Common::Point(-1, -1);
+		};
+		// A click on button @p i through the engine's mouse; the room the
+		// ride leads to, the ticks until it changes.
+		auto ride = [&](int i) {
+			const Common::Point p = pointOn(maze()->getButton(i));
+			if (p.x < 0)
+				return Common::String::format("%s not hit", kName[i]);
+			handleMouse(false, p);
+			handleMouse(true, p);
+			return until(600);
+		};
+		// From the garden, then the maze entered again from itself.
+		auto inFromGarden = [&]() {
+			showRoom(kGarden);
+			showRoom(kHedge);
+			Common::String first = until(5);
+			HedgeMazeRoom *m = maze();
+			const Common::String at = Common::String::format("(%d,%d) dir %d", m->getX(), m->getY(), m->getDir());
+			if (next == kHedge)
+				showRoom(kHedge);
+			return first + ", at " + at;
+		};
+		auto unicycle = [&]() { return _script->getCharacter("UNICYCLE"); };
+
+		fresh(0);
+		const Common::String in1 = inFromGarden();
+		HedgeMazeRoom *m = maze();
+		Common::String buttons, signs;
+		for (int i = 0; i < 4; i++) {
+			const Common::String a = m->getButton(i) >= 0 ? _currentRoom->getAnim(m->getButton(i)) : Common::String("-");
+			buttons += Common::String::format("%s%s %s", i ? ", " : "", kName[i], a.hasSuffix("EXIT") ? "EXIT" : a.hasSuffix("OVERLAY") ? "OVERLAY" : a.c_str());
+			buttons += m->getButton(i) >= 0 && _currentRoom->getMode(m->getButton(i)) == 1 ? "" : " (not looping)";
+		}
+		for (int v = 1; v < 7; v++) {
+			const int s = m->getPathSprite(v);
+			if (s >= 0 && !_currentRoom->isHidden(s))
+				signs += Common::String(signs.empty() ? "" : " ") + kSign[v];
+		}
+		Character *u = unicycle();
+		const int cell = m->getX() * 10 + m->getY();
+		debugC(3, kDebugScript, "maze check ride in: %s; cell %d mask %d path %d; buttons %s; signs shown %s; unicycle state %d, End_Down playing %d; MazeEntered %d",
+		       in1.c_str(), cell, m->getGridCell(cell), m->getPathCell(cell), buttons.c_str(), signs.empty() ? "-" : signs.c_str(),
+		       u ? u->getState() : -1, _sound->isClipPlaying("Hedge_Maze.Unicycle_End_Down") ? 1 : 0, getGameFlag("MazeEntered") ? 1 : 0);
+
+		{
+			Common::String pts;
+			for (int i = 0; i < 4; i++) {
+				const Common::Point p = pointOn(m->getButton(i));
+				pts += Common::String::format("%s%s %d,%d", i ? "; " : "", kName[i], p.x, p.y);
+			}
+			debugC(3, kDebugScript, "maze check ride points: %s", pts.c_str());
+		}
+		// The unicycle idle, once it has landed.
+		bool idle = false;
+		for (int t = 0; t < 300 && !idle; t++) {
+			tick1();
+			idle = u && u->getState() == Character::kStateIdle && _sound->isClipPlaying("Hedge_Maze.Unicycle_Idle");
+		}
+
+		// Walls: one step left, to (1,4), mask 3.
+		const Common::String left = ride(3);
+		showRoom(kHedge);
+		m = maze();
+		Common::String hits;
+		for (int i = 0; i < 4; i++)
+			hits += Common::String::format("%s%s %d", i ? ", " : "", kName[i], pointOn(m->getButton(i)).x >= 0 ? 1 : 0);
+		debugC(3, kDebugScript, "maze check ride walls: l -> %s; in (%d,%d) mask %d: %s; unicycle idle %d",
+		       left.c_str(), m->getX(), m->getY(), m->getGridCell(m->getX() * 10 + m->getY()), hits.c_str(), idle ? 1 : 0);
+
+		// The ride to the garden: front from (2,4).
+		fresh(0);
+		inFromGarden();
+		m = maze();
+		{
+			const Common::Point p = pointOn(m->getButton(1));
+			handleMouse(false, p);
+			handleMouse(true, p);
+			u = unicycle();
+			const Common::String during = Common::String::format("next %s, busy %d, cursor hidden %d, unicycle state %d, Start_Down playing %d",
+			                                                     m->getNext().c_str(), m->isBusy() ? 1 : 0, m->hidesCursor() ? 1 : 0,
+			                                                     u ? u->getState() : -1, _sound->isClipPlaying("Hedge_Maze.Unicycle_Start_Down") ? 1 : 0);
+			const Common::String to = until(600);
+			const Common::String again = inFromGarden();
+			debugC(3, kDebugScript, "maze check ride out: front: %s; then %s; from the garden again %s", during.c_str(), to.c_str(), again.c_str());
+		}
+
+		// To the centre: l, back, back from (2,4).
+		fresh(0);
+		inFromGarden();
+		Common::String path;
+		static const int kSteps[3] = { 3, 0, 0 };
+		for (int k = 0; k < 3; k++) {
+			const Common::String to = ride(kSteps[k]);
+			path += Common::String::format("%s%s -> %s", k ? ", " : "", kName[kSteps[k]], to.c_str());
+			if (next == kHedge)
+				showRoom(kHedge);
+			else
+				break;
+		}
+		// Below the balcony: back from (1,0).
+		fresh(0);
+		inFromGarden();
+		maze()->setPosition(1, 0, 4);
+		showRoom(kHedge);
+		const Common::String balcony = ride(0);
+		debugC(3, kDebugScript, "maze check ride centre: %s; balcony: back from (1,0) -> %s", path.c_str(), balcony.c_str());
+
+		// Level 1's trap: r from (3,4) into (4,4).
+		fresh(1);
+		inFromGarden();
+		maze()->setPosition(3, 4, 1);
+		showRoom(kHedge);
+		const Common::String into = ride(2);
+		showRoom(kHedge);
+		const Common::String trap = until(5);
+		debugC(3, kDebugScript, "maze check ride trap: level 1 r from (3,4) -> %s; entered again -> %s, the gang at (%d,%d) dir %d",
+		       into.c_str(), trap.c_str(), maze()->getX(), maze()->getY(), maze()->getDir());
+
+		// The maze map held, in a slot.
+		fresh(0);
+		_inventory->addItem("OBJ_INV_MAZE_MAP");
+		showRoom(kGarden);
+		showRoom(kHedge);
+		const Common::String mapTo = until(5);
+		int inSlot = 0;
+		for (uint i = 0; i < Inventory::kSlotCount; i++)
+			inSlot += _inventory->getSlot(i) == "OBJ_INV_MAZE_MAP" ? 1 : 0;
+		debugC(3, kDebugScript, "maze check ride map: from the garden -> %s; the map in a slot %d, held %d", mapTo.c_str(), inSlot,
+		       _inventory->hasItem("OBJ_INV_MAZE_MAP") ? 1 : 0);
+
+		// The mutterings, as the scene they are.
+		fresh(0);
+		inFromGarden();
+		_sound->stop();
+		const bool started = _script->startScene(HedgeMazeRoom::kIdle[0]);
+		Common::String spoke = "-";
+		for (int t = 0; t < 30 && spoke == "-"; t++) {
+			tick1();
+			if (_sound->isPlaying() && _sound->getPlayingName().hasPrefix(HedgeMazeRoom::kIdle[0]))
+				spoke = _sound->getPlayingName();
+		}
+		_script->skip();
+		debugC(3, kDebugScript, "maze check ride mutterings: %s starts a scene %d, the line %s", HedgeMazeRoom::kIdle[0], started ? 1 : 0, spoke.c_str());
+		maze()->setMutteringsForCheck(true);
 	}
 
 	// The maze map's markers and their destination rooms.
