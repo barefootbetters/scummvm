@@ -212,6 +212,12 @@ public class PackagesActivity extends Activity {
 					}
 				}));
 			}
+			row.addView(button("Verify " + id, new View.OnClickListener() {
+				@Override
+				public void onClick(View v) {
+					verify(id);
+				}
+			}));
 			row.addView(button("Remove " + id + " (keep saves)", new View.OnClickListener() {
 				@Override
 				public void onClick(View v) {
@@ -304,6 +310,31 @@ public class PackagesActivity extends Activity {
 				}
 			}
 		}, "TVPackages-install").start();
+	}
+
+	/** Re-reads an installed package's files and compares them with its file list. */
+	private void verify(final String id) {
+		if (_busy) {
+			return;
+		}
+		_busy = true;
+		setStatus("Verifying " + id + "...");
+		new Thread(new Runnable() {
+			@Override
+			public void run() {
+				try {
+					setStatus(_store.verify(id));
+				} finally {
+					_busy = false;
+					runOnUiThread(new Runnable() {
+						@Override
+						public void run() {
+							refreshDiagnostics();
+						}
+					});
+				}
+			}
+		}, "TVPackages-verify").start();
 	}
 
 	private JSONObject op(String kind, String id) {

@@ -5,6 +5,7 @@ import android.os.Build;
 import android.os.storage.StorageManager;
 import android.util.Log;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -25,6 +26,7 @@ import java.util.Date;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
 import java.util.zip.ZipInputStream;
@@ -37,6 +39,7 @@ import java.util.zip.ZipInputStream;
  *   packages/.staging/        downloads and extraction in progress; an interrupted
  *                             download stays as &lt;id&gt;-&lt;version&gt;.zip.part (+ .part.json)
  *   packages/&lt;id&gt;/&lt;version&gt;/  an installed package (game data only)
+ *   packages/&lt;id&gt;/&lt;version&gt;.files.json  its files' paths, sizes and CRC-32s, for Verify
  *   packages/installed.json   id -&gt; {version, sha256, installed}
  *   packages/pending.json     an operation for ScummVM's config, applied while the ScummVM thread is stopped
  *   packages/store.log        this store's log
@@ -342,17 +345,19 @@ final class PackageStore {
 
 			phase = "extracting";
 			progress.onProgress("Verified. Extracting...");
-			int files = extract(part, tmpDir);
+			FileList.Builder list = new FileList.Builder();
+			int files = extract(part, tmpDir, list);
 			freeBytes("at the end of the extract of " + what);
 			File dest = versionDir(e.id, e.version);
 			if (dest.exists()) {
 				deleteRecursive(dest);
 			}
 			dest.getParentFile().mkdirs();
+			writeFileList(e.id, e.version, list.build());
 			if (!tmpDir.renameTo(dest)) {
 				throw new IOException("could not move the package into " + rel(dest));
 			}
-			log("Extracted " + files + " file(s) to " + rel(dest));
+			log("Extracted " + files + " file(s) to " + rel(dest) + "; file list " + rel(fileListFile(e.id, e.version)));
 			return dest;
 		} catch (RefusedException ex) {
 			log("REFUSED " + what + ": " + ex.getMessage());
@@ -516,9 +521,10 @@ final class PackageStore {
 
 	/**
 	 * Extracts a data-only zip; refuses executables and paths outside the folder.
+	 * Records each file's path, size and CRC-32 in list (if not null).
 	 * Static and free of Android classes, so a desktop JVM can exercise it too.
 	 */
-	static int extract(File zip, File dir) throws IOException, RefusedException {
+	static int extract(File zip, File dir, FileList.Builder list) throws IOException, RefusedException {
 		deleteRecursive(dir);
 		dir.mkdirs();
 		String root = dir.getCanonicalPath() + File.separator;
@@ -547,6 +553,8 @@ final class PackageStore {
 				}
 				out.getParentFile().mkdirs();
 				OutputStream os = new FileOutputStream(out);
+				CRC32 crc = new CRC32();
+				long size = 0;
 				try {
 					byte[] head = new byte[4];
 					int headLen = 0;
@@ -563,6 +571,8 @@ final class PackageStore {
 						}
 					}
 					os.write(head, 0, headLen);
+					crc.update(head, 0, headLen);
+					size += headLen;
 					total += headLen;
 					while ((n = zin.read(buf)) > 0) {
 						total += n;
@@ -570,9 +580,14 @@ final class PackageStore {
 							throw new RefusedException("extracts to more than " + MAX_EXTRACTED_BYTES + " bytes");
 						}
 						os.write(buf, 0, n);
+						crc.update(buf, 0, n);
+						size += n;
 					}
 				} finally {
 					os.close();
+				}
+				if (list != null) {
+					list.add(path.substring(root.length()).replace(File.separatorChar, '/'), size, crc.getValue());
 				}
 				files++;
 			}
@@ -636,8 +651,15 @@ final class PackageStore {
 			File[] versions = idDir.listFiles();
 			if (versions != null) {
 				for (File v : versions) {
-					boolean keep = cur != null && v.getName().equals(cur.optString("version"));
-					keep |= idDir.getName().equals(pending.optString("id")) && v.getName().equals(pending.optString("version"));
+					// A version folder, or its file list <version>.files.json.
+					String version = v.getName();
+					if (v.isFile() && version.endsWith(FILE_LIST_SUFFIX)) {
+						version = version.substring(0, version.length() - FILE_LIST_SUFFIX.length());
+					} else if (v.isFile()) {
+						version = null;
+					}
+					boolean keep = version != null && cur != null && version.equals(cur.optString("version"));
+					keep |= version != null && idDir.getName().equals(pending.optString("id")) && version.equals(pending.optString("version"));
 					if (!keep) {
 						log("Cleaning up " + rel(v) + " (not an installed version)");
 						deleteRecursive(v);
@@ -713,6 +735,7 @@ final class PackageStore {
 			writeInstalled(installed);
 			if (old != null && !old.getString("version").equals(version)) {
 				deleteRecursive(versionDir(id, old.getString("version")));
+				fileListFile(id, old.getString("version")).delete();
 				log("Removed the old version " + id + " " + old.getString("version"));
 			}
 			if (needAdd) {
@@ -747,6 +770,102 @@ final class PackageStore {
 		} catch (IOException e) {
 			return new ArrayList<>();
 		}
+	}
+
+	// ---------------------------------------------------------- integrity
+
+	static final String FILE_LIST_SUFFIX = ".files.json";
+
+	/** packages/&lt;id&gt;/&lt;version&gt;.files.json: beside the version folder, so ScummVM's detection never sees it. */
+	File fileListFile(String id, String version) {
+		return new File(new File(_root, id), version + FILE_LIST_SUFFIX);
+	}
+
+	void writeFileList(String id, String version, List<FileList.Rec> recs) throws IOException {
+		try {
+			JSONObject o = new JSONObject();
+			o.put("id", id);
+			o.put("version", version);
+			JSONArray files = new JSONArray();
+			long bytes = 0;
+			for (FileList.Rec r : recs) {
+				JSONObject f = new JSONObject();
+				f.put("path", r.path);
+				f.put("size", r.size);
+				f.put("crc32", FileList.crcHex(r.crc));
+				files.put(f);
+				bytes += r.size;
+			}
+			o.put("count", recs.size());
+			o.put("bytes", bytes);
+			o.put("files", files);
+			writeJson(fileListFile(id, version), o);
+		} catch (JSONException ex) {
+			throw new IOException(ex);
+		}
+	}
+
+	/** @return the recorded file list, or null if there is none (a package installed before Verify existed). */
+	List<FileList.Rec> readFileList(String id, String version) throws IOException {
+		File f = fileListFile(id, version);
+		if (!f.isFile()) {
+			return null;
+		}
+		try {
+			JSONArray files = new JSONObject(new String(readFully(new FileInputStream(f), 64L * 1024 * 1024), "UTF-8")).getJSONArray("files");
+			List<FileList.Rec> recs = new ArrayList<>();
+			for (int i = 0; i < files.length(); ++i) {
+				JSONObject r = files.getJSONObject(i);
+				recs.add(new FileList.Rec(r.getString("path"), r.getLong("size"), Long.parseLong(r.getString("crc32"), 16)));
+			}
+			return recs;
+		} catch (JSONException | NumberFormatException ex) {
+			throw new IOException("unreadable " + f.getName() + ": " + ex.getMessage());
+		}
+	}
+
+	/**
+	 * Re-reads every file of the installed version of id and compares its
+	 * size and CRC-32 with the file list. Logs and returns the result.
+	 */
+	String verify(String id) {
+		JSONObject rec = readInstalled().optJSONObject(id);
+		if (rec == null) {
+			return "Verify " + id + ": not installed";
+		}
+		String version = rec.optString("version");
+		String what = id + " " + version;
+		String result;
+		try {
+			List<FileList.Rec> list = readFileList(id, version);
+			if (list == null) {
+				result = "Verify " + what + ": no file list (installed before Verify existed); reinstall it to verify";
+			} else {
+				long t0 = System.currentTimeMillis();
+				FileList.Result r = FileList.compare(versionDir(id, version), list);
+				long ms = System.currentTimeMillis() - t0;
+				StringBuilder sb = new StringBuilder("Verify " + what + ": ");
+				if (r.passed()) {
+					sb.append(String.format(Locale.US, "PASS, %d of %d files match (%d bytes, %d ms)", r.checked, list.size(), r.bytes, ms));
+				} else {
+					sb.append("FAILED");
+					for (String m : r.missing) {
+						sb.append("; missing ").append(m);
+					}
+					for (String c : r.changed) {
+						sb.append("; changed ").append(c);
+					}
+				}
+				for (String x : r.extra) {
+					sb.append("; not in the list: ").append(x);
+				}
+				result = sb.toString();
+			}
+		} catch (IOException ex) {
+			result = "Verify " + what + ": FAILED, " + ex.getMessage();
+		}
+		log(result);
+		return result;
 	}
 
 	// ------------------------------------------------------------ helpers
