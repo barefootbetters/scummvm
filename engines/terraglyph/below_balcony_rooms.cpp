@@ -104,27 +104,51 @@ void BelowBalconyRoom::claimPlacement(const Common::String &object, Room::Claim 
 		if (!used(_engine, kSharpShears))
 			claim.build = Room::Claim::kSkip;
 	} else if (object == kBallObject) {
+		// 0x4314C0 under game +0x5C (layer 1), depth 0, then stopped (0x4317D0:
+		// mode 0) and hidden until the reveal; enter() stops it once built.
 		claim.build = Room::Claim::kSprite;
+		claim.layer = 1;
+		claim.depth = 0;
+		claim.hidden = true;
 	}
+}
+
+void BelowBalconyRoom::enter(const Common::String &from) {
+	// The base entry (the class has none): the claim's sprites found, the
+	// ball stopped on its first step as the claim leaves it.
+	(void)from;
+	_ball = findSprite(kBallObject);
+	_overlay = findSprite(kOverlay);
+	if (_ball >= 0)
+		_engine.getRoom()->setPlayer(_ball, 0, -1, 3);
+}
+
+bool BelowBalconyRoom::click(int sprite) {
+	// 0x40F5A0's first part: the vines clicked with the rusty shears (the
+	// requires object's clicked flag, the button up): the cursor back to the
+	// arrow and 260F_, in the room's tick, before the game's update could call
+	// it a wrong item. The click is the class's.
+	Inventory &inventory = *_engine.getInventory();
+	if (sprite < 0 || sprite != _overlay || inventory.getCursor() != kRustyCursor)
+		return false;
+	inventory.setCursor("ANIM_CURSORARROW");
+	_engine.getScript()->startScene(kWrongTool, true);
+	debugC(1, kDebugScript, "below balcony: the rusty shears on the vines");
+	return true;
 }
 
 void BelowBalconyRoom::event(const Common::String &object, bool success) {
 	// 0x40F2B0: the sharp shears used on the vines cut them (movie 5, the shears
-	// spent); the rusty (unsharpened) shears tried on them warn (260F_, the
-	// original polls this in tick by the held cursor); a plain click cycles 260D_
-	// and, once armed, 260_, whose end queues the ball's reveal.
+	// out of their slot, the cursor the arrow); a plain click plays 260D_, or,
+	// from the second click until the reveal has played or the blue ball has been
+	// seen, 260_, whose end queues the ball's reveal. (The rusty shears are
+	// click().)
 	if (object != kOverlay)
 		return;
 	if (success) {
 		_engine.requestRoom(kBalcony, 5);
 		_engine.getInventory()->removeItem(kSharpShears);
 		debugC(1, kDebugScript, "below balcony: the sharp shears cut the vines");
-		return;
-	}
-	// The rusty shears tried on the vines (0x40F5A0's tick branch, folded here
-	// to the click the engine dispatches it on): a warning line, no cut.
-	if (_engine.getInventory()->getCursor() == kRustyCursor) {
-		_engine.getScript()->startScene(kWrongTool, true);
 		return;
 	}
 	// A plain click: 260_ once armed (a prior click, the reveal still to come,
@@ -138,8 +162,9 @@ void BelowBalconyRoom::event(const Common::String &object, bool success) {
 
 void BelowBalconyRoom::tick() {
 	// 0x40F5A0, after the base tick: the ball's reveal. Queued by the 260_ line's
-	// end (ShowBall), the ball animates into view with its sfx, input held; when
-	// its animation plays out, a line (100A_) and the reveal is spent.
+	// end (ShowBall), the ball shows and plays once (mode 3, 3 ticks a step, from
+	// the start) with its sfx, input held and the cursor hidden; when it has
+	// played, input back, a line (100A_), and the reveal is spent.
 	RoomScript &script = *_engine.getScript();
 	Room &room = *_engine.getRoom();
 
@@ -150,14 +175,13 @@ void BelowBalconyRoom::tick() {
 		_scene.clear();
 	}
 
-	if (_ball < 0)
-		_ball = findSprite(kBallObject);
-
 	if (_showBall) {
 		_showBall = false;
 		_ballScene = true; // holds input (game +0x09) through isBusy()
-		if (_ball >= 0)
-			room.setPlayer(_ball, 3, 3, -1);
+		if (_ball >= 0) {
+			room.setHidden(_ball, false);
+			room.setPlayer(_ball, 3, -1, 3);
+		}
 		_engine.getSound()->play(kBallSfx);
 		debugC(1, kDebugScript, "below balcony: the ball revealed");
 	}
@@ -195,14 +219,14 @@ void BelowBalconyDoorRoom::reset() {
 }
 
 void BelowBalconyDoorRoom::claimPlacement(const Common::String &object, Room::Claim &claim) {
-	// 0x4108C0: the blue ball is there only once found; the Jester stands until
-	// then (he holds the ball). Both gate on BlueBallFound.
+	// 0x4108C0: the blue ball is there until found; the Jester (the first ten
+	// characters OBJ_JESTER) only once it is found, to take it.
 	const bool found = _engine.getGameFlag("BlueBallFound");
 	if (object == kBallBlue) {
-		if (!found)
-			claim.build = Room::Claim::kSkip;
-	} else if (object == kJesterObject || object.hasPrefix(kJesterObject)) {
 		if (found)
+			claim.build = Room::Claim::kSkip;
+	} else if (object.hasPrefix(kJesterObject)) {
+		if (!found)
 			claim.build = Room::Claim::kSkip;
 	}
 }
@@ -221,16 +245,18 @@ void BelowBalconyDoorRoom::event(const Common::String &object, bool success) {
 }
 
 void BelowBalconyDoorRoom::enter(const Common::String &from) {
-	// 0x4107F0, after the base entry: a queued return bounces back the way it
-	// came (movie 54 from the royal gallery, 57 from elsewhere), unless the full
-	// bottle has been used; otherwise the Jester takes the stage and the blue ball
-	// is marked seen (BlueBallSeen), which ends the balcony's reveal line.
+	// 0x4107F0: after the blue ball's movie, unless the full bottle has been
+	// used, the room loaded (game +0x04, the door itself) again through movie 57,
+	// or 54 were it the royal gallery, in place of the entry. Otherwise the base
+	// entry, the Jester (who takes a ball found), and BlueBallSeen, which ends
+	// the balcony's 260_ line.
 	if (_returnPending) {
 		_returnPending = false;
 		if (!used(_engine, kBottleFull)) {
-			const int movie = from == kGallery ? kMovieReturnGallery : kMovieReturnOther;
-			debugC(1, kDebugScript, "below balcony door: return to %s, movie %d", from.c_str(), movie);
-			_engine.requestRoom(from, movie);
+			const Common::String loaded = _engine.getRoom()->getName();
+			const int movie = loaded == kGallery ? kMovieReturnGallery : kMovieReturnOther;
+			debugC(1, kDebugScript, "below balcony door: to %s, movie %d (from %s)", loaded.c_str(), movie, from.c_str());
+			_engine.requestRoom(loaded, movie);
 			return;
 		}
 	}

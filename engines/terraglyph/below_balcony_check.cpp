@@ -27,10 +27,12 @@
 
 #include "terraglyph/art_archive.h"
 #include "terraglyph/below_balcony_rooms.h"
+#include "terraglyph/character.h"
 #include "terraglyph/detection.h"
 #include "terraglyph/inventory.h"
 #include "terraglyph/room.h"
 #include "terraglyph/room_class.h"
+#include "terraglyph/room_script.h"
 #include "terraglyph/terraglyph.h"
 #include "terraglyph/sound.h"
 
@@ -103,8 +105,9 @@ void TerraglyphEngine::checkBelowBalcony() {
 		_inventory->removeItem("OBJ_INV_SHARP_SHEARS"); // used: in the history, out of the slots
 		const Room::Claim overlayCut = claimOf(rc, "OBJ_P27_BELOW_BALCONY_OVERLAY");
 		const Room::Claim p26Cut = claimOf(rc, "OBJ_P27_TO_P26");
-		debugC(3, kDebugScript, "below balcony check Below_Balcony claims: OVERLAY fresh %s shears-used %s; TO_P26 fresh %s shears-used %s; BALL %s",
-		       buildName(overlayFresh.build), buildName(overlayCut.build), buildName(p26Fresh.build), buildName(p26Cut.build), buildName(ball.build));
+		debugC(3, kDebugScript, "below balcony check Below_Balcony claims: OVERLAY fresh %s shears-used %s; TO_P26 fresh %s shears-used %s; BALL %s (layer %d, depth %d, hidden %d)",
+		       buildName(overlayFresh.build), buildName(overlayCut.build), buildName(p26Fresh.build), buildName(p26Cut.build), buildName(ball.build),
+		       ball.layer, ball.depth, ball.hidden ? 1 : 0);
 
 		// The room's own save keys round-trip, and their reset defaults.
 		BelowBalconyRoom *bb = dynamic_cast<BelowBalconyRoom *>(rc);
@@ -130,17 +133,182 @@ void TerraglyphEngine::checkBelowBalcony() {
 		RoomClass *rc = createRoomClass(*this, kDoor);
 
 		newGameForCheck();
-		const Room::Claim blueHidden = claimOf(rc, "OBJ_INV_BALL_BLUE");
-		const Room::Claim jesterPresent = claimOf(rc, "OBJ_JESTER");
+		const Room::Claim blueFresh = claimOf(rc, "OBJ_INV_BALL_BLUE");
+		const Room::Claim jesterFresh = claimOf(rc, "OBJ_JESTER");
 		setGameFlag("BlueBallFound", true);
 		const Room::Claim blueFound = claimOf(rc, "OBJ_INV_BALL_BLUE");
-		const Room::Claim jesterGone = claimOf(rc, "OBJ_JESTER");
-		debugC(3, kDebugScript, "below balcony check Door claims: BALL_BLUE hidden %s found %s; JESTER present %s found %s",
-		       buildName(blueHidden.build), buildName(blueFound.build), buildName(jesterPresent.build), buildName(jesterGone.build));
+		const Room::Claim jesterFound = claimOf(rc, "OBJ_JESTER");
+		debugC(3, kDebugScript, "below balcony check Door claims: BALL_BLUE fresh %s found %s; JESTER fresh %s found %s",
+		       buildName(blueFresh.build), buildName(blueFound.build), buildName(jesterFresh.build), buildName(jesterFound.build));
 		debugC(3, kDebugScript, "below balcony check Door movies: blue first %d again %d; return gallery %d other %d; exit %s",
 		       (int)BelowBalconyDoorRoom::kMovieBlueFirst, (int)BelowBalconyDoorRoom::kMovieBlueAgain,
 		       (int)BelowBalconyDoorRoom::kMovieReturnGallery, (int)BelowBalconyDoorRoom::kMovieReturnOther, BelowBalconyDoorRoom::kGallery);
 		delete rc;
+	}
+
+	// -----------------------------------------------------------------------
+	// Played through the engine's mouse and tick (WP-099).
+	{
+		Common::String next;
+		int movie = -1;
+		auto tick1 = [&]() {
+			next.clear();
+			movie = -1;
+			return tickOnce(next, movie);
+		};
+		auto until = [&](int limit) {
+			for (int t = 0; t < limit; t++)
+				if (tick1())
+					return Common::String::format("%s movie %d", next.c_str(), movie);
+			return Common::String("-");
+		};
+		auto balcony = [&]() { return dynamic_cast<BelowBalconyRoom *>(getRoomClass(kBalcony)); };
+		auto findObj = [&](const char *object) {
+			for (uint s = 0; s < _currentRoom->getSpriteCount(); s++)
+				if (_currentRoom->getObjectName(s) == object)
+					return (int)s;
+			return -1;
+		};
+		auto pointOn = [&](int sprite) {
+			for (int y = 0; y < 480; y += 3)
+				for (int x = 0; x < 640; x += 3)
+					if (_currentRoom->hitTest(x, y) == sprite)
+						return Common::Point(x, y);
+			return Common::Point(-1, -1);
+		};
+		auto clickOn = [&](int sprite) {
+			const Common::Point p = pointOn(sprite);
+			if (p.x < 0)
+				return false;
+			handleMouse(false, p);
+			handleMouse(true, p);
+			return true;
+		};
+		auto fresh = [&](const char *room) {
+			newGameForCheck();
+			_sound->stop();
+			_mouseDown = false;
+			RoomClass *rc = getRoomClass(room);
+			if (rc)
+				rc->reset();
+			showRoom(room);
+			_script->skip();
+		};
+		// The scene a click starts, then skipped to its end.
+		auto sceneAfter = [&](int sprite) {
+			if (!clickOn(sprite))
+				return Common::String("not hit");
+			for (int t = 0; t < 3 && _script->getScene().empty(); t++)
+				tick1();
+			const Common::String s = _script->getScene();
+			_script->skip();
+			tick1();
+			return s.empty() ? Common::String("-") : s;
+		};
+
+		// The ball's reveal.
+		fresh(kBalcony);
+		BelowBalconyRoom *b = balcony();
+		Room &room = *_currentRoom;
+		const int ball = b->getBall(), vines = b->getOverlay();
+		Common::String out = Common::String::format("entry: ball hidden %d mode %d step %u; vines requires %d; way to P26 %d",
+		                                            ball >= 0 && room.isHidden(ball) ? 1 : 0, ball >= 0 ? room.getMode(ball) : -1,
+		                                            ball >= 0 ? room.getStep(ball) : 0, vines >= 0 && room.isRequiresObject(vines) ? 1 : 0,
+		                                            findObj("OBJ_P27_TO_P26") >= 0 ? 1 : 0);
+		const Common::String first = sceneAfter(vines);
+		out += Common::String::format("; 1st %s, clicks %d", first.c_str(), b->getVineClicks());
+		clickOn(vines);
+		for (int t = 0; t < 3 && _script->getScene().empty(); t++)
+			tick1();
+		out += Common::String::format("; 2nd %s, clicks %d", _script->getScene().c_str(), b->getVineClicks());
+		_script->skip();
+		tick1(); // the scene's end: ShowBall
+		tick1(); // the reveal
+		out += Common::String::format("; then ball hidden %d mode %d step %u, sfx %d, busy %d, cursor hidden %d, ShowBall %d",
+		                              room.isHidden(ball) ? 1 : 0, room.getMode(ball), room.getStep(ball),
+		                              _sound->isClipPlaying(BelowBalconyRoom::kBallSfx) ? 1 : 0, b->isBusy() ? 1 : 0,
+		                              b->hidesCursor() ? 1 : 0, b->showBallPending() ? 1 : 0);
+		int played = -1;
+		for (int t = 1; t <= 400 && played < 0; t++) {
+			tick1();
+			if (!b->isBusy())
+				played = t;
+		}
+		out += Common::String::format("; played after %d ticks: busy %d, cursor hidden %d, scene %s, PlayBallScene %d", played,
+		                              b->isBusy() ? 1 : 0, b->hidesCursor() ? 1 : 0, _script->getScene().c_str(), b->playBallScene() ? 1 : 0);
+		_script->skip();
+		tick1();
+		out += Common::String::format("; 3rd %s", sceneAfter(vines).c_str());
+		debugC(3, kDebugScript, "below balcony check play reveal: %s", out.c_str());
+
+		// The blue ball seen: no reveal.
+		fresh(kBalcony);
+		setGameFlag("BlueBallSeen", true);
+		b = balcony();
+		sceneAfter(b->getOverlay());
+		const Common::String seen = sceneAfter(b->getOverlay());
+		debugC(3, kDebugScript, "below balcony check play seen: 2nd %s, ShowBall %d", seen.c_str(), b->showBallPending() ? 1 : 0);
+
+		// The shears.
+		fresh(kBalcony);
+		b = balcony();
+		Common::String required;
+		_objectIni.getKey("requiredanim", "OBJ_P27_BELOW_BALCONY_OVERLAY", required);
+		_inventory->addItem("OBJ_INV_RUSTY_SHEARS", "ANIM_TOOLBARRUSTY_SHEARS", BelowBalconyRoom::kRustyCursor);
+		_inventory->setCursor(BelowBalconyRoom::kRustyCursor);
+		clickOn(b->getOverlay());
+		for (int t = 0; t < 3 && _script->getScene().empty(); t++)
+			tick1();
+		out = Common::String::format("rusty: cursor %s, scene %s", _inventory->getCursor().c_str(), _script->getScene().c_str());
+		_script->skip();
+		tick1();
+		_inventory->addItem("OBJ_INV_SHARP_SHEARS", "ANIM_TOOLBARSHARP_SHEARS", required);
+		_inventory->setCursor(required);
+		clickOn(b->getOverlay());
+		const Common::String cut = until(5);
+		int inSlot = 0;
+		for (uint i = 0; i < Inventory::kSlotCount; i++)
+			inSlot += _inventory->getSlot(i) == "OBJ_INV_SHARP_SHEARS" ? 1 : 0;
+		out += Common::String::format("; sharp (%s): %s, in a slot %d, held %d, cursor %s", required.c_str(), cut.c_str(), inSlot,
+		                              _inventory->hasItem("OBJ_INV_SHARP_SHEARS") ? 1 : 0, _inventory->getCursor().c_str());
+		showRoom(kBalcony);
+		out += Common::String::format("; again: vines %d, way to P26 %d", findObj("OBJ_P27_BELOW_BALCONY_OVERLAY") >= 0 ? 1 : 0,
+		                              findObj("OBJ_P27_TO_P26") >= 0 ? 1 : 0);
+		debugC(3, kDebugScript, "below balcony check play shears: %s", out.c_str());
+
+		// The door: the blue ball, the movies, the Jester.
+		auto door = [&](bool yellow, bool bottleUsed) {
+			fresh(kDoor);
+			if (yellow)
+				setGameFlag("YellowBallFound", true);
+			if (bottleUsed) {
+				_inventory->addItem("OBJ_INV_BOTTLE_FULL");
+				_inventory->removeItem("OBJ_INV_BOTTLE_FULL");
+			}
+			Common::String o = Common::String::format("ball %d, Jester %d", findObj("OBJ_INV_BALL_BLUE") >= 0 ? 1 : 0,
+			                                          _script->getCharacter("JESTER") ? 1 : 0);
+			const int blue = findObj("OBJ_INV_BALL_BLUE");
+			if (blue < 0 || !clickOn(blue))
+				return o + "; the ball not clicked";
+			const Common::String movieTo = until(300); // before the flag is read
+			o += Common::String::format("; clicked -> %s, BlueBallFound %d", movieTo.c_str(), getGameFlag("BlueBallFound") ? 1 : 0);
+			for (int k = 0; k < 2 && next == kDoor; k++) {
+				showRoom(kDoor);
+				const Common::String to = until(3);
+				if (to == "-")
+					break;
+				o += Common::String::format("; entered again -> %s", to.c_str());
+			}
+			Character *jester = _script->getCharacter("JESTER");
+			o += Common::String::format("; entered again: Jester %d %s, BlueBallTaken %d, BlueBallSeen %d, ball %d", jester ? 1 : 0,
+			                            jester && jester->getSprite() >= 0 ? _currentRoom->getAnim(jester->getSprite()).c_str() : "-",
+			                            getGameFlag("BlueBallTaken") ? 1 : 0, getGameFlag("BlueBallSeen") ? 1 : 0,
+			                            findObj("OBJ_INV_BALL_BLUE") >= 0 ? 1 : 0);
+			return o;
+		};
+		debugC(3, kDebugScript, "below balcony check play door: %s", door(false, false).c_str());
+		debugC(3, kDebugScript, "below balcony check play door yellow: %s", door(true, false).c_str());
+		debugC(3, kDebugScript, "below balcony check play door bottle used: %s", door(false, true).c_str());
 	}
 
 	_checking = false;

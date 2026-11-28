@@ -38,9 +38,12 @@ namespace Terraglyph {
  * ROOM_P27_Below_Balcony (class 0x40F220, vtable 0x45E750): the pocket of the
  * maze below the balcony. The vines over the way to P26 cycle their lines on a
  * plain click and warn when the rusty (unsharpened) shears are tried; the sharp
- * shears cut them (movie 5), which opens the way on; and clicking the vines
- * enough reveals the ball below the balcony, which animates into view with
- * SFX_P27_BELOW_BALCONY_BALL and a line (100A_). Music "1", no opening.
+ * shears cut them (movie 5), which opens the way on. From the second plain
+ * click, until the blue ball has been seen at the door, the vines' line is
+ * 260_, whose end reveals the ball below the balcony: hidden until then, it
+ * plays once into view with SFX_P27_BELOW_BALCONY_BALL, input held and the
+ * cursor hidden, then a line (100A_). Music "1", no opening. WP-099 played it
+ * through the tick and fixed the ball and the rusty shears.
  */
 class BelowBalconyRoom : public RoomClass {
 public:
@@ -52,7 +55,10 @@ public:
 	void claimPlacement(const Common::String &object, Room::Claim &claim) override;  // 0x40F380
 	void saveKeys(Common::INIFile &profile) override;                                // 0x40F6E0
 	void loadKeys(const Common::INIFile &profile) override;                          // 0x40F760
-	bool isBusy() const override { return _ballScene; } // input held during the reveal (game +0x09)
+	void enter(const Common::String &from) override;                                 // the claim's stop, once built
+	bool click(int sprite) override;                                                 // the rusty shears (0x40F5A0)
+	bool isBusy() const override { return _ballScene; }      // input held during the reveal (game +0x24)
+	bool hidesCursor() const override { return _ballScene; } // and the cursor hidden
 
 	static const char *kWrongTool;  // Below_Balcony.260F_ (the rusty shears tried on the vine)
 	static const char *kBallLine;   // Below_Balcony.100A_ (the ball revealed)
@@ -65,6 +71,8 @@ public:
 	bool showBallPending() const { return _showBall; }
 	int getVineClicks() const { return _vineClicks; }
 	bool playBallScene() const { return _playBallScene; }
+	int getBall() const { return _ball; }
+	int getOverlay() const { return _overlay; }
 
 private:
 	int findSprite(const Common::String &object) const;
@@ -72,6 +80,7 @@ private:
 
 	bool _showBall = false;     // +0xBC, saved ShowBall: the reveal is queued
 	int _ball = -1;             // +0xC0: the ball sprite
+	int _overlay = -1;          // +0xB8: the vines, a requires object until cut
 	bool _playBallScene = true; // +0xC4, saved PlayBallScene: the reveal is still to come
 	bool _ballScene = false;    // +0xC5: the reveal is playing
 	int _vineClicks = 0;        // +0xC8, saved VineClicks: the plain-click cycle
@@ -84,12 +93,13 @@ private:
 
 /**
  * ROOM_P27A_Below_Balcony_Door (class 0x4106B0, vtable 0x45E850): the door back
- * out of the balcony pocket, where the blue ball is found. The shared Jester
- * (as the room of doors and the royal gallery keep him) takes the blue ball
- * once found; the blue ball clicked plays movie 2 the first time (67 once the
- * yellow ball is found), is marked found, and queues a return to the royal gallery
- * (movie 54 from the gallery, 57 from elsewhere) unless the full bottle has
- * been used. Exits to ROOM_P07_Royal_Gallery. Music "Princess_Bedroom.Music".
+ * out of the balcony pocket, where the blue ball is found. The blue ball
+ * clicked plays movie 2 into the door again (67 once the yellow ball is found)
+ * and is marked found, and the next entry goes to the room loaded through movie
+ * 57 (54 were it the royal gallery) unless the full bottle has been used. Only
+ * once the blue ball is found does the Jester stand here (the claim), and the
+ * shared Jester (as the room of doors and the royal gallery keep him) takes it.
+ * Exits to ROOM_P07_Royal_Gallery. Music "Princess_Bedroom.Music".
  */
 class BelowBalconyDoorRoom : public RoomClass {
 public:
