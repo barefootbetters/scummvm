@@ -18,8 +18,12 @@ import java.util.regex.Pattern;
  * <pre>
  * { "format": 1,
  *   "packages": [ { "id": "...", "title": "...", "version": "...",
- *                   "size": 123, "sha256": "...", "url": "https://..." } ] }
+ *                   "size": 123, "sha256": "...", "url": "https://...",
+ *                   "installedSize": 456 } ] }
  * </pre>
+ *
+ * installedSize (optional) is the sum of the zip's uncompressed file sizes.
+ * Unknown fields are ignored, so it stays compatible with format 1.
  *
  * The app holds no host: each package's URL comes from its entry.
  */
@@ -35,6 +39,8 @@ final class PackageManifest {
 		String title;
 		String version;
 		long size;
+		/** The extracted size in bytes, or -1 if the manifest doesn't give it. */
+		long installedSize = -1;
 		String sha256;
 		String url;
 	}
@@ -58,6 +64,7 @@ final class PackageManifest {
 			e.title = o.optString("title", e.id);
 			e.version = o.optString("version", "");
 			e.size = o.optLong("size", -1);
+			e.installedSize = o.has("installedSize") ? o.optLong("installedSize", -2) : -1;
 			e.sha256 = o.optString("sha256", "").toLowerCase(Locale.ROOT);
 			e.url = o.optString("url", "");
 			String problem = check(e);
@@ -79,6 +86,9 @@ final class PackageManifest {
 		}
 		if (e.size <= 0) {
 			return "bad size";
+		}
+		if (e.installedSize < -1 || e.installedSize == 0) {
+			return "bad installedSize";
 		}
 		if (!SHA256.matcher(e.sha256).matches()) {
 			return "bad sha256";

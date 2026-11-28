@@ -1,6 +1,8 @@
 package org.scummvm.scummvm.advanced;
 
 import android.content.Context;
+import android.os.Build;
+import android.os.storage.StorageManager;
 import android.util.Log;
 
 import org.json.JSONException;
@@ -37,6 +39,7 @@ import java.util.zip.ZipInputStream;
  *   packages/installed.json   id -&gt; {version, sha256, installed}
  *   packages/pending.json     an operation for ScummVM's config, applied while the ScummVM thread is stopped
  *   packages/store.log        this store's log
+ *   packages/debug-free-bytes optional: a byte count that replaces the measured free space (testing)
  * </pre>
  *
  * A package is data only: nothing in it is ever loaded or run by the app.
@@ -121,6 +124,56 @@ final class PackageStore {
 		writeJson(new File(_root, "installed.json"), installed);
 	}
 
+	// -------------------------------------------------------------- space
+
+	/** A file whose content (a byte count) replaces the measured free space, for testing the space rule. */
+	File freeSpaceOverrideFile() {
+		return new File(_root, "debug-free-bytes");
+	}
+
+	/** @return the override in bytes, or -1 if none is set. */
+	long freeSpaceOverride() {
+		File f = freeSpaceOverrideFile();
+		if (!f.exists()) {
+			return -1;
+		}
+		try {
+			return Long.parseLong(new String(readFully(new FileInputStream(f), 64), "UTF-8").trim());
+		} catch (IOException | NumberFormatException e) {
+			log("Ignoring " + f.getName() + ": " + e.getMessage());
+			return -1;
+		}
+	}
+
+	/** Bytes the app can allocate on the volume holding getFilesDir(), or -1 below API 26 or on error. */
+	long allocatableBytes() {
+		if (Build.VERSION.SDK_INT < 26) {
+			return -1;
+		}
+		try {
+			StorageManager sm = (StorageManager) _context.getSystemService(Context.STORAGE_SERVICE);
+			return sm.getAllocatableBytes(sm.getUuidForPath(_filesDir));
+		} catch (IOException | RuntimeException e) {
+			Log.w(AdvancedMode.TAG, "getAllocatableBytes failed: " + e);
+			return -1;
+		}
+	}
+
+	/**
+	 * The free space the space rule uses: getAllocatableBytes on API 26+
+	 * (it counts cache Android can clear), else getUsableSpace. The debug
+	 * override replaces it when set. Logs every figure, tagged with the point.
+	 */
+	long freeBytes(String point) {
+		long usable = _filesDir.getUsableSpace();
+		long allocatable = allocatableBytes();
+		long override = freeSpaceOverride();
+		long measured = allocatable >= 0 ? allocatable : usable;
+		log("Space " + point + ": allocatable " + allocatable + ", usable " + usable
+			+ (override >= 0 ? ", OVERRIDE " + override + " (" + freeSpaceOverrideFile().getName() + ")" : ""));
+		return override >= 0 ? override : measured;
+	}
+
 	// ------------------------------------------------------------ network
 
 	/** Fetches a manifest over HTTPS. */
@@ -173,12 +226,27 @@ final class PackageStore {
 		if (current != null && e.version.equals(current.optString("version"))) {
 			throw new RefusedException(e.id + " " + e.version + " is already installed");
 		}
+		String what = e.id + " " + e.version;
+
+		// Storage preflight: refuse before anything is written to .staging/.
+		long free = freeBytes("before download of " + what);
+		long need = Space.required(e.size, e.installedSize);
+		String refusal = Space.refusal(what, need, free);
+		if (refusal != null) {
+			log("REFUSED " + what + ": " + refusal + (e.installedSize < 0 ? " (download only: the manifest has no installedSize)" : ""));
+			freeBytes("after refusal of " + what);
+			throw new RefusedException(refusal);
+		}
+		log("Space check passed for " + what + ": needs " + Space.mb(need) + ", " + Space.mb(free) + " free"
+			+ (e.installedSize < 0 ? " (download only: the manifest has no installedSize)" : ""));
+
 		cleanStaging();
 		_staging.mkdirs();
 		File zip = new File(_staging, e.id + "-" + e.version + ".zip");
 		File tmpDir = new File(_staging, e.id + "-" + e.version + ".d");
+		String phase = "downloading";
 		try {
-			log("Downloading " + e.id + " " + e.version + " from " + new URL(e.url).getHost());
+			log("Downloading " + what + " from " + new URL(e.url).getHost());
 			String sha = download(e, zip, progress);
 			if (zip.length() != e.size) {
 				throw new RefusedException("size " + zip.length() + " doesn't match the manifest's " + e.size);
@@ -186,9 +254,26 @@ final class PackageStore {
 			if (!sha.equals(e.sha256)) {
 				throw new RefusedException("SHA-256 " + sha + " doesn't match the manifest's " + e.sha256);
 			}
-			log("Verified " + e.id + " " + e.version + ": SHA-256 " + sha + ", " + e.size + " bytes");
+			log("Verified " + what + ": SHA-256 " + sha + ", " + e.size + " bytes");
+
+			// Second check, now that the zip's central directory gives the exact extracted size.
+			phase = "checking space";
+			long extracted = Space.zipInstalledSize(zip);
+			if (e.installedSize >= 0 && e.installedSize != extracted) {
+				log("Note: the manifest's installedSize " + e.installedSize + " differs from the zip's " + extracted + "; using the zip's");
+			}
+			free = freeBytes("after download of " + what);
+			need = Space.required(0, extracted);
+			refusal = Space.refusal(what, need, free);
+			if (refusal != null) {
+				throw new RefusedException(refusal + " (to extract " + Space.mb(extracted) + ")");
+			}
+			log("Space check before extracting " + what + ": needs " + Space.mb(need) + ", " + Space.mb(free) + " free");
+
+			phase = "extracting";
 			progress.onProgress("Verified. Extracting...");
 			int files = extract(zip, tmpDir);
+			freeBytes("at the end of the extract of " + what);
 			File dest = versionDir(e.id, e.version);
 			if (dest.exists()) {
 				deleteRecursive(dest);
@@ -200,14 +285,19 @@ final class PackageStore {
 			log("Extracted " + files + " file(s) to " + rel(dest));
 			return dest;
 		} catch (RefusedException ex) {
-			log("REFUSED " + e.id + " " + e.version + ": " + ex.getMessage());
+			log("REFUSED " + what + ": " + ex.getMessage());
 			throw ex;
 		} catch (IOException ex) {
-			log("FAILED " + e.id + " " + e.version + ": " + ex);
+			if (Space.isNoSpace(ex)) {
+				log("FAILED " + what + ": out of space (ENOSPC) while " + phase + "; deleting its staging files. " + ex);
+				throw new IOException("out of space while " + phase, ex);
+			}
+			log("FAILED " + what + " while " + phase + ": " + ex);
 			throw ex;
 		} finally {
 			zip.delete();
 			deleteRecursive(tmpDir);
+			freeBytes("after " + what + " (staging cleared)");
 		}
 	}
 

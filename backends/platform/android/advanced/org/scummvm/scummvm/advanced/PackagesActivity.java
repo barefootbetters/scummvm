@@ -168,8 +168,10 @@ public class PackagesActivity extends Activity {
 				} else {
 					state = "installed " + curVersion + " (manifest has the older " + e.version + ")";
 				}
-				_packageList.addView(text(String.format(Locale.US, "%s  [%s %s, %.1f MB]  %s",
-					e.title, e.id, e.version, e.size / 1048576.0, state), 16));
+				String sizes = String.format(Locale.US, "%.1f MB download", e.size / 1048576.0)
+					+ (e.installedSize > 0 ? String.format(Locale.US, ", %.1f MB installed", e.installedSize / 1048576.0) : "");
+				_packageList.addView(text(String.format(Locale.US, "%s  [%s %s, %s]  %s",
+					e.title, e.id, e.version, sizes, state), 16));
 				LinearLayout row = new LinearLayout(this);
 				if (curVersion == null) {
 					row.addView(button("Install " + e.id, new View.OnClickListener() {
@@ -342,6 +344,15 @@ public class PackagesActivity extends Activity {
 		sb.append("App version: ").append(appVersion).append('\n');
 		sb.append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
 			.append(", Android ").append(Build.VERSION.RELEASE).append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\n");
+		long allocatable = _store.allocatableBytes();
+		long usable = getFilesDir().getUsableSpace();
+		sb.append(String.format(Locale.US, "Free space: %.1f MB allocatable, %.1f MB usable (headroom %d MB)\n",
+			allocatable / 1048576.0, usable / 1048576.0, Space.HEADROOM / 1048576));
+		long override = _store.freeSpaceOverride();
+		if (override >= 0) {
+			sb.append(String.format(Locale.US, "Free-space OVERRIDE (testing): %.1f MB, from packages/%s\n",
+				override / 1048576.0, _store.freeSpaceOverrideFile().getName()));
+		}
 		JSONObject installed = _store.readInstalled();
 		List<String> ids = PackageStore.keys(installed);
 		sb.append("Installed packages: ").append(ids.size()).append('\n');
