@@ -286,7 +286,13 @@ public class PackagesActivity extends Activity {
 				} catch (PackageStore.RefusedException ex) {
 					setStatus("REFUSED: " + ex.getMessage());
 				} catch (Exception ex) {
-					setStatus("Failed (nothing changed): " + ex.getMessage());
+					// Say what the store actually kept: an out-of-space failure
+					// deletes the staging files, other failures keep the download.
+					long kept = _store.resumableBytes(e);
+					setStatus("Failed (installed packages unchanged; "
+						+ (kept > 0 ? Space.mb(kept) + " of the download is kept and a retry continues it"
+							: "nothing is left in staging")
+						+ "): " + ex.getMessage());
 				} finally {
 					_busy = false;
 					runOnUiThread(new Runnable() {
