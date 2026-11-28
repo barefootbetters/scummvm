@@ -3,6 +3,9 @@ package org.scummvm.scummvm.advanced;
 import android.content.Context;
 import android.os.Build;
 import android.os.storage.StorageManager;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
 import android.util.Log;
 
 import org.json.JSONArray;
@@ -11,6 +14,7 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -346,7 +350,9 @@ final class PackageStore {
 			phase = "extracting";
 			progress.onProgress("Verified. Extracting...");
 			FileList.Builder list = new FileList.Builder();
+			long t0 = System.currentTimeMillis();
 			int files = extract(part, tmpDir, list);
+			long extractMs = System.currentTimeMillis() - t0;
 			freeBytes("at the end of the extract of " + what);
 			File dest = versionDir(e.id, e.version);
 			if (dest.exists()) {
@@ -357,7 +363,9 @@ final class PackageStore {
 			if (!tmpDir.renameTo(dest)) {
 				throw new IOException("could not move the package into " + rel(dest));
 			}
-			log("Extracted " + files + " file(s) to " + rel(dest) + "; file list " + rel(fileListFile(e.id, e.version)));
+			syncDir(dest.getParentFile());
+			log("Extracted " + files + " file(s) to " + rel(dest) + " in " + extractMs + " ms (each file synced); file list "
+				+ rel(fileListFile(e.id, e.version)));
 			return dest;
 		} catch (RefusedException ex) {
 			log("REFUSED " + what + ": " + ex.getMessage());
@@ -552,7 +560,7 @@ final class PackageStore {
 					}
 				}
 				out.getParentFile().mkdirs();
-				OutputStream os = new FileOutputStream(out);
+				FileOutputStream os = new FileOutputStream(out);
 				CRC32 crc = new CRC32();
 				long size = 0;
 				try {
@@ -583,6 +591,9 @@ final class PackageStore {
 						crc.update(buf, 0, n);
 						size += n;
 					}
+					// On disk before the folder is renamed into place, so a power
+					// cut can't leave a renamed folder with unwritten files.
+					os.getFD().sync();
 				} finally {
 					os.close();
 				}
@@ -635,7 +646,11 @@ final class PackageStore {
 		}
 	}
 
-	/** Removes version folders that installed.json doesn't name (left by an interrupted update). */
+	/**
+	 * Removes version folders (and file lists) that installed.json and
+	 * pending.json don't name, left by an interrupted install or update, and
+	 * temp files left by an interrupted write. Logs each deletion.
+	 */
 	void cleanOrphans() {
 		JSONObject installed = readInstalled();
 		JSONObject pending = readJson(new File(_root, "pending.json"));
@@ -644,6 +659,11 @@ final class PackageStore {
 			return;
 		}
 		for (File idDir : ids) {
+			if (idDir.isFile() && idDir.getName().endsWith(".tmp")) {
+				log("Cleaning up " + rel(idDir) + " (an interrupted write)");
+				idDir.delete();
+				continue;
+			}
 			if (!idDir.isDirectory() || idDir.getName().startsWith(".")) {
 				continue;
 			}
@@ -915,22 +935,42 @@ final class PackageStore {
 		}
 	}
 
+	/** Writes a temp file, syncs it, renames it over f and syncs the folder: f is either old or new after a power cut. */
 	static void writeJson(File f, JSONObject o) throws IOException {
 		f.getParentFile().mkdirs();
 		File tmp = new File(f.getPath() + ".tmp");
-		OutputStream out = new FileOutputStream(tmp);
+		FileOutputStream out = new FileOutputStream(tmp);
 		try {
 			try {
 				out.write(o.toString(2).getBytes("UTF-8"));
 			} catch (JSONException e) {
 				throw new IOException(e);
 			}
+			out.getFD().sync();
 		} finally {
 			out.close();
 		}
 		if (!tmp.renameTo(f)) {
 			tmp.delete();
 			throw new IOException("could not write " + f.getName());
+		}
+		syncDir(f.getParentFile());
+	}
+
+	/** Makes a rename in dir durable (fsync of the folder). Best effort; needs API 21. */
+	static void syncDir(File dir) {
+		if (Build.VERSION.SDK_INT < 21) {
+			return;
+		}
+		try {
+			FileDescriptor fd = Os.open(dir.getPath(), OsConstants.O_RDONLY, 0);
+			try {
+				Os.fsync(fd);
+			} finally {
+				Os.close(fd);
+			}
+		} catch (ErrnoException e) {
+			Log.w(AdvancedMode.TAG, "fsync of " + dir.getName() + " failed: " + e);
 		}
 	}
 
