@@ -50,7 +50,10 @@ public:
 	void roomLeft() override;                                                         // 0x415520
 	void event(const Common::String &object, bool success) override;                 // 0x415570
 	void claimPlacement(const Common::String &object, Room::Claim &claim) override;  // 0x4155E0
-	bool isBusy() const override { return _takePending; } // input held (game +0x24) through the take
+	// Input held (game +0x24) and the cursor hidden (0x435E80) every tick the
+	// take is pending (0x4153B0).
+	bool isBusy() const override { return _takePending; }
+	bool hidesCursor() const override { return _takePending; }
 
 	static const char *kHotspotLine; // Princess_Bedroom.280XA_ (the hotspot clicked)
 	static const char *kBookGot;     // Princess_Bedroom.280A_ (the book taken)
@@ -59,6 +62,8 @@ public:
 
 	// For the check.
 	bool takePending() const { return _takePending; }
+	bool isTaking() const { return _taking; }
+	int getSpellBook() const { return _spellBook; }
 
 private:
 	bool _takePending = false; // +0xB8: the spell book clicked, Daphne to take it
