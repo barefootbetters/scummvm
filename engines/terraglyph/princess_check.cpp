@@ -26,11 +26,13 @@
 #include "common/debug.h"
 
 #include "terraglyph/art_archive.h"
+#include "terraglyph/character.h"
 #include "terraglyph/detection.h"
 #include "terraglyph/inventory.h"
 #include "terraglyph/princess_rooms.h"
 #include "terraglyph/room.h"
 #include "terraglyph/room_class.h"
+#include "terraglyph/room_script.h"
 #include "terraglyph/terraglyph.h"
 #include "terraglyph/sound.h"
 
@@ -115,6 +117,152 @@ void TerraglyphEngine::checkPrincess() {
 		       "Mermaids_Cavern.340_", pfx("Mermaids_Cavern.340_"), MermaidsCavernRoom::kHotspot,
 		       pfx("Global.WRONGS_"), pfx("Global.WRONGS_Echo_"), pfx("Global.WRONGV_Echo_"), pfx("Global.WRONGSC_Echo_"));
 		delete rc;
+	}
+
+	// -----------------------------------------------------------------------
+	// Played through the engine's mouse and tick (WP-100).
+	{
+		Common::String next;
+		int movie = -1;
+		auto tick1 = [&]() {
+			next.clear();
+			movie = -1;
+			return tickOnce(next, movie);
+		};
+		auto bedroom = [&]() { return dynamic_cast<PrincessBedroomRoom *>(getRoomClass(kBedroom)); };
+		auto findObj = [&](const char *object) {
+			for (uint s = 0; s < _currentRoom->getSpriteCount(); s++)
+				if (_currentRoom->getObjectName(s) == object && !_currentRoom->isHidden(s))
+					return (int)s;
+			return -1;
+		};
+		auto pointOn = [&](int sprite) {
+			for (int y = 0; y < 480; y += 3)
+				for (int x = 0; x < 640; x += 3)
+					if (_currentRoom->hitTest(x, y) == sprite)
+						return Common::Point(x, y);
+			return Common::Point(-1, -1);
+		};
+		auto clickOn = [&](int sprite) {
+			const Common::Point p = sprite >= 0 ? pointOn(sprite) : Common::Point(-1, -1);
+			if (p.x < 0)
+				return false;
+			handleMouse(false, p);
+			handleMouse(true, p);
+			return true;
+		};
+		auto fresh = [&](const char *room) {
+			newGameForCheck();
+			_sound->stop();
+			_mouseDown = false;
+			if (RoomClass *rc = getRoomClass(room))
+				rc->reset();
+			showRoom(room);
+		};
+		auto inSlot = [&](const char *item) {
+			int n = 0;
+			for (uint i = 0; i < Inventory::kSlotCount; i++)
+				n += _inventory->getSlot(i) == item ? 1 : 0;
+			return n;
+		};
+
+		// The opening holds input from entry (0x40C7B0): it starts at tick 100
+		// and is skipped. Returns the tick it started.
+		auto pastOpening = [&]() {
+			int at = -1;
+			for (int t = 1; t <= 300 && _script->isBusy(); t++) {
+				tick1();
+				if (at < 0 && !_script->getScene().empty()) {
+					at = t;
+					_script->skip();
+				}
+			}
+			tick1();
+			return at;
+		};
+
+		// The spell book, once the opening is over.
+		fresh(kBedroom);
+		PrincessBedroomRoom *b = bedroom();
+		const int book = b->getSpellBook();
+		const int opening = pastOpening();
+		const bool clicked = clickOn(book);
+		Common::String out = Common::String::format("the opening at tick %d, skipped; clicked %d: pending %d, busy %d, cursor hidden %d", opening,
+		                                            clicked ? 1 : 0, b->takePending() ? 1 : 0, b->isBusy() ? 1 : 0, b->hidesCursor() ? 1 : 0);
+		tick1();
+		out = Common::String::format("the opening at tick %d, skipped; clicked %d: pending %d, busy %d, cursor hidden %d", opening,
+		                             clicked ? 1 : 0, b->takePending() ? 1 : 0, b->isBusy() ? 1 : 0, b->hidesCursor() ? 1 : 0);
+		int take = b->isTaking() ? 0 : -1, done = -1;
+		Character *daphne = _script->getCharacter("DAPHNE");
+		Common::String takeState;
+		auto noteTake = [&]() {
+			takeState = Common::String::format("Daphne state %d, book hidden %d, the take's sound %d", daphne ? daphne->getState() : -1,
+			                                   book >= 0 && _currentRoom->isHidden(book) ? 1 : 0,
+			                                   _sound->isClipPlaying(PrincessBedroomRoom::kTakeScene) ? 1 : 0);
+		};
+		if (take == 0)
+			noteTake();
+		for (int t = 1; t <= 3000 && done < 0; t++) {
+			tick1();
+			if (take < 0 && b->isTaking()) {
+				take = t;
+				noteTake();
+			}
+			if (take >= 0 && !b->takePending())
+				done = t;
+		}
+		out += Common::String::format("; the take %d ticks after the click: %s", take, takeState.c_str());
+		out += Common::String::format("; done after %d: held %d, in a slot %d, scene %s, pending %d, cursor hidden %d", done,
+		                              _inventory->hasItem("OBJ_INV_SPELL_BOOK") ? 1 : 0, inSlot("OBJ_INV_SPELL_BOOK"),
+		                              _script->getScene().c_str(), b->takePending() ? 1 : 0, b->hidesCursor() ? 1 : 0);
+		_script->skip();
+		showRoom(kBedroom);
+		out += Common::String::format("; entered again: book %d", findObj("OBJ_INV_SPELL_BOOK") >= 0 ? 1 : 0);
+		debugC(3, kDebugScript, "princess check play take: %s", out.c_str());
+		// The hotspot.
+		fresh(kBedroom);
+		pastOpening();
+		clickOn(findObj("OBJ_P29_PRINCESS_BEDROOM_HOTSPOT1"));
+		for (int t = 0; t < 3 && _script->getScene().empty(); t++)
+			tick1();
+		out = Common::String::format("hotspot: %s", _script->getScene().c_str());
+		_script->skip();
+
+		// Left mid-take.
+		fresh(kBedroom);
+		b = bedroom();
+		pastOpening();
+		clickOn(b->getSpellBook());
+		for (int t = 0; t < 50 && !b->isTaking(); t++)
+			tick1();
+		const bool taking = b->isTaking();
+		showRoom(kCavern);
+		out += Common::String::format("; left mid-take (taking %d): held %d", taking ? 1 : 0, _inventory->hasItem("OBJ_INV_SPELL_BOOK") ? 1 : 0);
+
+		// Another item on the book.
+		fresh(kBedroom);
+		b = bedroom();
+		_inventory->addItem("OBJ_INV_RUSTY_SHEARS", "ANIM_TOOLBARRUSTY_SHEARS", "ANIM_CURSORRUSTY_SHEARS");
+		pastOpening();
+		_inventory->setCursor("ANIM_CURSORRUSTY_SHEARS");
+		clickOn(b->getSpellBook());
+		tick1();
+		out += Common::String::format("; another item on the book: pending %d", b->takePending() ? 1 : 0);
+		_inventory->setCursor("ANIM_CURSORARROW");
+		debugC(3, kDebugScript, "princess check play bedroom: %s", out.c_str());
+
+		// The cavern's hotspot.
+		fresh(kCavern);
+		_script->skip();
+		clickOn(findObj(MermaidsCavernRoom::kHotspot));
+		tick1();
+		out.clear();
+		static const char *const kGang[] = { "DAPHNE", "SHAGGY", "SCOOBY" };
+		for (int i = 0; i < 3; i++) {
+			Character *c = _script->getCharacter(kGang[i]);
+			out += Common::String::format("%s%s %d", i ? ", " : "", kGang[i], c ? c->getState() : -1);
+		}
+		debugC(3, kDebugScript, "princess check play cavern: the hotspot: %s", out.c_str());
 	}
 
 	_checking = false;

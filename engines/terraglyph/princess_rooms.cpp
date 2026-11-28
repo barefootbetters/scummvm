@@ -92,7 +92,8 @@ void PrincessBedroomRoom::tick() {
 	// done, she takes it (OBJ_DAPHNE_P24_TAKE_BOOK, state 0xD, with
 	// Princess_Bedroom.Daphne_Takes_Book), and it is hidden; idle again, it goes
 	// in the toolbar unless ever had, and Princess_Bedroom.280A_, blocking.
-	// 0x437540 restarts the tick clock, which the fork doesn't keep.
+	// 0x437540 restarts the tick clock, which the fork doesn't keep; the call
+	// on Daphne's vtable +0x10 just after her special isn't traced (WP-100).
 	if (!_takePending)
 		return;
 	RoomScript &script = *_engine.getScript();
