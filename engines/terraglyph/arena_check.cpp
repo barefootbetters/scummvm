@@ -236,8 +236,11 @@ void TerraglyphEngine::checkArenas() {
 			showRoom(kArena2);
 			const int pile = arena2()->getPile();
 			// The room's own queued click plays the pile first; a click
-			// while it plays is ignored.
-			for (int t = 0; t < 400 && (t == 0 || _script->isClickablePlaying(pile)); t++)
+			// while it plays is ignored. A rattle on the way (the random
+			// source isn't seeded yet) queues another of the room's own,
+			// which would take the check's click with it as one (WP-098), so
+			// wait until the room has none left.
+			for (int t = 0; t < 400 && (t == 0 || _script->isClickablePlaying(pile) || arena2()->isIgnoringClick()); t++)
 				tick1();
 			// A rattle while the click plays swallows it, as in the game;
 			// a fixed seed keeps this run free of one.
