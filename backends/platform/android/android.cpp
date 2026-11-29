@@ -78,10 +78,13 @@
 #include "backends/keymapper/keymapper-defaults.h"
 #include "backends/keymapper/standard-actions.h"
 
+#include "common/archive.h"
 #include "common/config-manager.h"
 #include "common/events.h"
+#include "common/formats/ini-file.h"
 #include "common/mutex.h"
 #include "common/queue.h"
+#include "common/stream.h"
 #include "common/textconsole.h"
 #include "common/translation.h"
 #include "common/util.h"
@@ -297,6 +300,35 @@ void *OSystem_Android::timerThreadFunc(void *arg) {
 	return 0;
 }
 
+// A packaged app built from this source can ship a tvapp.ini file in the
+// APK's assets (the tvAppAssetsDir Gradle property). Each key in its
+// [defaults] section is registered as a ConfMan default: it applies until the
+// user changes the setting, and it is never written to scummvm.ini. A plain
+// ScummVM build ships no such file and keeps ScummVM's own defaults.
+static void registerPackagedDefaults() {
+	Common::SeekableReadStream *stream = SearchMan.createReadStreamForMember("tvapp.ini");
+	if (!stream)
+		return;
+
+	Common::INIFile ini;
+	if (!ini.loadFromStream(*stream)) {
+		LOGE("tvapp.ini could not be parsed; no packaged defaults registered");
+		delete stream;
+		return;
+	}
+	delete stream;
+
+	Common::String keys;
+	const Common::INIFile::SectionKeyList list = ini.getKeys("defaults");
+	for (const auto &kv : list) {
+		ConfMan.registerDefault(kv.key, kv.value);
+		if (!keys.empty())
+			keys += ", ";
+		keys += kv.key;
+	}
+	LOGI("Packaged defaults registered from tvapp.ini: %s", keys.empty() ? "(none)" : keys.c_str());
+}
+
 //
 // When launching ScummVM (from ScummVMActivity) order of business is as follows:
 // 1. scummvm_main() (base/main.cpp)
@@ -369,6 +401,10 @@ void OSystem_Android::initBackend() {
 	// The grid needs PNG support for its thumbnails, so a build without it keeps the list.
 	ConfMan.registerDefault("gui_launcher_chooser", "grid");
 #endif
+
+	// A packaged app can ship its own defaults (its GUI theme, GUI scale or
+	// name, for example) as tvapp.ini in the APK's assets.
+	registerPackagedDefaults();
 
 	// explicitly set this, since fullscreen cannot be changed from GUI
 	// and for Android it should be persisted (and ConfMan.hasKey("fullscreen") check should return true for it)
