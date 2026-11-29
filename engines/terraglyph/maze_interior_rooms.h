@@ -57,21 +57,31 @@ public:
 	void claimPlacement(const Common::String &object, Room::Claim &claim) override;   // 0x42A280
 	void saveKeys(Common::INIFile &profile) override;                                 // 0x42A200
 	void loadKeys(const Common::INIFile &profile) override;                           // 0x42A240
+	void prepare() override;                                                          // 0x42A1A0 (+0x30)
+	bool leaveBy(const Common::String &exitObject) override;                          // 0x42A640 (+0x24)
+	// Input held and the cursor hidden every tick the shears' take is pending
+	// (0x42A410).
+	bool isBusy() const override { return _takingShears; }
+	bool hidesCursor() const override { return _takingShears; }
 
 	static const char *kWaterSfx;       // SFX_P23_MAZE_CENTER_WATER (no dot)
 	enum { kWaterVolume = 90 };         // 0x5a
 	static const char *kTakeShears;     // Maze_Center.Shaggy_Takes_Shears
 	static const char *kShearsScene;    // Center_of_Maze.250B_
 	static const char *kHotspot4Lines[2]; // Center_of_Maze.250X_, .250X1_
-	static const char *kHotspotLines[2];  // Center_of_Maze.250_, .250C_
+	static const char *kOpenings[2];      // Center_of_Maze.250_, .250C_ (the opening, by Entrances)
 
-	// Entering from one of these sets the hedge-maze start flag (game+0x289,
-	// named MazeCenterFromGarden): the garden sets it, below the balcony clears
-	// it; -1 for any other source, which leaves it alone.
-	static int entryFlagFor(const Common::String &from);
+	// An exit to one of these goes into the hedge maze instead, setting its
+	// start flag (game+0x289, named MazeCenterFromGarden): toward the garden
+	// 1, toward below the balcony 0; -1 for any other, which leaves the exit
+	// as it is (0x42A640).
+	static int exitFlagFor(const Common::String &destination);
 
-	// For the check: whether the Entrances key is present (the room's own state).
-	bool hasEntrances() const { return _entrances; }
+	// For the check.
+	int getEntrances() const { return _entrances; }
+	int getShears() const { return _shears; }
+	bool isTakingShears() const { return _takingShears; }
+	bool isTaking() const { return _tookShears; }
 
 private:
 	int findSprite(const Common::String &object) const;
@@ -79,8 +89,9 @@ private:
 	bool _takingShears = false; // +0xc0: the rusty shears are being taken
 	bool _tookShears = false;   // +0xc1: Shaggy has reached them
 	int _hotspot4 = 0;          // +0xb8: the HOTSPOT4 line cycle
-	bool _entrances = false;    // the Entrances save key (the room has been set up)
+	int _entrances = 0;         // +0xBC, saved Entrances: which opening is next (0: 250_, 1: 250C_)
 	int _water = -1;
+	int _shears = -1;           // +0xC4: the rusty shears, a requires object
 };
 
 /**

@@ -39,6 +39,7 @@ static const char *const kFountain = "ROOM_P44_Fountain_Closeup";
 static const char *const kWell = "ROOM_P22_Well_In_Maze";
 static const char *const kGarden = "ROOM_P06_Garden";
 static const char *const kBalcony = "ROOM_P27_Below_Balcony";
+static const char *const kHedgeMaze = "ROOM_Hedge_Maze";
 
 // 0x4070C0: the item is held but no longer in a toolbar slot, i.e. it has been
 // used (the gallery's isMirrorPlaced idiom).
@@ -58,12 +59,12 @@ const char *MazeCenterRoom::kWaterSfx = "SFX_P23_MAZE_CENTER_WATER";
 const char *MazeCenterRoom::kTakeShears = "Maze_Center.Shaggy_Takes_Shears";
 const char *MazeCenterRoom::kShearsScene = "Center_of_Maze.250B_";
 const char *MazeCenterRoom::kHotspot4Lines[2] = { "Center_of_Maze.250X_", "Center_of_Maze.250X1_" };
-const char *MazeCenterRoom::kHotspotLines[2] = { "Center_of_Maze.250_", "Center_of_Maze.250C_" };
+const char *MazeCenterRoom::kOpenings[2] = { "Center_of_Maze.250_", "Center_of_Maze.250C_" };
 
-int MazeCenterRoom::entryFlagFor(const Common::String &from) {
-	if (from == kGarden)
+int MazeCenterRoom::exitFlagFor(const Common::String &destination) {
+	if (destination == kGarden)
 		return 1;
-	if (from == kBalcony)
+	if (destination == kBalcony)
 		return 0;
 	return -1;
 }
@@ -79,7 +80,37 @@ int MazeCenterRoom::findSprite(const Common::String &object) const {
 void MazeCenterRoom::reset() {
 	// 0x42A0F0, after the base reset: the HOTSPOT4 cycle and the Entrances key.
 	_hotspot4 = 0;
-	_entrances = false;
+	_entrances = 0;
+}
+
+void MazeCenterRoom::prepare() {
+	// 0x42A1A0 (+0x30), first in the base entry: the opening alternates,
+	// 250_ then 250C_, by Entrances.
+	RoomScript &script = *_engine.getScript();
+	if (_entrances == 0) {
+		_entrances = 1;
+		script.setOpening(kOpenings[0]);
+	} else {
+		_entrances = 0;
+		script.setOpening(kOpenings[1]);
+	}
+}
+
+bool MazeCenterRoom::leaveBy(const Common::String &exitObject) {
+	// 0x42A640 (+0x24): an exit toward the garden or below the balcony goes
+	// into the hedge maze instead, the maze's start flag (game+0x289) set by
+	// which; then the base handler (0x40C1E0) with the exit so changed. Any
+	// other exit is the base handler's as it is.
+	RoomScript &script = *_engine.getScript();
+	RoomScript::Exit exit = script.readExit(exitObject);
+	const int flag = exitFlagFor(exit.destination);
+	if (flag < 0)
+		return false;
+	_engine.setGameFlag("MazeCenterFromGarden", flag != 0);
+	debugC(1, kDebugScript, "maze centre: %s toward %s, into the hedge maze (flag %d)", exitObject.c_str(), exit.destination.c_str(), flag);
+	exit.destination = kHedgeMaze;
+	script.startExit(exit);
+	return true;
 }
 
 void MazeCenterRoom::claimPlacement(const Common::String &object, Room::Claim &claim) {
@@ -100,19 +131,16 @@ void MazeCenterRoom::claimPlacement(const Common::String &object, Room::Claim &c
 }
 
 void MazeCenterRoom::enter(const Common::String &from) {
-	// 0x42A580, after the base entry: the water babbles (SFX at volume 90); the
-	// hedge-maze start flag is set from the maze location the gang came from
-	// (0x42A640's game+0x289); the entrance list is registered.
+	// 0x42A580, after the base entry: nothing pending, and the water babbles
+	// (preloaded, at volume 90 in the original; the fork's sound plays it at
+	// its own). The maze's start flag is set by the exit handler (leaveBy).
 	Sound &sound = *_engine.getSound();
 	sound.play(kWaterSfx);
-	const int flag = entryFlagFor(from);
-	if (flag >= 0)
-		_engine.setGameFlag("MazeCenterFromGarden", flag != 0);
-	_entrances = true;
 	_takingShears = false;
 	_tookShears = false;
 	_water = findSprite("OBJ_P23_MAZE_CENTER_WATER");
-	debugC(1, kDebugScript, "maze centre: from %s, flag %d", from.c_str(), flag);
+	_shears = findSprite("OBJ_INV_RUSTY_SHEARS");
+	debugC(1, kDebugScript, "maze centre: from %s, opening %s", from.c_str(), _engine.getScript()->getOpening().c_str());
 }
 
 void MazeCenterRoom::roomLeft() {
@@ -122,19 +150,24 @@ void MazeCenterRoom::roomLeft() {
 }
 
 void MazeCenterRoom::tick() {
-	// 0x42A410, after the base tick: once the rusty shears are being taken,
-	// Shaggy (idle) walks over and takes them, then they go to the toolbar and
-	// the 250B_ scene plays.
+	// 0x42A410, after the base tick: once the rusty shears are clicked, Shaggy
+	// (idle, no scene playing, the opening done) takes them
+	// (OBJ_SHAGGY_P23_TAKES_SHEARS, state 0xD) and they are hidden; idle
+	// again, they go to the toolbar and the 250B_ scene plays. Input is held
+	// and the cursor hidden meanwhile (isBusy, hidesCursor). The original also
+	// calls Shaggy's vtable +0x10 and restarts the tick clock (0x437540).
 	RoomScript &script = *_engine.getScript();
 	if (!_takingShears)
 		return;
 	Character *shaggy = script.getCharacter("SHAGGY");
 	const bool idle = shaggy && shaggy->getState() == Character::kStateIdle;
 	if (!_tookShears) {
-		if (idle && !script.isScenePlaying()) {
+		if (idle && !script.isScenePlaying() && script.isOpeningDone()) {
 			_tookShears = true;
 			shaggy->special(*_engine.getRoom(), *_engine.getSound(), "OBJ_SHAGGY_P23_TAKES_SHEARS");
 			_engine.getSound()->play(kTakeShears);
+			if (_shears >= 0)
+				_engine.getRoom()->setHidden(_shears, true);
 			debugC(1, kDebugScript, "maze centre: Shaggy takes the shears");
 		}
 		return;
@@ -163,14 +196,15 @@ void MazeCenterRoom::event(const Common::String &object, bool success) {
 }
 
 void MazeCenterRoom::saveKeys(Common::INIFile &profile) {
-	// 0x42A200, after the base keys: the Entrances key in the room's section.
-	profile.setKey("Entrances", kMazeCenter, _entrances ? "Yes" : "No");
+	// 0x42A200, after the base keys: the Entrances key (an int, 0x40C5E0) in
+	// the room's section.
+	profile.setKey("Entrances", kMazeCenter, Common::String::format("%d", _entrances));
 }
 
 void MazeCenterRoom::loadKeys(const Common::INIFile &profile) {
-	// 0x42A240 -> 0x40C560: a missing key reads as false.
+	// 0x42A240 -> 0x40C670: a missing key reads as 0.
 	Common::String v;
-	_entrances = profile.getKey("Entrances", kMazeCenter, v) && v == "Yes";
+	_entrances = profile.getKey("Entrances", kMazeCenter, v) ? atoi(v.c_str()) : 0;
 }
 
 // ---------------------------------------------------------------------------
