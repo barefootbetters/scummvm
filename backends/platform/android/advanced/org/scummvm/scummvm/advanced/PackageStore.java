@@ -27,9 +27,11 @@ import java.security.NoSuchAlgorithmException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
@@ -93,14 +95,20 @@ final class PackageStore {
 
 	// ---------------------------------------------------------------- log
 
+	/**
+	 * Appends a line to store.log and syncs it, so a power cut keeps every
+	 * line logged before it (WP-096: an unsynced log lost its last lines and
+	 * kept a zero-filled tail).
+	 */
 	synchronized void log(String message) {
 		Log.i(AdvancedMode.TAG, message);
 		try {
 			_root.mkdirs();
-			OutputStream out = new FileOutputStream(new File(_root, "store.log"), true);
+			FileOutputStream out = new FileOutputStream(new File(_root, "store.log"), true);
 			try {
 				String stamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
 				out.write((stamp + "  " + message + "\n").getBytes("UTF-8"));
+				out.getFD().sync();
 			} finally {
 				out.close();
 			}
@@ -108,6 +116,7 @@ final class PackageStore {
 		}
 	}
 
+	/** The end of store.log, without the zero bytes a power cut can leave in it. */
 	String readLogTail(int maxBytes) {
 		File f = new File(_root, "store.log");
 		if (!f.exists()) {
@@ -116,7 +125,7 @@ final class PackageStore {
 		try {
 			byte[] all = readFully(new FileInputStream(f), Long.MAX_VALUE);
 			int from = Math.max(0, all.length - maxBytes);
-			return new String(all, from, all.length - from, "UTF-8");
+			return new String(all, from, all.length - from, "UTF-8").replace("\u0000", "");
 		} catch (IOException e) {
 			return "(log unreadable: " + e.getMessage() + ")";
 		}
@@ -650,6 +659,72 @@ final class PackageStore {
 			}
 			log("Staging sweep: deleting " + rel(f) + (f.isDirectory() ? " (an incomplete extraction)" : ""));
 			deleteRecursive(f);
+		}
+	}
+
+	/** A partial download that hasn't changed for this long is deleted at start-up. */
+	static final long STALE_PART_DAYS = 7;
+
+	/**
+	 * Deletes partial downloads that no retry will use, with their sidecars,
+	 * and logs each deletion.
+	 *
+	 * With manifest null (the start-up sweep): a .part without its sidecar,
+	 * a sidecar without its .part, and any .part unchanged for
+	 * STALE_PART_DAYS. With a manifest just loaded: also any .part the
+	 * manifest doesn't list, or whose entry changed so that it can't be
+	 * resumed (fetch() would discard it anyway).
+	 */
+	void cleanStaleParts(PackageManifest manifest) {
+		File[] files = _staging.listFiles();
+		if (files == null) {
+			return;
+		}
+		Map<String, PackageManifest.Entry> listed = new HashMap<>();
+		if (manifest != null) {
+			for (PackageManifest.Entry e : manifest.entries) {
+				listed.put(partFile(e.id, e.version).getName(), e);
+			}
+		}
+		long now = System.currentTimeMillis();
+		for (File f : files) {
+			String name = f.getName();
+			if (!f.isFile()) {
+				continue;
+			}
+			if (name.endsWith(".zip.part.json")) {
+				File part = new File(_staging, name.substring(0, name.length() - ".json".length()));
+				if (!part.isFile()) {
+					log("Stale download: deleting " + rel(f) + " (its partial download is gone)");
+					f.delete();
+				}
+				continue;
+			}
+			if (!name.endsWith(".zip.part")) {
+				continue;
+			}
+			File side = new File(_staging, name + ".json");
+			String why = null;
+			if (!side.isFile()) {
+				why = "it has no sidecar, so it can't be resumed";
+			} else if (now - f.lastModified() > STALE_PART_DAYS * 24 * 60 * 60 * 1000) {
+				why = "unchanged for more than " + STALE_PART_DAYS + " days";
+			} else if (manifest != null) {
+				PackageManifest.Entry e = listed.get(name);
+				if (e == null) {
+					why = "the manifest doesn't list it";
+				} else {
+					String not = whyNotResumable(e, f, readJson(side));
+					if (not != null) {
+						why = "it can't be resumed: " + not;
+					}
+				}
+			}
+			if (why != null) {
+				log("Stale download: deleting " + rel(f) + " (" + f.length() + " bytes; " + why + ")");
+				f.delete();
+				side.delete();
+			}
 		}
 	}
 
