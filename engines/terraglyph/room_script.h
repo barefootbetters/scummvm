@@ -265,6 +265,13 @@ public:
 
 	/** Input is blocked: a scene or an exit is under way (game +0x24). */
 	bool isBusy() const { return _busy; }
+	/**
+	 * The cursor is out while input is held: a blocking scene (0x40B400) and
+	 * the opening's hold (0x40C7B0) fade it (0x435E80, 0x12), as an exit does
+	 * (0x40C1E0); the scene's end fades it back (0x40C810, 0x435EF0). The
+	 * fork has no fade. The ghost (0x40A990) doesn't touch it.
+	 */
+	bool hidesCursor() const { return _busy && !_ghostPlaying; }
 
 	/**
 	 * After the walk-off: the room to go to and the movie to play first

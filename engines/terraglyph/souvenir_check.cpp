@@ -208,6 +208,218 @@ void TerraglyphEngine::checkSouvenirShop() {
 		debugC(3, kDebugScript, "souvenir check profile: IntroDone=%s; reset %d; loaded %d", v.c_str(), reset ? 1 : 0, c->isIntroDone() ? 1 : 0);
 	}
 
+	// -----------------------------------------------------------------------
+	// The room played through the engine's mouse and tick (WP-115).
+	{
+		const char *const kHotspot1 = "OBJ_P03_SOUVENIR_STORE_HOTSPOT1";
+		const char *const kHotspot3 = "OBJ_P03_SOUVENIR_STORE_HOTSPOT3";
+		const char *const kExit = "OBJ_P03_TO_P04";
+		const char *const kTokens = "OBJ_INV_TOKENS";
+		auto shown = [&](const char *name) {
+			for (uint s = 0; s < _currentRoom->getSpriteCount(); s++)
+				if (_currentRoom->getObjectName(s) == name && !_currentRoom->isHidden(s))
+					return (int)s;
+			return -1;
+		};
+		// A point on @p target: the 3-pixel grid first, then every pixel.
+		auto pointOn = [&](int target) {
+			for (int stepBy = 3; stepBy >= 1; stepBy -= 2)
+				for (int y = 0; y < 480; y += stepBy)
+					for (int x = 0; x < 640; x += stepBy)
+						if (target >= 0 && _currentRoom->hitTest(x, y) == target)
+							return Common::Point(x, y);
+			return Common::Point(-1, -1);
+		};
+		auto clickSprite = [&](int target) {
+			const Common::Point at = pointOn(target);
+			if (at.x < 0)
+				return false;
+			handleMouse(false, at);
+			handleMouse(true, at);
+			return true;
+		};
+		auto clickOn = [&](const char *name) { return clickSprite(shown(name)); };
+		// The cursor drawn with the mouse on @p name.
+		auto hoverOn = [&](const char *name) {
+			const Common::Point at = pointOn(shown(name));
+			if (at.x < 0)
+				return Common::String("none");
+			handleMouse(false, at);
+			return _currentRoom->getCursorAnim().empty() ? Common::String("-") : _currentRoom->getCursorAnim();
+		};
+		auto game = [&]() {
+			newGameForCheck();
+			shop()->reset();
+			_sound->stop();
+			_mouseDown = false;
+		};
+		auto fromTown = [&]() {
+			showRoom(kTown);
+			_sound->stop();
+			showRoom(kShop);
+		};
+		auto scene = [&]() { return _script->getScene().empty() ? Common::String("none") : _script->getScene(); };
+		auto pastScene = [&]() {
+			for (int t = 0; t < 400 && _script->isBusy(); t++) {
+				tick1();
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+		};
+		auto lineAfterClick = [&]() {
+			for (int t = 0; t < 3 && _script->getScene().empty(); t++)
+				tick1();
+			const Common::String s = _script->getScene();
+			return s.empty() ? Common::String("none") : s;
+		};
+		auto kindOf = [&](const char *name) {
+			const int s = find(name);
+			if (s < 0)
+				return Common::String("none");
+			return Common::String::format("%s depth %d hit %d", _currentRoom->isRequiresObject(s) ? "requires" : _currentRoom->isClickable(s) ? "clickable" : !_currentRoom->getDestination(s).empty() ? "exit" : "other",
+			                              _currentRoom->getDepth(s), _currentRoom->getHitType(s));
+		};
+		auto inSlot = [&](const char *item) {
+			for (uint i = 0; i < Inventory::kSlotCount; i++)
+				if (_inventory->getSlot(i) == item)
+					return (int)i;
+			return -1;
+		};
+		auto fredState = [&]() {
+			Character *f = _script->getCharacter("FRED");
+			return f ? f->getState() : -1;
+		};
+
+		// Entry from the town, a new game; again; with Jane screaming.
+		game();
+		fromTown();
+		auto opening = [&]() { return _script->getOpening().empty() ? Common::String("none") : _script->getOpening(); };
+		Common::String res = Common::String::format("from the town: Fred state %d, opening %s held %d, hover on the bottle %s; bottle %s, hotspot 1 %s, hotspot 3 %s, exit %s",
+		                                            fredState(), opening().c_str(), _script->isBusy() ? 1 : 0, hoverOn(kBottle).c_str(), kindOf(kBottle).c_str(),
+		                                            kindOf(kHotspot1).c_str(), kindOf(kHotspot3).c_str(), kindOf(kExit).c_str());
+		pastScene();
+		res += Common::String::format("; after it, hover on the bottle %s, hotspot 1 %s, hotspot 3 %s, exit %s", hoverOn(kBottle).c_str(), hoverOn(kHotspot1).c_str(),
+		                              hoverOn(kHotspot3).c_str(), hoverOn(kExit).c_str());
+		fromTown();
+		res += Common::String::format("; again: opening %s held %d", opening().c_str(), _script->isBusy() ? 1 : 0);
+		game();
+		setGameFlag("Screaming", true);
+		fromTown();
+		res += Common::String::format("; screaming: Fred state %d, opening %s held %d, scream %s, IntroDone %d", fredState(), opening().c_str(), _script->isBusy() ? 1 : 0,
+		                              shop()->getScream().empty() ? "none" : "one", shop()->isIntroDone() ? 1 : 0);
+		setGameFlag("Screaming", false);
+		debugC(3, kDebugScript, "souvenir check play entry: %s", res.c_str());
+
+		// The bottle with the arrow, then the tokens from the toolbar.
+		{
+			game();
+			shop()->setIntroDone(true);
+			_inventory->addItem(kTokens, "ANIM_TOOLBARTOKENS", "ANIM_CURSORTOKENS");
+			fromTown();
+			SouvenirShopRoom *c = shop();
+			clickOn(kBottle);
+			const Common::String arrowLine = lineAfterClick();
+			res = Common::String::format("the arrow: %s held %d", arrowLine.c_str(), _script->isBusy() ? 1 : 0);
+			pastScene();
+			// The van, then the tokens' slot.
+			const Common::Point van = pointOn(_inventory->getVanSprite());
+			clickSprite(_inventory->getVanSprite());
+			int t = 0;
+			for (; t < 200 && _inventory->getState() != Inventory::kStateOpen; t++)
+				tick1();
+			const int slot = inSlot(kTokens);
+			const Common::Point slotAt = slot >= 0 ? pointOn(_inventory->getItemSprite(slot)) : Common::Point(-1, -1);
+			const Common::Point bottleAt = pointOn(shown(kBottle)), spot1 = pointOn(shown(kHotspot1)), spot3 = pointOn(shown(kHotspot3));
+			debugC(3, kDebugScript, "souvenir check play points: the van parked %d,%d, the tokens' slot open %d,%d, the bottle %d,%d, hotspot 1 %d,%d, hotspot 3 %d,%d",
+			       van.x, van.y, slotAt.x, slotAt.y, bottleAt.x, bottleAt.y, spot1.x, spot1.y, spot3.x, spot3.y);
+			res += Common::String::format("; the van: open %d after %d ticks", _inventory->getState() == Inventory::kStateOpen ? 1 : 0, t);
+			if (slot >= 0)
+				clickSprite(_inventory->getItemSprite(slot));
+			tick1();
+			res += Common::String::format("; the tokens' slot %d: cursor %s, hover on the bottle %s", slot, _inventory->getCursor().c_str(), hoverOn(kBottle).c_str());
+			clickOn(kBottle);
+			tick1();
+			res += Common::String::format("; on the bottle: tokens in a slot %d, cursor %s, bought %d, busy %d, hover on the bottle %s", inSlot(kTokens) >= 0 ? 1 : 0,
+			                              _inventory->getCursor().c_str(), c->isBought() ? 1 : 0, c->isBusy() ? 1 : 0, hoverOn(kBottle).c_str());
+			clickOn(kHotspot1);
+			tick1();
+			res += Common::String::format("; hotspot 1 clicked meanwhile: scene %s", scene().c_str());
+			Character *fred = _script->getCharacter("FRED");
+			const int bottle = c->getBottle();
+			Common::String fetch;
+			bool exitTried = false;
+			Common::String exitResult = "-";
+			int done = -1;
+			for (int k = 1; k <= 600 && done < 0; k++) {
+				if (fetch.empty() && c->isFetching())
+					fetch = Common::String::format("Fred state %d %s, Fred_Takes_Bottle %d, the shelf %s", fred->getState(), _currentRoom->getAnim(fred->getSprite()).c_str(),
+					                               _sound->isClipPlaying("Souvenir_Shop.Fred_Takes_Bottle") ? 1 : 0, bottle >= 0 ? _currentRoom->getAnim(bottle).c_str() : "-");
+				if (!exitTried && !fetch.empty()) {
+					exitTried = true;
+					const bool hit = clickOn(kExit);
+					if (tick1())
+						exitResult = Common::String::format("-> %s", next.c_str());
+					else
+						exitResult = Common::String::format("point %d, still here %d", hit ? 1 : 0, _currentRoom->getName() == kShop ? 1 : 0);
+				}
+				if (tick1() && next != kShop)
+					exitResult += Common::String::format(", then -> %s", next.c_str());
+				if (!fetch.empty() && !c->isBusy())
+					done = k;
+			}
+			res += Common::String::format("; fetch (%s); the exit clicked meanwhile: %s; done: the bottle in slot %d, scene %s held %d, busy %d", fetch.c_str(),
+			                              exitResult.c_str(), inSlot(kBottle), scene().c_str(), _script->isBusy() ? 1 : 0, c->isBusy() ? 1 : 0);
+			debugC(3, kDebugScript, "souvenir check play bottle: %s", res.c_str());
+
+			// The next visit: the bottle had.
+			pastScene();
+			fromTown();
+			pastScene();
+			const Common::String hover = hoverOn(kBottle);
+			clickOn(kBottle);
+			const Common::String hadLine = lineAfterClick();
+			debugC(3, kDebugScript, "souvenir check play had: bottle %s %s, hover %s, a click: %s", kindOf(kBottle).c_str(),
+			       find(kBottle) >= 0 ? _currentRoom->getAnim(find(kBottle)).c_str() : "-", hover.c_str(), hadLine.c_str());
+		}
+
+		// The hotspots: 1 five times, 3 twice, each let rest.
+		game();
+		shop()->setIntroDone(true);
+		fromTown();
+		res.clear();
+		static const char *const kSpots[] = { "OBJ_P03_SOUVENIR_STORE_HOTSPOT1", "OBJ_P03_SOUVENIR_STORE_HOTSPOT3" };
+		for (uint h = 0; h < ARRAYSIZE(kSpots); h++) {
+			res += Common::String::format("%shotspot %d:", h ? "; " : "", h ? 3 : 1);
+			const int spot = find(kSpots[h]);
+			for (int k = 0; k < (h ? 2 : 5); k++) {
+				clickOn(kSpots[h]);
+				res += Common::String::format(" %s", lineAfterClick().c_str());
+				if (spot >= 0)
+					res += Common::String::format(" (%s)", _currentRoom->getAnim(spot).c_str());
+				pastScene();
+				// A clickable takes no click until its animation rests.
+				for (int t = 0; t < 120; t++)
+					tick1();
+			}
+		}
+		debugC(3, kDebugScript, "souvenir check play hotspots: %s", res.c_str());
+
+		// The way out.
+		game();
+		shop()->setIntroDone(true);
+		fromTown();
+		const Common::Point out = pointOn(shown(kExit));
+		clickOn(kExit);
+		Common::String went = "-";
+		for (int t = 0; t < 400 && went == "-"; t++) {
+			if (tick1())
+				went = Common::String::format("%s movie %d", next.c_str(), movie);
+			else if (_script->isScenePlaying())
+				_script->skip();
+		}
+		debugC(3, kDebugScript, "souvenir check play exit: a point on TO_P04 %d,%d; -> %s", out.x, out.y, went.c_str());
+	}
+
 	newGameForCheck();
 	_script->setGhostChance(&_randomSource, ConfMan.hasKey("ghost_chance") ? (uint)ConfMan.getInt("ghost_chance") : 30);
 	_checking = false;
