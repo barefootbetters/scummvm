@@ -246,6 +246,197 @@ void TerraglyphEngine::checkArmory() {
 		debugC(3, kDebugScript, "armory check profile: %s", out.c_str());
 	}
 
+	// -----------------------------------------------------------------------
+	// Both rooms played through the engine's mouse and tick (WP-111).
+	{
+		auto shown = [&](const char *name) {
+			for (uint s = 0; s < _currentRoom->getSpriteCount(); s++)
+				if (_currentRoom->getObjectName(s) == name && !_currentRoom->isHidden(s))
+					return (int)s;
+			return -1;
+		};
+		auto pointOn = [&](int target) {
+			for (int y = 0; y < 480; y += 3)
+				for (int x = 0; x < 640; x += 3)
+					if (_currentRoom->hitTest(x, y) == target)
+						return Common::Point(x, y);
+			return Common::Point(-1, -1);
+		};
+		auto clickOn = [&](const char *name) {
+			const int target = shown(name);
+			const Common::Point p = target >= 0 ? pointOn(target) : Common::Point(-1, -1);
+			if (p.x < 0)
+				return false;
+			handleMouse(false, p);
+			handleMouse(true, p);
+			return true;
+		};
+		auto game = [&]() {
+			newGameForCheck();
+			armory(kArmory)->reset();
+			armory(kSlide)->reset();
+			_sound->stop();
+			_mouseDown = false;
+		};
+		auto visit = [&](const char *from, const char *room) {
+			showRoom(from);
+			_sound->stop();
+			showRoom(room);
+		};
+		auto pastOpening = [&]() {
+			for (int t = 0; t < 400 && _script->isBusy(); t++) {
+				tick1();
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+		};
+		// Ticks until a room change; the first scene seen on the way.
+		Common::String firstScene;
+		auto until = [&](int limit) {
+			firstScene.clear();
+			for (int t = 0; t < limit; t++) {
+				if (firstScene.empty() && !_script->getScene().empty())
+					firstScene = _script->getScene();
+				if (tick1())
+					return Common::String::format("%s movie %d", next.c_str(), movie);
+				if (firstScene.empty() && !_script->getScene().empty())
+					firstScene = _script->getScene();
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+			return Common::String("-");
+		};
+		auto lineAfterClick = [&]() {
+			for (int t = 0; t < 3 && _script->getScene().empty(); t++)
+				tick1();
+			const Common::String s = _script->getScene();
+			return s.empty() ? Common::String("none") : s;
+		};
+		auto kindOf = [&](const char *name) {
+			const int s = find(name);
+			if (s < 0)
+				return Common::String("none");
+			return Common::String::format("%s depth %d hit %d", _currentRoom->isRequiresObject(s) ? "requires" : "other", _currentRoom->getDepth(s),
+			                              _currentRoom->getHitType(s));
+		};
+
+		// The entry, fresh, and again.
+		game();
+		visit(kDoors, kArmory);
+		Common::String out = Common::String::format("opening %s, IntroDone %d; duster %s; scratch %s; armour %s",
+		                                            _script->getOpening().empty() ? "none" : _script->getOpening().c_str(),
+		                                            armory(kArmory)->isIntroDone() ? 1 : 0, kindOf("OBJ_INV_DUSTER").c_str(),
+		                                            kindOf("OBJ_P20_KINGS_ARMORY_SCRATCH").c_str(), kindOf("OBJ_P20_KINGS_ARMORY_MAN").c_str());
+		pastOpening();
+		visit(kDoors, kArmory);
+		out += Common::String::format("; entered again: opening %s, busy %d", _script->getOpening().empty() ? "none" : _script->getOpening().c_str(),
+		                              _script->isBusy() ? 1 : 0);
+		debugC(3, kDebugScript, "armory check play entry: %s", out.c_str());
+
+		// Jane screaming: a scream and one of the two intros every visit.
+		game();
+		setGameFlag("Screaming", true);
+		out.clear();
+		for (int k = 0; k < 3; k++) {
+			visit(kDoors, kArmory);
+			const KingsArmoryRoom *ka = armory(kArmory);
+			out += Common::String::format("%s%s, %s (playing %d)", k ? "; " : "", _script->getOpening().c_str(), ka->getScream().c_str(),
+			                              _sound->isClipPlaying(ka->getScream()) ? 1 : 0);
+			pastOpening();
+		}
+		debugC(3, kDebugScript, "armory check play screaming: %s", out.c_str());
+
+		// The duster: Scooby takes it.
+		game();
+		visit(kDoors, kArmory);
+		pastOpening();
+		KingsArmoryRoom *ka = armory(kArmory);
+		const int duster = shown("OBJ_INV_DUSTER");
+		clickOn("OBJ_INV_DUSTER");
+		tick1();
+		out = Common::String::format("the next tick: busy %d, cursor hidden %d, duster hidden %d", ka->isBusy() ? 1 : 0, ka->hidesCursor() ? 1 : 0,
+		                             duster >= 0 && _currentRoom->isHidden(duster) ? 1 : 0);
+		Character *scooby = _script->getCharacter("SCOOBY");
+		Common::String take;
+		int done = -1;
+		for (int t = 1; t <= 2000 && done < 0; t++) {
+			if (take.empty() && scooby && _currentRoom->getAnim(scooby->getSprite()).contains("DUSTER"))
+				take = Common::String::format("%s at tick %d (its sound %d, duster hidden %d)", _currentRoom->getAnim(scooby->getSprite()).c_str(), t,
+				                              _sound->isClipPlaying("Kings_Armory.Scooby_Takes_Duster") ? 1 : 0,
+				                              duster >= 0 && _currentRoom->isHidden(duster) ? 1 : 0);
+			if (!ka->isTakingDuster())
+				done = t;
+			else
+				tick1();
+		}
+		out += Common::String::format("; Scooby %s; done at tick %d: duster in a slot %d, scene %s, busy %d, cursor hidden %d",
+		                              take.empty() ? "no take" : take.c_str(), done, inSlot("OBJ_INV_DUSTER"), _script->getScene().c_str(),
+		                              ka->isBusy() ? 1 : 0, ka->hidesCursor() ? 1 : 0);
+		_script->skip();
+		visit(kDoors, kArmory);
+		out += Common::String::format("; entered again: duster %d", shown("OBJ_INV_DUSTER") >= 0 ? 1 : 0);
+		debugC(3, kDebugScript, "armory check play duster: %s", out.c_str());
+
+		// The scratch's lines; the armour.
+		game();
+		visit(kDoors, kArmory);
+		pastOpening();
+		out = "scratch";
+		for (int k = 0; k < 4; k++) {
+			for (int t = 0; t < 300 && _script->isBusy(); t++)
+				tick1();
+			clickOn("OBJ_P20_KINGS_ARMORY_SCRATCH");
+			out += " " + lineAfterClick();
+			_script->skip();
+		}
+		for (int t = 0; t < 300 && _script->isBusy(); t++)
+			tick1();
+		clickOn("OBJ_P20_KINGS_ARMORY_MAN");
+		Common::String to = until(30);
+		out += Common::String::format("; the armour -> %s", to.c_str());
+		debugC(3, kDebugScript, "armory check play clicks: %s", out.c_str());
+
+		// The full bottle on the scratch, then on the armour; the armory
+		// entered with it used; the slide room's own intro.
+		out.clear();
+		static const char *const kTargets[] = { "OBJ_P20_KINGS_ARMORY_SCRATCH", "OBJ_P20_KINGS_ARMORY_MAN" };
+		for (int k = 0; k < 2; k++) {
+			game();
+			_inventory->addItem("OBJ_INV_BOTTLE_FULL");
+			visit(kDoors, kArmory);
+			pastOpening();
+			_inventory->setCursor("ANIM_CURSORSPORTS_BOTTLE_FILLED");
+			clickOn(kTargets[k]);
+			to = until(30);
+			out += Common::String::format("%sthe bottle on %s -> %s, bottle in a slot %d held %d, cursor %s", k ? "; " : "", kTargets[k] + 21,
+			                              to.c_str(), inSlot("OBJ_INV_BOTTLE_FULL"), _inventory->hasItem("OBJ_INV_BOTTLE_FULL") ? 1 : 0,
+			                              _inventory->getCursor().c_str());
+		}
+		showRoom(kDoors);
+		showRoom(kArmory);
+		to = until(5);
+		out += Common::String::format("; the armory entered after -> %s", to.c_str());
+		showRoom(kSlide);
+		out += Common::String::format("; the slide room: opening %s, its IntroDone %d, the armory's %d",
+		                              _script->getOpening().empty() ? "none" : _script->getOpening().c_str(), armory(kSlide)->isIntroDone() ? 1 : 0,
+		                              armory(kArmory)->isIntroDone() ? 1 : 0);
+		debugC(3, kDebugScript, "armory check play bottle: %s", out.c_str());
+
+		// The ways out: the armory's to the room of doors; the slide room's
+		// to the secret passage (only the slide room places it).
+		out.clear();
+		static const char *const kExits[] = { "OBJ_P20_TO_P11", "OBJ_P20_TO_P15" };
+		for (int k = 0; k < 2; k++) {
+			game();
+			visit(kDoors, k == 0 ? kArmory : kSlide);
+			pastOpening();
+			clickOn(kExits[k]);
+			to = until(1500);
+			out += Common::String::format("%s%s -> %s, scene %s", k ? "; " : "", kExits[k], to.c_str(), firstScene.empty() ? "none" : firstScene.c_str());
+		}
+		debugC(3, kDebugScript, "armory check play exits: %s", out.c_str());
+	}
+
 	newGameForCheck();
 	_script->setGhostChance(&_randomSource, ConfMan.hasKey("ghost_chance") ? (uint)ConfMan.getInt("ghost_chance") : 30);
 	_checking = false;

@@ -149,8 +149,10 @@ void KingsArmoryRoom::tick() {
 	// (OBJ_SCOOBY_P20_TAKES_DUSTER, state 0xD, with
 	// Kings_Armory.Scooby_Takes_Duster), and it is hidden; idle again, it
 	// goes in the toolbar unless ever had, and Kings_Armory.150B_,
-	// blocking. 0x437540 restarts the tick clock, which the fork doesn't
-	// keep.
+	// blocking. The cursor is hidden meanwhile too (hidesCursor). 0x437540
+	// restarts the tick clock, which the fork doesn't keep. Scooby's vtable
+	// +0x10 after his special is the sprite's 0x4316F0, which shows the
+	// new sequence's cel at once; the fork's sprites draw from their step.
 	if (!_duster)
 		return;
 	RoomScript &script = *_engine.getScript();

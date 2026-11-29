@@ -155,7 +155,9 @@ void MazeCenterRoom::tick() {
 	// (OBJ_SHAGGY_P23_TAKES_SHEARS, state 0xD) and they are hidden; idle
 	// again, they go to the toolbar and the 250B_ scene plays. Input is held
 	// and the cursor hidden meanwhile (isBusy, hidesCursor). The original also
-	// calls Shaggy's vtable +0x10 and restarts the tick clock (0x437540).
+	// calls Shaggy's vtable +0x10 (0x4316F0, the sprite showing its current
+	// step's cel at once, which the fork's drawing does anyway; WP-111) and
+	// restarts the tick clock (0x437540).
 	RoomScript &script = *_engine.getScript();
 	if (!_takingShears)
 		return;
