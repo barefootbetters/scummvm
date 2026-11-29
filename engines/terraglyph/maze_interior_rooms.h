@@ -157,11 +157,12 @@ private:
 /**
  * ROOM_P22_Well_In_Maze (class 0x42C740, vtable 0x45F404): the well in the maze,
  * which links back to the royal gallery. The yellow ball (the Jester's) found
- * here plays movie 66 the first time, 4 after, and is marked used; the rope lets
- * the gang climb (OBJ_P22_WELL / OBJ_P22_WELL_ROPE / OBJ_P22_TO_P21, gated by the
- * used rope); a plain click on the well cycles three lines. Entering sets
- * WellVisited; a pending return bounces to the gallery through movie 54 (from the
- * gallery) or 57, unless the full bottle has been used. Music "1", no opening.
+ * here plays movie 66, or 4 once the blue ball is found, and is marked found;
+ * the Jester is placed only once it is found, to take it. The rope lets the gang
+ * climb (OBJ_P22_WELL / OBJ_P22_WELL_ROPE / OBJ_P22_TO_P21, gated by the used
+ * rope); a plain click on the well cycles three lines. Entering sets
+ * WellVisited; a pending return enters the well again through movie 57 (54 were
+ * it the gallery), unless the full bottle has been used. Music "1", no opening.
  */
 class WellInMazeRoom : public RoomClass {
 public:
@@ -180,11 +181,11 @@ public:
 
 	static const char *kClickLines[3];  // Well_in_Maze.290_, Well_In_Maze.330X1_, Well_In_Maze.330X2_
 	enum {
-		kMovieBallFirst = 66, // 0x42: the yellow ball, first time (game+0x25c clear)
-		kMovieBallAgain = 4,  // the yellow ball, after
+		kMovieBallFirst = 66, // 0x42: the yellow ball, BlueBallFound (game+0x25c) clear
+		kMovieBallAgain = 4,  // the yellow ball, once the blue ball is found
 		kMovieWellRope = 59,  // 0x3b: the rope used on the well
-		kMovieReturnGallery = 54, // 0x36: the pending return, came from the gallery
-		kMovieReturnOther = 57    // 0x39: the pending return, from elsewhere
+		kMovieReturnGallery = 54, // 0x36: the pending return, were the room loaded the gallery
+		kMovieReturnOther = 57    // 0x39: the pending return, the well again
 	};
 	static const char *kGallery; // ROOM_P07_Royal_Gallery
 
@@ -192,9 +193,9 @@ private:
 	int findSprite(const Common::String &object) const;
 
 	JesterControl _jester; // +0xB8: the Jester, as the gallery and the room of doors keep him
-	bool _jesterHere = false; // his entry ran this visit (not on a bounce to the gallery)
+	bool _jesterHere = false; // his entry ran this visit (not on a visit that bounces)
 	int _clickCycle = 0;   // +0xcc: the well-click line cycle
-	bool _returnPending = false; // +0xd0: a return to the gallery is queued
+	bool _returnPending = false; // +0xd0: a return is queued, after the yellow ball's movie
 };
 
 /** The maze interior's room class for @p room, or nullptr. */
