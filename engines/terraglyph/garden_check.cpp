@@ -274,6 +274,236 @@ void TerraglyphEngine::checkGarden() {
 		debugC(3, kDebugScript, "garden check crest: %s", out.c_str());
 	}
 
+	// -----------------------------------------------------------------------
+	// The three rooms played through the engine's mouse and tick (WP-112).
+	{
+		auto shown = [&](const char *name) {
+			for (uint s = 0; s < _currentRoom->getSpriteCount(); s++)
+				if (_currentRoom->getObjectName(s) == name && !_currentRoom->isHidden(s))
+					return (int)s;
+			return -1;
+		};
+		auto pointOn = [&](int target) {
+			for (int y = 0; y < 480; y += 3)
+				for (int x = 0; x < 640; x += 3)
+					if (_currentRoom->hitTest(x, y) == target)
+						return Common::Point(x, y);
+			return Common::Point(-1, -1);
+		};
+		auto clickOn = [&](const char *name) {
+			const int target = shown(name);
+			const Common::Point at = target >= 0 ? pointOn(target) : Common::Point(-1, -1);
+			if (at.x < 0)
+				return false;
+			handleMouse(false, at);
+			handleMouse(true, at);
+			return true;
+		};
+		auto house = [&]() { return dynamic_cast<GardenersHouseRoom *>(getRoomClass(kHouse)); };
+		auto plaque = [&]() { return dynamic_cast<GardenPlaqueRoom *>(getRoomClass(kPlaque)); };
+		auto game = [&]() {
+			newGameForCheck();
+			house()->reset();
+			plaque()->reset();
+			_sound->stop();
+			_mouseDown = false;
+		};
+		auto visit = [&](const char *from, const char *room) {
+			showRoom(from);
+			_sound->stop();
+			showRoom(room);
+		};
+		auto pastOpening = [&]() {
+			for (int t = 0; t < 400 && _script->isBusy(); t++) {
+				tick1();
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+		};
+		Common::String firstScene;
+		auto until = [&](int limit) {
+			firstScene.clear();
+			for (int t = 0; t < limit; t++) {
+				if (firstScene.empty() && !_script->getScene().empty())
+					firstScene = _script->getScene();
+				if (tick1())
+					return Common::String::format("%s movie %d", next.c_str(), movie);
+				if (firstScene.empty() && !_script->getScene().empty())
+					firstScene = _script->getScene();
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+			return Common::String("-");
+		};
+		auto lineAfterClick = [&]() {
+			for (int t = 0; t < 3 && _script->getScene().empty(); t++)
+				tick1();
+			const Common::String s = _script->getScene();
+			return s.empty() ? Common::String("none") : s;
+		};
+		auto opening = [&]() { return _script->getOpening().empty() ? Common::String("none") : _script->getOpening(); };
+		auto walking = [&](const char *who) {
+			Character *ch = _script->getCharacter(who);
+			return ch && ch->getState() == Character::kStateEndWalk ? 1 : 0;
+		};
+		auto kindOf = [&](const char *name) {
+			const int s = find(name);
+			if (s < 0)
+				return Common::String("none");
+			return Common::String::format("%s hit %d step %d hidden %d", _currentRoom->isRequiresObject(s) ? "requires" : "other",
+			                              _currentRoom->getHitType(s), _currentRoom->getStep(s), _currentRoom->isHidden(s) ? 1 : 0);
+		};
+
+		// The house, fresh, from the town.
+		game();
+		visit(kTown, kHouse);
+		Common::String res = Common::String::format("opening %s; Daphne walking in %d; door %s mode %d; plaque %s; TO_P06 %s", opening().c_str(),
+		                                            walking("DAPHNE"), kindOf("OBJ_P05_GARDENERS_HOUSE_DOOR").c_str(),
+		                                            find("OBJ_P05_GARDENERS_HOUSE_DOOR") >= 0 ? _currentRoom->getMode(find("OBJ_P05_GARDENERS_HOUSE_DOOR")) : -1,
+		                                            kindOf("OBJ_P05_GARDENERS_HOUSE_PLACQUE").c_str(), kindOf("OBJ_P05_TO_P06").c_str());
+		debugC(3, kDebugScript, "garden check play house entry: %s", res.c_str());
+
+		// Jane screaming.
+		game();
+		setGameFlag("Screaming", true);
+		res.clear();
+		for (int k = 0; k < 3; k++) {
+			visit(kTown, kHouse);
+			const GardenersHouseRoom *h = house();
+			res += Common::String::format("%s%s, %s (playing %d)", k ? "; " : "", opening().c_str(), h->getScream().c_str(),
+			                              _sound->isClipPlaying(h->getScream()) ? 1 : 0);
+			pastOpening();
+		}
+		debugC(3, kDebugScript, "garden check play house screaming: %s", res.c_str());
+
+		// The plaque with no ball found: Big Head, his three lines in turn.
+		game();
+		visit(kTown, kHouse);
+		pastOpening();
+		res.clear();
+		for (int k = 0; k < 4; k++) {
+			clickOn("OBJ_P05_GARDENERS_HOUSE_PLACQUE");
+			const Common::String to = until(20);
+			res += Common::String::format("%s-> %s, %s on %s, then %s", k ? "; " : "", to.c_str(), _bigHeadScene.c_str(), _bigHeadBackground.c_str(),
+			                              _bigHeadNext.c_str());
+			visit(kTown, kHouse);
+			pastOpening();
+		}
+		res += Common::String::format("; PlaqueSeen %d", getGameFlag("PlaqueSeen") ? 1 : 0);
+		debugC(3, kDebugScript, "garden check play plaque big head: %s", res.c_str());
+
+		// A ball found: the plaque's puzzle; its room, the buttons, the hover.
+		game();
+		setGameFlag("RedBallFound", true);
+		visit(kTown, kHouse);
+		pastOpening();
+		clickOn("OBJ_P05_GARDENERS_HOUSE_PLACQUE");
+		Common::String to = until(20);
+		res = Common::String::format("-> %s", to.c_str());
+		showRoom(kPlaque);
+		GardenPlaqueRoom *pr = plaque();
+		res += Common::String::format("; entry: opening %s, toolbar x %d, tried %d, lion %s", opening().c_str(), _inventory->getVanX(),
+		                              GardenPlaqueRoom::wasTried() ? 1 : 0, kindOf(GardenPlaqueRoom::getButtonObject(0)).c_str());
+		pastOpening();
+		const int bush = pr->getButton(1);
+		handleMouse(false, pointOn(bush));
+		tick1();
+		res += Common::String::format("; over the bush: bush step %d, lion step %d", _currentRoom->getStep(bush), _currentRoom->getStep(pr->getButton(0)));
+		debugC(3, kDebugScript, "garden check play plaque room: %s", res.c_str());
+
+		// The crest: right, then wrong twice.
+		auto tryCrest = [&](const uint order[4]) {
+			Common::String r;
+			for (int k = 0; k < 4; k++) {
+				const int b = pr->getButton(order[k]);
+				clickOn(GardenPlaqueRoom::getButtonObject(order[k]));
+				tick1();
+				r += Common::String::format("%s%s step %d click %d", k ? ", " : "", GardenPlaqueRoom::getButtonObject(order[k]) + 18, _currentRoom->getStep(b),
+				                            _sound->isClipPlaying("Gardeners_House.Button_Click") ? 1 : 0);
+				if (k == 3)
+					r += Common::String::format("; busy %d, that tick -> %s movie %d", pr->isBusy() ? 1 : 0, next.empty() ? "-" : next.c_str(), movie);
+			}
+			return r;
+		};
+		static const uint kRight[4] = { 0, 1, 2, 3 }; // lion 3, bush 1, deer 2, dragon 4
+		static const uint kWrong[4] = { 1, 0, 2, 3 };
+		game();
+		setGameFlag("RedBallFound", true);
+		setGameInt("CrestSequence0", 3);
+		setGameInt("CrestSequence1", 1);
+		setGameInt("CrestSequence2", 2);
+		setGameInt("CrestSequence3", 4);
+		visit(kHouse, kPlaque);
+		pastOpening();
+		pr = plaque();
+		res = "right: " + tryCrest(kRight);
+		res += Common::String::format(", CrestPuzzle %d", getGameFlag("CrestPuzzle") ? 1 : 0);
+		showRoom(kHouse);
+		const int door = find("OBJ_P05_GARDENERS_HOUSE_DOOR");
+		res += Common::String::format("; the house: right %d door %d, door mode %d step %d, opening %s, plaque %s, TO_P06 %s",
+		                              _sound->isClipPlaying("Gardeners_House.Puzzle_Right") ? 1 : 0, _sound->isClipPlaying("Gardeners_House.Door") ? 1 : 0,
+		                              door >= 0 ? _currentRoom->getMode(door) : -1, door >= 0 ? _currentRoom->getStep(door) : -1, opening().c_str(),
+		                              kindOf("OBJ_P05_GARDENERS_HOUSE_PLACQUE").c_str(), kindOf("OBJ_P05_TO_P06").c_str());
+		debugC(3, kDebugScript, "garden check play crest right: %s", res.c_str());
+
+		game();
+		setGameFlag("RedBallFound", true);
+		setGameInt("CrestSequence0", 3);
+		setGameInt("CrestSequence1", 1);
+		setGameInt("CrestSequence2", 2);
+		setGameInt("CrestSequence3", 4);
+		res.clear();
+		for (int k = 0; k < 2; k++) {
+			visit(kHouse, kPlaque);
+			pastOpening();
+			pr = plaque();
+			res += Common::String::format("%swrong: %s", k ? "; " : "", tryCrest(kWrong).c_str());
+			showRoom(kHouse);
+			res += Common::String::format(", CrestPuzzle %d; the house: wrong %d, opening %s", getGameFlag("CrestPuzzle") ? 1 : 0,
+			                              _sound->isClipPlaying("Gardeners_House.Puzzle_Wrong") ? 1 : 0, opening().c_str());
+			pastOpening();
+		}
+		// Left untried by its exit.
+		visit(kHouse, kPlaque);
+		pastOpening();
+		clickOn("OBJ_GARDEN_PLAQUE_EXIT");
+		to = until(1500);
+		showRoom(kHouse);
+		res += Common::String::format("; left untried -> %s; the house: wrong %d, opening %s", to.c_str(),
+		                              _sound->isClipPlaying("Gardeners_House.Puzzle_Wrong") ? 1 : 0, opening().c_str());
+		debugC(3, kDebugScript, "garden check play crest wrong: %s", res.c_str());
+
+		// The garden.
+		game();
+		visit(kHouse, kGarden);
+		res = Common::String::format("from the house: Velma walking in %d; tracks %s", walking("VELMA"), kindOf("OBJ_P06_GARDEN_TRACKS").c_str());
+		game();
+		setGameFlag("MazeEntered", true);
+		visit(kHouse, kGarden);
+		pastOpening();
+		res += Common::String::format("; MazeEntered: tracks %s:", kindOf("OBJ_P06_GARDEN_TRACKS").c_str());
+		for (int k = 0; k < 4; k++) {
+			for (int t = 0; t < 300 && _script->isBusy(); t++)
+				tick1();
+			const int tr = shown("OBJ_P06_GARDEN_TRACKS");
+			for (int t = 0; t < 200 && tr >= 0 && _script->isClickablePlaying(tr); t++)
+				tick1();
+			clickOn("OBJ_P06_GARDEN_TRACKS");
+			res += " " + lineAfterClick();
+			_script->skip();
+		}
+		static const char *const kWays[] = { "OBJ_P06_TO_P05", "OBJ_P06_TO_HEDGE_MAZE" };
+		for (int k = 0; k < 2; k++) {
+			game();
+			visit(kHouse, kGarden);
+			pastOpening();
+			clickOn(kWays[k]);
+			to = until(1500);
+			res += Common::String::format("; %s -> %s, scene %s", kWays[k], to.c_str(), firstScene.empty() ? "none" : firstScene.c_str());
+		}
+		debugC(3, kDebugScript, "garden check play garden: %s", res.c_str());
+	}
+
 	newGameForCheck();
 	_script->setGhostChance(&_randomSource, ConfMan.hasKey("ghost_chance") ? (uint)ConfMan.getInt("ghost_chance") : 30);
 	_checking = false;
