@@ -19,6 +19,12 @@
  *
  */
 
+#include "backends/keymapper/action.h"
+#include "backends/keymapper/keymap.h"
+#include "backends/keymapper/standard-actions.h"
+
+#include "common/translation.h"
+
 #include "terraglyph/metaengine.h"
 #include "terraglyph/detection.h"
 #include "terraglyph/terraglyph.h"
@@ -40,6 +46,79 @@ bool TerraglyphMetaEngine::hasFeature(MetaEngineFeature f) const {
 	return f == kSupportsListSaves || f == kSupportsDeleteSave || f == kSupportsLoadingDuringStartup ||
 	       f == kSavesSupportMetaInfo || f == kSavesSupportThumbnail || f == kSavesSupportCreationDate ||
 	       f == kSavesSupportPlayTime || f == kSavesUseExtendedFormat || f == kSimpleSavesNames;
+}
+
+Common::KeymapArray TerraglyphMetaEngine::initKeymaps(const char *target) const {
+	using namespace Common;
+
+	// The default game keymap's actions, but for two changes. It has no
+	// up, down, left or right: the default binds the D-pad to keypad keys
+	// the engine never reads, and a game keymap that binds the D-pad keeps
+	// it from the backend's virtual mouse, so on a TV remote the pointer
+	// couldn't move in a game. And left click is also on the D-pad's
+	// centre, a remote's OK button.
+	Keymap *keymap = new Keymap(Keymap::kKeymapTypeGame, "terraglyph-default", _("Default game keymappings"));
+	keymap->setPartialMatchAllowed(false);
+
+	Action *act;
+
+	act = new Action(kStandardActionLeftClick, _("Left click"));
+	act->setLeftClickEvent();
+	act->addDefaultInputMapping("MOUSE_LEFT");
+	act->addDefaultInputMapping("JOY_A");
+	act->addDefaultInputMapping("JOY_CENTER");
+	keymap->addAction(act);
+
+	act = new Action(kStandardActionMiddleClick, _("Middle click"));
+	act->setMiddleClickEvent();
+	act->addDefaultInputMapping("MOUSE_MIDDLE");
+	keymap->addAction(act);
+
+	act = new Action(kStandardActionRightClick, _("Right click"));
+	act->setRightClickEvent();
+	act->addDefaultInputMapping("MOUSE_RIGHT");
+	act->addDefaultInputMapping("JOY_B");
+	keymap->addAction(act);
+
+	act = new Action(kStandardActionPause, _("Pause"));
+	act->setKeyEvent(KeyState(KEYCODE_SPACE, ' '));
+	act->addDefaultInputMapping("SPACE");
+	act->allowKbdRepeats();
+	keymap->addAction(act);
+
+	act = new Action(kStandardActionOpenMainMenu, _("Game menu"));
+	act->setKeyEvent(KeyState(KEYCODE_F5, ASCII_F5));
+	act->addDefaultInputMapping("F5");
+	act->addDefaultInputMapping("JOY_LEFT_SHOULDER");
+	act->allowKbdRepeats();
+	keymap->addAction(act);
+
+	act = new Action(kStandardActionSkip, _("Skip"));
+	act->setKeyEvent(KeyState(KEYCODE_ESCAPE, ASCII_ESCAPE));
+	act->addDefaultInputMapping("ESCAPE");
+	act->addDefaultInputMapping("JOY_Y");
+	act->allowKbdRepeats();
+	keymap->addAction(act);
+
+	act = new Action("SKLI", _("Skip line"));
+	act->setKeyEvent(KeyState(KEYCODE_PERIOD, '.'));
+	act->addDefaultInputMapping("PERIOD");
+	act->addDefaultInputMapping("JOY_X");
+	act->allowKbdRepeats();
+	keymap->addAction(act);
+
+	act = new Action("PIND", _("Predictive input dialog"));
+	act->setEvent(EVENT_PREDICTIVE_DIALOG);
+	act->allowKbdRepeats();
+	keymap->addAction(act);
+
+	act = new Action("RETURN", _("Confirm"));
+	act->setKeyEvent(KeyState(KEYCODE_RETURN, ASCII_RETURN));
+	act->addDefaultInputMapping("RETURN");
+	act->allowKbdRepeats();
+	keymap->addAction(act);
+
+	return Keymap::arrayOf(keymap);
 }
 
 #if PLUGIN_ENABLED_DYNAMIC(TERRAGLYPH)
