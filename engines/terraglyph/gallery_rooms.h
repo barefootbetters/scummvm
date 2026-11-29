@@ -34,9 +34,9 @@ class Character;
  * 0x45EADC): its mirror is bare until the found mirror is hung on it, when
  * Shaggy walks over and puts it up; the way to the magic mirror room opens
  * with it, and only once the level's snacks plus two are given. The red
- * ball, shown to the Jester, is found; the Jester himself stands here as he
- * does in the room of doors (the shared JesterControl). The gallery exits
- * to the magic mirror room and the dining room.
+ * ball is here once the Jester has been met, until found; the Jester (the
+ * shared JesterControl) is placed only once it is found, to take it. The
+ * gallery exits to the magic mirror room and the dining room.
  */
 class RoyalGalleryRoom : public RoomClass {
 public:
@@ -50,6 +50,8 @@ public:
 	void claimPlacement(const Common::String &object, Room::Claim &claim) override; // 0x4168D0
 	bool leaveBy(const Common::String &exitObject) override;                        // 0x4162F0
 	bool isBusy() const override { return _mirrorUsed || _jester.isHolding(); }     // game +0x24
+	// The cursor hidden while the mirror is being hung (0x416610, 0x435E80).
+	bool hidesCursor() const override { return _mirrorUsed; }
 
 	/** The mirror is hung: OBJ_INV_MIRROR ever taken and no longer in a slot. */
 	static bool isMirrorPlaced(TerraglyphEngine &engine);
@@ -61,7 +63,8 @@ private:
 	int _cycle = 0;             // +0xBC: the next 210A_ line
 	bool _mirrorUsed = false;   // +0xC0: the mirror used, Shaggy to hang it
 	bool _placing = false;      // +0xC1: Shaggy hanging it
-	bool _flashPending = false; // +0xC2: flash the snack box after 210B_
+	bool _flashPending = false; // +0xC2: 210B_ is over, flash the snack box
+	Common::String _flashAfter; // the 210B_ line whose end sets +0xC2 (0x40B400's done flag)
 	int _mirror = -1;           // +0xB8: the mirror sprite
 	int _exit = -1;             // +0xC4: the OBJ_P07_TO_P08 exit sprite
 };

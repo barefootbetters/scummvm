@@ -75,22 +75,31 @@ void RoyalGalleryRoom::reset() {
 
 void RoyalGalleryRoom::claimPlacement(const Common::String &object, Room::Claim &claim) {
 	// 0x4168D0: the hotspot is a clickable at depth -200; the mirror a
-	// requires object answering the found mirror (ANIM_CURSOROPEN), hung or
-	// bare; the way to the magic mirror room an exit at depth -1000, hidden
-	// until the mirror is hung.
+	// requires object (0x402D90) under the first layer at depth 1, hung or
+	// bare (enter() sets its sequence and hit); the way to the magic mirror
+	// room an exit at depth -1000, hidden until the mirror is hung. The red
+	// ball is built only until it is found, and only once the Jester has been
+	// met (0x40A930, the suspects met at game +0x174); the Jester (the first
+	// ten characters OBJ_JESTER) only once it is found, to take it.
+	const bool redFound = _engine.getGameFlag("RedBallFound");
 	if (object == "OBJ_P07_ROYAL_GALLERY_HOTSPOT1") {
 		claim.build = Room::Claim::kClickable;
 		claim.depth = -200;
+	} else if (object == kMirror) {
+		claim.build = Room::Claim::kRequires;
+		claim.layer = 0;
+		claim.depth = 1;
 	} else if (object == kToP08) {
 		claim.build = Room::Claim::kExit;
 		claim.depth = -1000;
 		claim.hidden = !isMirrorPlaced(_engine);
+	} else if (object == kBallRed) {
+		if (redFound || !_engine.getInventory()->hasMetSuspect("JESTER"))
+			claim.build = Room::Claim::kSkip;
+	} else if (object.hasPrefix("OBJ_JESTER")) {
+		if (!redFound)
+			claim.build = Room::Claim::kSkip;
 	}
-	// The mirror (OBJ_P07_ROYAL_GALLERY_MIRROR) is already a requires object
-	// in object.ini, answering the found mirror (requiredanim=
-	// ANIM_CURSORHAND_MIRROR); the default path builds it, and enter() sets
-	// its animation and rollover. OBJ_INV_BALL_RED is likewise left to the
-	// default path and the engine's own inventory handling.
 }
 
 void RoyalGalleryRoom::enter(const Common::String &from) {
@@ -112,9 +121,11 @@ void RoyalGalleryRoom::enter(const Common::String &from) {
 	_mirrorUsed = false;
 	_placing = false;
 	_flashPending = false;
+	_flashAfter.clear();
 
-	// The mirror sprite, hung and looping (Royal_Gallery.Mirror) or bare and
-	// stopped; it rolls over to the open hand. The way on is noted for the
+	// The mirror sprite (its claim, 0x4168D0), hung and looping
+	// (Royal_Gallery.Mirror) and never hit, or bare, stopped and hit by its
+	// polygon; it rolls over to the open hand. The way on is noted for the
 	// hanging to come.
 	const bool placed = isMirrorPlaced(_engine);
 	_mirror = findSprite(kMirror);
@@ -123,8 +134,10 @@ void RoyalGalleryRoom::enter(const Common::String &from) {
 		room.setRollover(_mirror, "ANIM_CURSOROPEN");
 		if (placed) {
 			room.setPlayer(_mirror, 1, -1, 3);
+			room.setHitType(_mirror, 0);
 			sound.play("Royal_Gallery.Mirror");
 		} else {
+			room.setHitType(_mirror, 2);
 			room.setPlayer(_mirror, 0, 0, 3);
 		}
 	}
@@ -155,8 +168,8 @@ void RoyalGalleryRoom::event(const Common::String &object, bool success) {
 		return;
 	if (success) {
 		// The found mirror used on it: the mirror leaves the toolbar, Shaggy
-		// is set to hang it. The original also writes the room's own name to
-		// the game's pending-opening string (+0x8E), which names no clip.
+		// is set to hang it. The original also sets the game cursor (+0x238)
+		// back to the default, which the engine's click does after the event.
 		_engine.getInventory()->removeItem(kInvMirror);
 		_mirrorUsed = true;
 		debugC(1, kDebugScript, "royal gallery: the mirror used, Shaggy to hang it");
@@ -195,8 +208,9 @@ void RoyalGalleryRoom::tick() {
 	// the mirror sprite at rest, walks over and puts it up
 	// (OBJ_SHAGGY_P07_PUT_MIRROR, Royal_Gallery.Shaggy_Puts_Mirror); input
 	// is held meanwhile. Shaggy idle again: the mirror shows, looping
-	// (Royal_Gallery.Mirror), the way on opens, and a line by level
-	// (210B_, 210B2_, 210B3_) plays, blocking, then the snack box flashes.
+	// (Royal_Gallery.Mirror) and never hit, the way on opens, and a line by
+	// level (210B_, 210B2_, 210B3_) plays, blocking; as it ends, the snack box
+	// flashes. Input is held and the cursor hidden from the use to the hanging.
 	RoomScript &script = *_engine.getScript();
 	Room &room = *_engine.getRoom();
 	Sound &sound = *_engine.getSound();
@@ -212,25 +226,38 @@ void RoyalGalleryRoom::tick() {
 			sound.play("Royal_Gallery.Shaggy_Puts_Mirror");
 			debugC(1, kDebugScript, "royal gallery: Shaggy hangs the mirror");
 		}
-		if (_placing && idle) {
+		// His state read again (0x416610 does): the put just started has
+		// taken him out of idle, and the mirror is hung only once it is over.
+		if (_placing && shaggy && shaggy->getState() == Character::kStateIdle) {
 			_mirrorUsed = false;
 			_placing = false;
-			if (_mirror >= 0)
+			if (_mirror >= 0) {
+				room.setHitType(_mirror, 0); // hung, it is never hit
 				room.setPlayer(_mirror, 1, -1, 3);
+			}
 			if (_exit >= 0)
 				room.setHidden(_exit, false);
 			sound.play("Royal_Gallery.Mirror");
 			const int level = _engine.getDifficulty();
 			static const char *const kLines[] = { "Royal_Gallery.210B_", "Royal_Gallery.210B2_", "Royal_Gallery.210B3_" };
-			script.startScene(level == 0 ? kLines[0] : (level == 1 ? kLines[1] : kLines[2]), true);
-			_flashPending = true;
+			const char *line = level == 0 ? kLines[0] : (level == 1 ? kLines[1] : kLines[2]);
+			// Its done flag (+0xC2) is set as it ends.
+			if (script.startScene(line, true))
+				_flashAfter = line;
 			debugC(1, kDebugScript, "royal gallery: the mirror hung");
 		}
 	}
 
+	// 0x40C810 sets the line's done flag as it ends.
+	if (!_flashAfter.empty() && script.getScene() != _flashAfter) {
+		_flashAfter.clear();
+		_flashPending = true;
+	}
+	// The snack box flashes once 210B_ is over (+0xC2).
 	if (_flashPending) {
 		_engine.getInventory()->flashSnackBox();
 		_flashPending = false;
+		debugC(1, kDebugScript, "royal gallery: the snack box flashes");
 	}
 
 	// The hung mirror's shimmer: stopped off its first frame, back to it;
@@ -281,14 +308,16 @@ void MagicMirrorRoom::event(const Common::String &object, bool success) {
 
 void MagicMirrorRoom::claimPlacement(const Common::String &object, Room::Claim &claim) {
 	// 0x415060: the fifth hotspot a looping sprite; the way to the wizard's
-	// skull a looping sprite at depth -500; the four cameras exits at
-	// depth 1.
+	// skull a looping sprite at depth -500; both never hit (+0x04 = 0). The
+	// four cameras exits at depth 1.
 	if (object == "OBJ_P08_MAGIC_MIRROR_ROOM_HOTSPOT5") {
 		claim.build = Room::Claim::kSprite;
 		claim.depth = 0;
+		claim.hitType = 0;
 	} else if (object == "OBJ_P08_TO_WIZARDS_SKULL") {
 		claim.build = Room::Claim::kSprite;
 		claim.depth = -500;
+		claim.hitType = 0;
 	} else if (object == "OBJ_P08_MAGIC_MIRROR_CAM1" || object == "OBJ_P08_MAGIC_MIRROR_CAM2" ||
 	           object == "OBJ_P08_MAGIC_MIRROR_CAM3" || object == "OBJ_P08_MAGIC_MIRROR_CAM4") {
 		claim.build = Room::Claim::kExit;
