@@ -529,6 +529,199 @@ void TerraglyphEngine::checkMazeInterior() {
 		debugC(3, kDebugScript, "maze interior check Maze_Center play exits: %s", out.c_str());
 	}
 
+	// -----------------------------------------------------------------------
+	// The fountain close-up played through the engine's mouse and tick
+	// (WP-108).
+	{
+		Common::String next;
+		int movie = -1;
+		auto tick1 = [&]() {
+			next.clear();
+			movie = -1;
+			return tickOnce(next, movie);
+		};
+		auto findObj = [&](const char *object) {
+			for (uint s = 0; s < _currentRoom->getSpriteCount(); s++)
+				if (_currentRoom->getObjectName(s) == object && !_currentRoom->isHidden(s))
+					return (int)s;
+			return -1;
+		};
+		auto pointOn = [&](int sprite) {
+			for (int y = 0; y < 480; y += 3)
+				for (int x = 0; x < 640; x += 3)
+					if (_currentRoom->hitTest(x, y) == sprite)
+						return Common::Point(x, y);
+			return Common::Point(-1, -1);
+		};
+		auto clickOn = [&](const char *object) {
+			const int sprite = findObj(object);
+			const Common::Point p = sprite >= 0 ? pointOn(sprite) : Common::Point(-1, -1);
+			if (p.x < 0)
+				return false;
+			handleMouse(false, p);
+			handleMouse(true, p);
+			return true;
+		};
+		auto fountain = [&]() { return dynamic_cast<FountainCloseupRoom *>(getRoomClass(kFountain)); };
+		auto game = [&]() {
+			newGameForCheck();
+			fountain()->reset();
+			_sound->stop();
+			_mouseDown = false;
+		};
+		auto visit = [&]() {
+			showRoom(kMazeCenter);
+			_sound->stop();
+			showRoom(kFountain);
+		};
+		auto pastOpening = [&]() {
+			for (int t = 0; t < 300 && _script->isBusy(); t++) {
+				tick1();
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+		};
+		auto until = [&](int limit) {
+			for (int t = 0; t < limit; t++) {
+				if (tick1())
+					return Common::String::format("%s movie %d", next.c_str(), movie);
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+			return Common::String("-");
+		};
+		auto playing = [&](const char *clip) { return _sound->isClipPlaying(clip) ? 1 : 0; };
+		auto inSlot = [&](const char *item) {
+			int n = 0;
+			for (uint i = 0; i < Inventory::kSlotCount; i++)
+				n += _inventory->getSlot(i) == item ? 1 : 0;
+			return n;
+		};
+		Room &room = *_currentRoom;
+
+		// The entry from the centre.
+		game();
+		visit();
+		FountainCloseupRoom *f = fountain();
+		int p = f->getPiranha();
+		Common::String out = Common::String::format("opening %s, busy %d; piranha requires %d hit %d, %s; hover %s; tokens shown %d requires %d depth %d; "
+		                                            "grab hidden %d; water %d, swim %d",
+		                                            _script->getOpening().c_str(), _script->isBusy() ? 1 : 0, room.isRequiresObject(p) ? 1 : 0,
+		                                            room.getHitType(p), room.getAnim(p).c_str(), _inventory->getCursorFor(p).c_str(),
+		                                            findObj("OBJ_INV_TOKENS") >= 0 ? 1 : 0,
+		                                            f->getTokens() >= 0 && room.isRequiresObject(f->getTokens()) ? 1 : 0,
+		                                            f->getTokens() >= 0 ? room.getDepth(f->getTokens()) : 0, room.isHidden(f->getGrab()) ? 1 : 0,
+		                                            playing(FountainCloseupRoom::kWater), playing(FountainCloseupRoom::kSwimLoop));
+		debugC(3, kDebugScript, "maze interior check Fountain play entry: %s", out.c_str());
+
+		// Clicks with the open hand: the three lines in turn, each making the
+		// piranha lunge when its idle ends.
+		pastOpening();
+		out.clear();
+		static const char *const kClicked[4] = { "OBJ_PIRANHA", "OBJ_PIRANHA", "OBJ_INV_TOKENS", "OBJ_PIRANHA" };
+		for (int k = 0; k < 4; k++) {
+			for (int t = 0; t < 300 && _script->isBusy(); t++)
+				tick1();
+			clickOn(kClicked[k]);
+			for (int t = 0; t < 3 && _script->getScene().empty(); t++)
+				tick1();
+			out += Common::String::format("%s%s -> %s, lunge pending %d", k ? "; " : "", kClicked[k], _script->getScene().c_str(),
+			                              f->isLungePending() ? 1 : 0);
+			_script->skip();
+		}
+		int lunge = -1, again = -1;
+		for (int t = 1; t <= 600 && again < 0; t++) {
+			tick1();
+			if (lunge < 0 && room.getAnim(p) == FountainCloseupRoom::kLungeAttack) {
+				lunge = t;
+				out += Common::String::format("; the lunge (its sound %d)", playing(FountainCloseupRoom::kLunge));
+			} else if (lunge > 0 && room.getAnim(p) == FountainCloseupRoom::kPiranhaIdle) {
+				again = t;
+				out += Common::String::format("; idle again (swim %d), lunge pending %d", playing(FountainCloseupRoom::kSwimLoop),
+				                              f->isLungePending() ? 1 : 0);
+			}
+		}
+		if (lunge < 0)
+			out += "; no lunge";
+		debugC(3, kDebugScript, "maze interior check Fountain play clicks: %s", out.c_str());
+
+		// The way back.
+		clickOn("OBJ_P44_TO_P23");
+		debugC(3, kDebugScript, "maze interior check Fountain play exit: to %s", until(1500).c_str());
+
+		// The burger fed to the piranha: the eat, Shaggy's grab, the tokens,
+		// and back to the centre.
+		game();
+		_inventory->addItem("OBJ_INV_BURGER");
+		visit();
+		pastOpening();
+		f = fountain();
+		p = f->getPiranha();
+		_inventory->setCursor("ANIM_CURSORBURGER");
+		clickOn("OBJ_PIRANHA");
+		tick1(); // the click is the tick's
+		out = Common::String::format("the next tick: burger in a slot %d held %d, cursor %s, %s, eats %d, lunge pending %d, busy %d, cursor hidden %d",
+		                             inSlot("OBJ_INV_BURGER"), _inventory->hasItem("OBJ_INV_BURGER") ? 1 : 0, _inventory->getCursor().c_str(),
+		                             room.getAnim(p).c_str(), playing(FountainCloseupRoom::kEats), f->isLungePending() ? 1 : 0, f->isBusy() ? 1 : 0,
+		                             f->hidesCursor() ? 1 : 0);
+		int grab = -1, taken = -1;
+		Common::String scene;
+		for (int t = 1; t <= 3000 && next.empty(); t++) {
+			tick1();
+			if (grab < 0 && !room.isHidden(f->getGrab())) {
+				grab = t;
+				out += Common::String::format("; the grab: piranha hidden %d, tokens hidden %d, its sound %d", room.isHidden(p) ? 1 : 0,
+				                              f->getTokens() >= 0 && room.isHidden(f->getTokens()) ? 1 : 0, playing(FountainCloseupRoom::kGrabTokens));
+			}
+			if (taken < 0 && grab > 0 && inSlot("OBJ_INV_TOKENS")) {
+				taken = t;
+				out += Common::String::format("; taken: tokens in a slot 1, piranha shown %d %s, grab hidden %d", room.isHidden(p) ? 0 : 1,
+				                              room.getAnim(p).c_str(), room.isHidden(f->getGrab()) ? 1 : 0);
+			}
+			if (scene.empty() && !_script->getScene().empty())
+				scene = _script->getScene();
+			if (_script->isScenePlaying())
+				_script->skip();
+		}
+		out += Common::String::format("; scene %s; to %s movie %d, busy %d", scene.empty() ? "none" : scene.c_str(), next.empty() ? "-" : next.c_str(),
+		                              movie, f->isBusy() ? 1 : 0);
+		debugC(3, kDebugScript, "maze interior check Fountain play burger: %s", out.c_str());
+
+		// Back again in the same game.
+		visit();
+		f = fountain();
+		p = f->getPiranha();
+		out = Common::String::format("opening %s; %s mode %d; tokens %d; swim %d", _script->getOpening().empty() ? "none" : _script->getOpening().c_str(),
+		                             room.getAnim(p).c_str(), room.getMode(p), findObj("OBJ_INV_TOKENS") >= 0 ? 1 : 0,
+		                             playing(FountainCloseupRoom::kSwimLoop));
+		pastOpening();
+		out += Common::String::format("; step polygon %d", room.hasStepPolygon(p) ? 1 : 0);
+		const bool hit = clickOn("OBJ_PIRANHA");
+		for (int t = 0; t < 3 && _script->getScene().empty(); t++)
+			tick1();
+		out += Common::String::format("; a click (hit %d) -> %s", hit ? 1 : 0, _script->getScene().empty() ? "none" : _script->getScene().c_str());
+		_script->skip();
+		bool lunged = false;
+		for (int t = 0; t < 400 && !lunged; t++) {
+			tick1();
+			lunged = room.getAnim(p) == FountainCloseupRoom::kLungeAttack;
+		}
+		out += Common::String::format("; lunge in 400 ticks %d", lunged ? 1 : 0);
+		debugC(3, kDebugScript, "maze interior check Fountain play back: %s", out.c_str());
+
+		// The burger used on the tokens instead.
+		game();
+		_inventory->addItem("OBJ_INV_BURGER");
+		visit();
+		pastOpening();
+		f = fountain();
+		_inventory->setCursor("ANIM_CURSORBURGER");
+		clickOn("OBJ_INV_TOKENS");
+		tick1();
+		debugC(3, kDebugScript, "maze interior check Fountain play burger on the tokens: %s, busy %d", room.getAnim(f->getPiranha()).c_str(),
+		       f->isBusy() ? 1 : 0);
+	}
+
 	_checking = false;
 }
 
