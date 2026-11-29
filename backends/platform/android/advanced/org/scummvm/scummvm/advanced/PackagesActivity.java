@@ -57,6 +57,7 @@ public class PackagesActivity extends Activity {
 		_engineVersion = getIntent().getStringExtra(AdvancedMode.EXTRA_ENGINE_VERSION);
 		_store.log("Advanced mode opened");
 		_store.cleanStaging();
+		_store.cleanStaleParts(null);
 		_store.cleanOrphans();
 		buildUi();
 		refreshDiagnostics();
@@ -243,6 +244,8 @@ public class PackagesActivity extends Activity {
 			public void run() {
 				try {
 					final PackageManifest m = _store.fetchManifest(url);
+					// A partial download this manifest can't resume will never be retried.
+					_store.cleanStaleParts(m);
 					runOnUiThread(new Runnable() {
 						@Override
 						public void run() {
