@@ -43,6 +43,7 @@ public:
 	void roomLeft() override;                                                      // 0x40F150
 	void tick() override;                                                          // 0x40EFE0
 	bool isBusy() const override { return _duster; }                               // game +0x24
+	bool hidesCursor() const override { return _duster; }                          // 0x435E80, each tick
 	void event(const Common::String &object, bool success) override;              // 0x40EDD0
 	void claimPlacement(const Common::String &object, Room::Claim &claim) override; // 0x40EF10
 	void saveKeys(Common::INIFile &profile) override;                              // 0x40F1A0
