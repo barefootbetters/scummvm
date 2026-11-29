@@ -54,10 +54,10 @@ void WizardsBedroomRoom::reset() {
 void WizardsBedroomRoom::enter(const Common::String &from) {
 	// 0x42CD70, after the base entry. The wizard is met. Up from the Wizard's
 	// Rule Room with his clue not yet given, his clue is given, he ACTs GIVES and
-	// the accusation is armed (the tick fires it). The maze-map scroll shows only
-	// while his clue is given and the gang hasn't the map, with Wizards_Bedroom.
-	// Scroll; otherwise it is hidden. (The original also parks the cursor and sets
-	// a game interaction flag here; the fork's scene and cursor handling cover it.)
+	// the accusation is armed (the tick fires it), input held and the cursor
+	// hidden (isBusy, hidesCursor). The maze-map scroll shows only while his clue
+	// is given and the gang hasn't the map, with the sound Wizards_Bedroom.Scroll
+	// (0x4359A0, not a scene); otherwise it is hidden.
 	_armed = false;
 	_mazeMap = -1;
 	RoomScript &script = *_engine.getScript();
@@ -78,7 +78,7 @@ void WizardsBedroomRoom::enter(const Common::String &from) {
 	}
 
 	if (!_engine.getInventory()->hasItem(kMazeMap) && _engine.isClueOwner(kWizard)) {
-		script.startScene("Wizards_Bedroom.Scroll", true);
+		sound.play("Wizards_Bedroom.Scroll");
 		debugC(1, kDebugScript, "wizard's bedroom: the scroll, from %s", from.c_str());
 		return;
 	}
@@ -87,12 +87,24 @@ void WizardsBedroomRoom::enter(const Common::String &from) {
 	debugC(1, kDebugScript, "wizard's bedroom: from %s%s", from.c_str(), _armed ? "; the wizard gives" : "");
 }
 
+bool WizardsBedroomRoom::click(int sprite) {
+	// 0x42CF70's first part: the wizard clicked (his +0x08, the button up) with
+	// the cursor the default: to his game, ROOM_P30_WFR, through movie 60 (game
+	// vtable +0x08). The room's tick reads it; the class takes the click, as the
+	// arena does Brad's.
+	Character *wizard = _engine.getScript()->getCharacter(kWizard);
+	if (sprite < 0 || !wizard || sprite != wizard->getSprite() || !_engine.getInventory()->isDefaultCursor())
+		return false;
+	_engine.requestRoom(kWFR, kMovieToWFR);
+	debugC(1, kDebugScript, "wizard's bedroom: the wizard clicked, to %s movie %d", kWFR, (int)kMovieToWFR);
+	return true;
+}
+
 void WizardsBedroomRoom::tick() {
-	// 0x42CF70, after the base tick. (The original also runs the base click of
-	// the wizard with the plain arrow, which the fork's engine already does.) The
-	// accusation armed: once the wizard is idle, the exit handler takes the gang
-	// to ROOM_Suspect_Chooser with Global.Thank_You_ (as the dining room and the
-	// arenas do).
+	// 0x42CF70, after the base tick (the wizard's click is click()). The
+	// accusation armed: once the wizard is idle, the exit handler (room vtable
+	// +0x24) takes the gang to ROOM_Suspect_Chooser with Global.Thank_You_ (as
+	// the dining room and the arenas do).
 	if (!_armed)
 		return;
 	RoomScript &script = *_engine.getScript();

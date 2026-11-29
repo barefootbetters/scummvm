@@ -40,8 +40,10 @@ namespace Terraglyph {
  * ACTs GIVES, which arms the accusation: the tick, once he is idle, takes the
  * gang to ROOM_Suspect_Chooser with Global.Thank_You_ (as the dining room and the
  * arenas do). The maze-map scroll (OBJ_INV_MAZE_MAP, an inventory placement) shows
- * only while his clue is given and the gang hasn't the map, when
- * Wizards_Bedroom.Scroll plays; otherwise it is hidden. Music "1", no opening.
+ * only while his clue is given and the gang hasn't the map, when the sound
+ * Wizards_Bedroom.Scroll plays; otherwise it is hidden. The wizard clicked with
+ * the arrow takes the gang to his game, ROOM_P30_WFR, through movie 60: the
+ * only way there (WP-101). Music "1", no opening.
  */
 class WizardsBedroomRoom : public RoomClass {
 public:
@@ -51,9 +53,16 @@ public:
 	void enter(const Common::String &from) override;                                 // 0x42CD70
 	void reset() override;                                                            // 0x42CD50
 	void claimPlacement(const Common::String &object, Room::Claim &claim) override;  // 0x42D140
+	bool click(int sprite) override;                                                 // 0x42CF70's first part
+	// The clue given: input held and the cursor hidden (game +0x24, 0x435E80)
+	// until the exit to the suspects takes over.
+	bool isBusy() const override { return _armed; }
+	bool hidesCursor() const override { return _armed; }
 
 	// For the check.
 	bool armed() const { return _armed; }
+	int getMazeMap() const { return _mazeMap; }
+	enum { kMovieToWFR = 0x3C }; // 60
 
 private:
 	bool _armed = false; // +0xB8: the wizard GIVES, the tick to send the gang to accuse
