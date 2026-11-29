@@ -432,7 +432,9 @@ Common::String Inventory::getRollover(int sprite) const {
 	// Every rollover here is the open hand for the arrow and nothing for an
 	// item in use: 0x407F80 (the toolbar's, but not over a fingerprint),
 	// 0x40CF50 (Scrappy), 0x40D410 (the snack box), 0x402D20 (an item
-	// waiting to be picked up has none), 0x403010 (requires).
+	// waiting to be picked up has none). A requires object's is its own
+	// (0x403010 reads +0x70, which 0x402D90 sets to the open hand and a
+	// room's class may change).
 	if (!handles(sprite) || !isDefaultCursor())
 		return Common::String();
 	switch (_roles.getVal(sprite)) {
@@ -441,8 +443,9 @@ Common::String Inventory::getRollover(int sprite) const {
 	case kRoleButton:
 	case kRoleSnackBox:
 	case kRoleScrappy:
-	case kRoleRequires:
 		return kOpenCursor;
+	case kRoleRequires:
+		return _room.getRollover(sprite);
 	case kRolePickup:
 		return _pickups.getVal(sprite).pending ? Common::String() : Common::String(kOpenCursor);
 	default:

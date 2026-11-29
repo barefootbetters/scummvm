@@ -571,6 +571,10 @@ bool Room::load(const Common::String &name) {
 			s.destination = getIniString(obj, "destinationroom");
 		} else if (kind == kKindClickable) {
 			s.rollover = "ANIM_CURSOROPEN";
+		} else if (kind == kKindRequires) {
+			// 0x402D90: the open hand (+0x70), whatever the object's keys; a
+			// room's class may change it (the kitchen storage's door).
+			s.rollover = "ANIM_CURSOROPEN";
 		} else if (kind == kKindCharacter) {
 			// 0x4062E0: the open hand for the arrow (+0xB5, set by the
 			// character's constructor), as a click on it may start an idle.
