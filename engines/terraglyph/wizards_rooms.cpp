@@ -355,15 +355,19 @@ void WizardsLibraryRoom::reset() {
 }
 
 void WizardsLibraryRoom::claimPlacement(const Common::String &object, Room::Claim &claim) {
-	// 0x42D600: before the puzzle is solved the shelf is a clickable and the way
-	// to the wizard's bedroom is suppressed; once solved the shelf gives way to a
-	// settled underlay sprite and the way on opens (the default path builds it).
+	// 0x42D600: before the puzzle is solved the shelf is a requires object
+	// (0x408C80), which the spell book is used on, and the way to the wizard's
+	// bedroom is suppressed; once solved the shelf gives way to a settled
+	// underlay sprite (layer 0, depth -1001) and the way on opens (the default
+	// path builds it). WP-077 had the shelf a clickable, which takes no item:
+	// the spell book could never be used on it (WP-102).
 	const bool solved = _engine.getGameFlag("SkullPuzzle");
 	if (object == kUnderlay) {
 		claim.build = solved ? Room::Claim::kSprite : Room::Claim::kSkip;
+		claim.layer = 0;
 		claim.depth = -1001;
 	} else if (object == kShelf) {
-		claim.build = solved ? Room::Claim::kSkip : Room::Claim::kClickable;
+		claim.build = solved ? Room::Claim::kSkip : Room::Claim::kRequires;
 	} else if (object == kToP24) {
 		if (!solved)
 			claim.build = Room::Claim::kSkip;

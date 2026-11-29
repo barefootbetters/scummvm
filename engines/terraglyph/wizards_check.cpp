@@ -317,6 +317,153 @@ void TerraglyphEngine::checkWizards() {
 		delete rc;
 	}
 
+	// -----------------------------------------------------------------------
+	// The library played through the engine's mouse and tick (WP-102).
+	{
+		const char *const kBook = "OBJ_INV_SPELL_BOOK";
+		const char *const kShelfObj = "OBJ_P25_WIZARDS_LIBRARY_SHELF";
+		Common::String next;
+		int movie = -1;
+		auto tick1 = [&]() {
+			next.clear();
+			movie = -1;
+			return tickOnce(next, movie);
+		};
+		auto findObj = [&](const char *object) {
+			for (uint s = 0; s < _currentRoom->getSpriteCount(); s++)
+				if (_currentRoom->getObjectName(s) == object && !_currentRoom->isHidden(s))
+					return (int)s;
+			return -1;
+		};
+		auto pointOn = [&](int sprite) {
+			for (int y = 0; y < 480; y += 3)
+				for (int x = 0; x < 640; x += 3)
+					if (_currentRoom->hitTest(x, y) == sprite)
+						return Common::Point(x, y);
+			return Common::Point(-1, -1);
+		};
+		auto clickOn = [&](const char *object) {
+			const int sprite = findObj(object);
+			const Common::Point p = sprite >= 0 ? pointOn(sprite) : Common::Point(-1, -1);
+			if (p.x < 0)
+				return false;
+			handleMouse(false, p);
+			handleMouse(true, p);
+			return true;
+		};
+		// The room come from, then the library, past its opening.
+		auto visit = [&](const char *from) {
+			_sound->stop();
+			_mouseDown = false;
+			showRoom(from);
+			showRoom(kLibrary);
+			for (int t = 0; t < 300 && _script->isBusy(); t++) {
+				tick1();
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+		};
+		// The scene a click starts, skipped; or the room it asks for.
+		auto after = [&](const char *object) {
+			if (!clickOn(object))
+				return Common::String("not hit");
+			for (int t = 0; t < 5; t++) {
+				if (tick1())
+					return Common::String::format("-> %s movie %d", next.c_str(), movie);
+				if (!_script->getScene().empty()) {
+					const Common::String s = _script->getScene();
+					_script->skip();
+					tick1();
+					return s;
+				}
+			}
+			return Common::String("nothing");
+		};
+		auto inSlot = [&](const char *item) {
+			int n = 0;
+			for (uint i = 0; i < Inventory::kSlotCount; i++)
+				n += _inventory->getSlot(i) == item ? 1 : 0;
+			return n;
+		};
+		Common::String required;
+		_objectIni.getKey("requiredanim", kShelfObj, required);
+
+		// Fresh: the claims as built, the hints, the hotspots.
+		newGameForCheck();
+		if (RoomClass *rc = getRoomClass(kLibrary))
+			rc->reset();
+		visit("ROOM_P24_Wizards_Bedroom");
+		const int shelf = findObj(kShelfObj);
+		Common::String out = Common::String::format("fresh: shelf %s, underlay %d, way to P24 %d; hints",
+		                                            shelf < 0 ? "-" : _currentRoom->isRequiresObject(shelf) ? "requires" : _currentRoom->isClickable(shelf) ? "clickable" : "other",
+		                                            findObj("OBJ_P25_WIZARDS_LIBRARY_UNDERLAY") >= 0 ? 1 : 0, findObj("OBJ_P25_TO_P24") >= 0 ? 1 : 0);
+		for (int k = 0; k < 4; k++)
+			out += " " + after(kShelfObj);
+		out += Common::String::format("; hotspots %s %s", after("OBJ_P25_WIZARDS_LIBRARY_HOTSPOT1").c_str(),
+		                              after("OBJ_P25_WIZARDS_LIBRARY_HOTSPOT3").c_str());
+		debugC(3, kDebugScript, "wizards check Library play fresh: %s", out.c_str());
+
+		// The spell book on the shelf, SkullMovie clear.
+		_inventory->addItem(kBook, "ANIM_TOOLBARSPELL_BOOK", required);
+		_inventory->setCursor(required);
+		const Common::String used = after(kShelfObj);
+		out = Common::String::format("the book (%s) on the shelf: %s, Big Head %s on %s back to %s; in a slot %d, held %d, cursor %s", required.c_str(),
+		                             used.c_str(), getBigHeadScene().c_str(), getBigHeadBackground().c_str(), getBigHeadNext().c_str(),
+		                             inSlot(kBook), _inventory->hasItem(kBook) ? 1 : 0, _inventory->getCursor().c_str());
+		_inventory->setCursor("ANIM_CURSORARROW");
+		visit("ROOM_Big_Head");
+		out += Common::String::format("; then a plain click: %s", after(kShelfObj).c_str());
+		setGameFlag("SkullMovie", true);
+		visit("ROOM_Big_Head");
+		out += Common::String::format("; SkullMovie set: %s", after(kShelfObj).c_str());
+		debugC(3, kDebugScript, "wizards check Library play book: %s", out.c_str());
+
+		// SkullMovie set, the book still in a slot.
+		newGameForCheck();
+		setGameFlag("SkullMovie", true);
+		visit("ROOM_P24_Wizards_Bedroom");
+		_inventory->addItem(kBook, "ANIM_TOOLBARSPELL_BOOK", required);
+		_inventory->setCursor(required);
+		out = Common::String::format("SkullMovie set, the book on the shelf: %s", after(kShelfObj).c_str());
+		_inventory->setCursor("ANIM_CURSORARROW");
+
+		// The taunts, back from the skull room.
+		newGameForCheck();
+		setGameFlag("SkullPuzzleAttempted", true);
+		_sound->stop();
+		showRoom("ROOM_Wizards_Skull");
+		_script->skip();
+		showRoom(kLibrary);
+		Common::String taunt = "-";
+		for (int t = 0; t < 300 && taunt == "-"; t++) {
+			tick1();
+			if (_script->getScene().hasPrefix("Wizards_Library.300C"))
+				taunt = _script->getScene();
+			else if (_script->isScenePlaying())
+				_script->skip();
+		}
+		out += Common::String::format("; from the skull room, attempted: %s", taunt.c_str());
+		_script->skip();
+		setGameFlag("SkullPuzzle", true);
+		showRoom("ROOM_Wizards_Skull");
+		_script->skip();
+		showRoom(kLibrary);
+		taunt = "-";
+		for (int t = 0; t < 300; t++) {
+			tick1();
+			if (_script->getScene().hasPrefix("Wizards_Library.300C"))
+				taunt = _script->getScene();
+			else if (_script->isScenePlaying())
+				_script->skip();
+		}
+		out += Common::String::format("; solved: %s", taunt.c_str());
+		const int under = findObj("OBJ_P25_WIZARDS_LIBRARY_UNDERLAY");
+		out += Common::String::format("; solved: underlay %d depth %d, shelf %d, way to P24 %d", under >= 0 ? 1 : 0,
+		                              under >= 0 ? _currentRoom->getDepth(under) : 0, findObj(kShelfObj) >= 0 ? 1 : 0,
+		                              findObj("OBJ_P25_TO_P24") >= 0 ? 1 : 0);
+		debugC(3, kDebugScript, "wizards check Library play after: %s", out.c_str());
+	}
+
 	_checking = false;
 }
 
