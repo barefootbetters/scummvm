@@ -26,11 +26,14 @@
 #include "common/debug.h"
 
 #include "terraglyph/art_archive.h"
+#include "terraglyph/character.h"
 #include "terraglyph/detection.h"
 #include "terraglyph/inventory.h"
 #include "terraglyph/maze_interior_rooms.h"
+#include "terraglyph/maze_rooms.h"
 #include "terraglyph/room.h"
 #include "terraglyph/room_class.h"
+#include "terraglyph/room_script.h"
 #include "terraglyph/terraglyph.h"
 #include "terraglyph/sound.h"
 
@@ -96,11 +99,11 @@ void TerraglyphEngine::checkMazeInterior() {
 	// The maze centre.
 	{
 		RoomClass *rc = createRoomClass(*this, kMazeCenter);
-		debugC(3, kDebugScript, "maze interior check Maze_Center clips: water %s vol %d found %d; shears %s %d, scene %s %d; hotspot4 %s %d %s %d; hotspot %s %d %s %d",
+		debugC(3, kDebugScript, "maze interior check Maze_Center clips: water %s vol %d found %d; shears %s %d, scene %s %d; hotspot4 %s %d %s %d; opening %s %d %s %d",
 		       MazeCenterRoom::kWaterSfx, (int)MazeCenterRoom::kWaterVolume, has(MazeCenterRoom::kWaterSfx),
 		       MazeCenterRoom::kTakeShears, has(MazeCenterRoom::kTakeShears), MazeCenterRoom::kShearsScene, pfx(MazeCenterRoom::kShearsScene),
 		       MazeCenterRoom::kHotspot4Lines[0], pfx(MazeCenterRoom::kHotspot4Lines[0]), MazeCenterRoom::kHotspot4Lines[1], pfx(MazeCenterRoom::kHotspot4Lines[1]),
-		       MazeCenterRoom::kHotspotLines[0], pfx(MazeCenterRoom::kHotspotLines[0]), MazeCenterRoom::kHotspotLines[1], pfx(MazeCenterRoom::kHotspotLines[1]));
+		       MazeCenterRoom::kOpenings[0], pfx(MazeCenterRoom::kOpenings[0]), MazeCenterRoom::kOpenings[1], pfx(MazeCenterRoom::kOpenings[1]));
 
 		newGameForCheck();
 		const Room::Claim water = claimOf(rc, "OBJ_P23_MAZE_CENTER_WATER");
@@ -114,19 +117,20 @@ void TerraglyphEngine::checkMazeInterior() {
 		       buildName(water.build), water.depth, buildName(shearsLoose.build), buildName(shearsHeld.build),
 		       buildName(p44None.build), buildName(p44Tokens.build));
 
-		// The hedge-maze start flag by entry source, and the Entrances save key.
+		// The hedge-maze start flag by the exit's destination, and the Entrances
+		// save key (an int, WP-103).
 		MazeCenterRoom *mc = dynamic_cast<MazeCenterRoom *>(rc);
 		Common::INIFile yes;
-		yes.setKey("Entrances", kMazeCenter, "Yes");
+		yes.setKey("Entrances", kMazeCenter, "1");
 		mc->loadKeys(yes);
-		const bool read = mc->hasEntrances();
+		const int read = mc->getEntrances();
 		mc->reset();
-		const bool afterReset = mc->hasEntrances();
+		const int afterReset = mc->getEntrances();
 		Common::INIFile none;
 		mc->loadKeys(none);
-		debugC(3, kDebugScript, "maze interior check Maze_Center state: garden %d, balcony %d, maze %d; Entrances read %d, reset %d, missing %d",
-		       MazeCenterRoom::entryFlagFor("ROOM_P06_Garden"), MazeCenterRoom::entryFlagFor("ROOM_P27_Below_Balcony"),
-		       MazeCenterRoom::entryFlagFor("ROOM_Hedge_Maze"), read ? 1 : 0, afterReset ? 1 : 0, mc->hasEntrances() ? 1 : 0);
+		debugC(3, kDebugScript, "maze interior check Maze_Center state: exits toward the garden %d, below the balcony %d, the maze %d; Entrances read %d, reset %d, missing %d",
+		       MazeCenterRoom::exitFlagFor("ROOM_P06_Garden"), MazeCenterRoom::exitFlagFor("ROOM_P27_Below_Balcony"),
+		       MazeCenterRoom::exitFlagFor("ROOM_Hedge_Maze"), read, afterReset, mc->getEntrances());
 		delete rc;
 	}
 
@@ -388,6 +392,141 @@ void TerraglyphEngine::checkMazeInterior() {
 		}
 		debugC(3, kDebugScript, "maze interior check Well jester bounce: to %s movie %d, YellowBallTaken %d, busy %d",
 		       bounced ? WellInMazeRoom::kGallery : "-", bounceMovie, getGameFlag("YellowBallTaken") ? 1 : 0, well()->isBusy() ? 1 : 0);
+	}
+
+	// -----------------------------------------------------------------------
+	// The maze centre played through the engine's mouse and tick (WP-103).
+	{
+		Common::String next;
+		int movie = -1;
+		auto tick1 = [&]() {
+			next.clear();
+			movie = -1;
+			return tickOnce(next, movie);
+		};
+		auto findObj = [&](const char *object) {
+			for (uint s = 0; s < _currentRoom->getSpriteCount(); s++)
+				if (_currentRoom->getObjectName(s) == object && !_currentRoom->isHidden(s))
+					return (int)s;
+			return -1;
+		};
+		auto pointOn = [&](int sprite) {
+			for (int y = 0; y < 480; y += 3)
+				for (int x = 0; x < 640; x += 3)
+					if (_currentRoom->hitTest(x, y) == sprite)
+						return Common::Point(x, y);
+			return Common::Point(-1, -1);
+		};
+		auto clickOn = [&](const char *object) {
+			const int sprite = findObj(object);
+			const Common::Point p = sprite >= 0 ? pointOn(sprite) : Common::Point(-1, -1);
+			if (p.x < 0)
+				return false;
+			handleMouse(false, p);
+			handleMouse(true, p);
+			return true;
+		};
+		auto centre = [&]() { return dynamic_cast<MazeCenterRoom *>(getRoomClass(kMazeCenter)); };
+		auto visit = [&](const char *from) {
+			_sound->stop();
+			_mouseDown = false;
+			showRoom(from);
+			showRoom(kMazeCenter);
+		};
+		auto pastOpening = [&]() {
+			for (int t = 0; t < 300 && _script->isBusy(); t++) {
+				tick1();
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+		};
+		auto until = [&](int limit) {
+			for (int t = 0; t < limit; t++) {
+				if (tick1())
+					return Common::String::format("%s movie %d", next.c_str(), movie);
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+			return Common::String("-");
+		};
+
+		// The opening, alternating.
+		newGameForCheck();
+		centre()->reset();
+		Common::String out = "openings";
+		for (int k = 0; k < 3; k++) {
+			visit("ROOM_P22_Well_In_Maze");
+			out += Common::String::format(" %s (Entrances %d)", _script->getOpening().c_str(), centre()->getEntrances());
+		}
+		debugC(3, kDebugScript, "maze interior check Maze_Center play openings: %s", out.c_str());
+
+		// The shears.
+		newGameForCheck();
+		visit("ROOM_P22_Well_In_Maze");
+		pastOpening();
+		MazeCenterRoom *mc = centre();
+		const int shears = mc->getShears();
+		clickOn("OBJ_INV_RUSTY_SHEARS");
+		tick1();
+		out = Common::String::format("clicked: pending %d, busy %d, cursor hidden %d", mc->isTakingShears() ? 1 : 0, mc->isBusy() ? 1 : 0,
+		                             mc->hidesCursor() ? 1 : 0);
+		Character *shaggy = _script->getCharacter("SHAGGY");
+		Common::String take = "-";
+		int done = -1;
+		for (int t = 0; t < 2000 && done < 0; t++) {
+			if (take == "-" && mc->isTaking())
+				take = Common::String::format("Shaggy state %d, shears hidden %d, the take's sound %d", shaggy ? shaggy->getState() : -1,
+				                              shears >= 0 && _currentRoom->isHidden(shears) ? 1 : 0,
+				                              _sound->isClipPlaying(MazeCenterRoom::kTakeShears) ? 1 : 0);
+			if (take != "-" && !mc->isTakingShears())
+				done = t;
+			else
+				tick1();
+		}
+		int inSlot = 0;
+		for (uint i = 0; i < Inventory::kSlotCount; i++)
+			inSlot += _inventory->getSlot(i) == "OBJ_INV_RUSTY_SHEARS" ? 1 : 0;
+		out += Common::String::format("; the take: %s; done: held %d, in a slot %d, scene %s, pending %d", take.c_str(),
+		                              _inventory->hasItem("OBJ_INV_RUSTY_SHEARS") ? 1 : 0, inSlot, _script->getScene().c_str(),
+		                              mc->isTakingShears() ? 1 : 0);
+		_script->skip();
+		visit("ROOM_P22_Well_In_Maze");
+		out += Common::String::format("; entered again: shears %d", findObj("OBJ_INV_RUSTY_SHEARS") >= 0 ? 1 : 0);
+		pastOpening();
+		out += "; hotspot 4";
+		for (int k = 0; k < 3; k++) {
+			// A clickable ignores a click while it plays its own.
+			const int h4 = findObj("OBJ_P23_MAZE_CENTER_HOTSPOT4");
+			for (int t = 0; t < 200 && h4 >= 0 && _script->isClickablePlaying(h4); t++)
+				tick1();
+			clickOn("OBJ_P23_MAZE_CENTER_HOTSPOT4");
+			for (int t = 0; t < 3 && _script->getScene().empty(); t++)
+				tick1();
+			out += " " + _script->getScene();
+			_script->skip();
+			tick1();
+		}
+		debugC(3, kDebugScript, "maze interior check Maze_Center play shears: %s", out.c_str());
+
+		// The exits.
+		out.clear();
+		static const char *const kExits[3] = { "OBJ_P23_TO_HEDGE_MAZE_TO_P06", "OBJ_P23_TO_HEDGE_MAZE_TO_P27", "OBJ_P23_TO_P44" };
+		for (int k = 0; k < 3; k++) {
+			newGameForCheck();
+			visit("ROOM_P22_Well_In_Maze");
+			pastOpening();
+			clickOn(kExits[k]);
+			const Common::String to = until(1500);
+			out += Common::String::format("%s%s -> %s, MazeCenterFromGarden %d", k ? "; " : "", kExits[k], to.c_str(),
+			                              getGameFlag("MazeCenterFromGarden") ? 1 : 0);
+			if (next == "ROOM_Hedge_Maze") {
+				showRoom("ROOM_Hedge_Maze");
+				const Common::String again = until(5);
+				HedgeMazeRoom *hm = dynamic_cast<HedgeMazeRoom *>(getRoomClass("ROOM_Hedge_Maze"));
+				out += Common::String::format(", the maze at (%d,%d) dir %d, then %s", hm->getX(), hm->getY(), hm->getDir(), again.c_str());
+			}
+		}
+		debugC(3, kDebugScript, "maze interior check Maze_Center play exits: %s", out.c_str());
 	}
 
 	_checking = false;
