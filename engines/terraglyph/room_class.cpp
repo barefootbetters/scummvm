@@ -76,10 +76,6 @@
 
 namespace Terraglyph {
 
-// The button sound playing (0x475F50): a button doesn't play its sound
-// again while it is still the one playing.
-static Common::String g_buttonSound;
-
 int ButtonRoom::addButton(int sprite, const Common::String &sound) {
 	Room &room = *_engine.getRoom();
 	Button b;
@@ -132,8 +128,11 @@ void ButtonRoom::tick() {
 	// 0x436D70, each button's update.
 	Room &room = *_engine.getRoom();
 	Sound &sound = *_engine.getSound();
-	if (!g_buttonSound.empty() && !sound.isClipPlaying(g_buttonSound))
-		g_buttonSound.clear();
+	// The button sound playing: a button doesn't play its sound again while
+	// it is still the one playing.
+	Common::String &playing = _engine.buttonSound();
+	if (!playing.empty() && !sound.isClipPlaying(playing))
+		playing.clear();
 	const int hover = isBusy() ? -1 : _engine.getHover();
 	for (uint i = 0; i < _buttons.size(); i++) {
 		Button &b = _buttons[i];
@@ -147,12 +146,12 @@ void ButtonRoom::tick() {
 					// Coming under the mouse: its sound, unless it's the one
 					// playing (a silent button stops that one), and the
 					// rollover callback.
-					if (b.sound != g_buttonSound) {
-						if (!g_buttonSound.empty())
-							sound.stopClip(g_buttonSound);
+					if (b.sound != playing) {
+						if (!playing.empty())
+							sound.stopClip(playing);
 						if (!b.sound.empty())
 							sound.play(b.sound);
-						g_buttonSound = b.sound;
+						playing = b.sound;
 					}
 					onRollover(i, true);
 				}

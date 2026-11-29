@@ -39,7 +39,6 @@ static const char *const kSkull = "ROOM_Wizards_Skull";
 static const char *const kLibrary = "ROOM_P25_Wizards_Library";
 static const char *const kMirrorRoom = "ROOM_P08_Magic_Mirror_Room";
 static const char *const kBedroom = "ROOM_P24_Wizards_Bedroom";
-static const char *const kBigHead = "ROOM_Big_Head";
 
 static const char *const kSkullHand = "OBJ_SKULL_HAND";
 static const char *const kSkullExit = "OBJ_SKULL_EXIT";

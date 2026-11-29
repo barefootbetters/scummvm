@@ -137,9 +137,6 @@ public:
 	struct Marker { const char *object, *room; };
 	static const Marker kMarkers[4];
 	static const char *kMusic; // "1"
-
-private:
-	int _marker[4] = { -1, -1, -1, -1 };
 };
 
 /** The maze's room class for @p room, or nullptr. */

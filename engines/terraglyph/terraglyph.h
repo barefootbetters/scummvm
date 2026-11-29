@@ -136,6 +136,9 @@ private:
 	// +0x230), and a clue found and not yet named (+0x109).
 	Common::String _bigHeadScene, _bigHeadBackground, _bigHeadNext;
 	bool _newClue = false;
+	// The button sound playing (the original's global 0x475F50), shared by
+	// every button room.
+	Common::String _buttonSound;
 	// The signed-in player (game +0x16C) and the save slot that holds their
 	// profile, or -1.
 	Common::String _playerName;
@@ -203,6 +206,8 @@ public:
 	/** The sprite under the mouse, or -1. */
 	int getHover() const { return _hover; }
 	bool isMouseDown() const { return _mouseDown; }
+	/** The button sound playing (0x475F50), or empty. */
+	Common::String &buttonSound() { return _buttonSound; }
 	/** Go to @p room after the current tick, after @p movie if 0-74 (game vtable +0x04, +0x08). */
 	void requestRoom(const Common::String &room, int movie = -1);
 	/** A room change asked for and not yet made (game +0x08 not empty). */
