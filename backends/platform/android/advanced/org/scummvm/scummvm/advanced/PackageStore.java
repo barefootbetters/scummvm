@@ -50,6 +50,7 @@ import java.util.zip.ZipInputStream;
  *   packages/pending.json     an operation for ScummVM's config, applied while the ScummVM thread is stopped
  *   packages/store.log        this store's log
  *   packages/debug-free-bytes optional: a byte count that replaces the measured free space (testing)
+ *   packages/debug-extract-delay-ms optional: a pause after each extracted file, for power-cut tests
  * </pre>
  *
  * A package is data only: nothing in it is ever loaded or run by the app.
@@ -159,6 +160,33 @@ final class PackageStore {
 		} catch (IOException | NumberFormatException e) {
 			log("Ignoring " + f.getName() + ": " + e.getMessage());
 			return -1;
+		}
+	}
+
+	/** The longest test delay after each extracted file. */
+	static final long MAX_EXTRACT_DELAY_MS = 60_000;
+
+	/**
+	 * A file whose content (milliseconds) makes the extract pause after each
+	 * file is written and synced, so a person has time to cut the power
+	 * mid-extract (WP-096 follow-up 4). Testing only.
+	 */
+	File extractDelayFile() {
+		return new File(_root, "debug-extract-delay-ms");
+	}
+
+	/** @return the test delay after each extracted file in ms (at most MAX_EXTRACT_DELAY_MS), or 0 if none is set. */
+	long extractDelayMs() {
+		File f = extractDelayFile();
+		if (!f.exists()) {
+			return 0;
+		}
+		try {
+			long ms = Long.parseLong(new String(readFully(new FileInputStream(f), 64), "UTF-8").trim());
+			return Math.max(0, Math.min(ms, MAX_EXTRACT_DELAY_MS));
+		} catch (IOException | NumberFormatException e) {
+			log("Ignoring " + f.getName() + ": " + e.getMessage());
+			return 0;
 		}
 	}
 
@@ -357,10 +385,15 @@ final class PackageStore {
 			log("Space check before extracting " + what + ": needs " + Space.mb(need) + ", " + Space.mb(free) + " free");
 
 			phase = "extracting";
-			progress.onProgress("Verified. Extracting...");
+			long delayMs = extractDelayMs();
+			if (delayMs > 0) {
+				log("Test delay: pausing " + delayMs + " ms after each extracted file (" + extractDelayFile().getName() + ")");
+			}
+			progress.onProgress("Verified. Extracting..."
+				+ (delayMs > 0 ? String.format(Locale.US, " (test delay: %.1f s after each file)", delayMs / 1000.0) : ""));
 			FileList.Builder list = new FileList.Builder();
 			long t0 = System.currentTimeMillis();
-			int files = extract(part, tmpDir, list);
+			int files = extract(part, tmpDir, list, delayMs);
 			long extractMs = System.currentTimeMillis() - t0;
 			freeBytes("at the end of the extract of " + what);
 			File dest = versionDir(e.id, e.version);
@@ -373,7 +406,8 @@ final class PackageStore {
 				throw new IOException("could not move the package into " + rel(dest));
 			}
 			syncDir(dest.getParentFile());
-			log("Extracted " + files + " file(s) to " + rel(dest) + " in " + extractMs + " ms (each file synced); file list "
+			log("Extracted " + files + " file(s) to " + rel(dest) + " in " + extractMs + " ms (each file synced"
+				+ (delayMs > 0 ? "; test delay " + delayMs + " ms after each" : "") + "); file list "
 				+ rel(fileListFile(e.id, e.version)));
 			return dest;
 		} catch (RefusedException ex) {
@@ -549,6 +583,11 @@ final class PackageStore {
 	 * Static and free of Android classes, so a desktop JVM can exercise it too.
 	 */
 	static int extract(File zip, File dir, FileList.Builder list) throws IOException, RefusedException {
+		return extract(zip, dir, list, 0);
+	}
+
+	/** As above, pausing delayMs after each file is written and synced (a test delay; 0 for none). */
+	static int extract(File zip, File dir, FileList.Builder list, long delayMs) throws IOException, RefusedException {
 		deleteRecursive(dir);
 		dir.mkdirs();
 		String root = dir.getCanonicalPath() + File.separator;
@@ -617,6 +656,14 @@ final class PackageStore {
 					list.add(path.substring(root.length()).replace(File.separatorChar, '/'), size, crc.getValue());
 				}
 				files++;
+				if (delayMs > 0) {
+					try {
+						Thread.sleep(delayMs);
+					} catch (InterruptedException ie) {
+						Thread.currentThread().interrupt();
+						throw new IOException("extract interrupted during the test delay");
+					}
+				}
 			}
 		} catch (ZipException e) {
 			// Android 14+ rejects some entries (such as "../" paths) itself, before the checks above run.
