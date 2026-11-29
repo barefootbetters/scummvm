@@ -248,6 +248,251 @@ void TerraglyphEngine::checkGallery() {
 		debugC(3, kDebugScript, "gallery check mirror room: %s", out.c_str());
 	}
 
+	// -----------------------------------------------------------------------
+	// Both rooms played through the engine's mouse and tick (WP-110).
+	{
+		auto shown = [&](const char *name) {
+			for (uint s = 0; s < _currentRoom->getSpriteCount(); s++)
+				if (_currentRoom->getObjectName(s) == name && !_currentRoom->isHidden(s))
+					return (int)s;
+			return -1;
+		};
+		auto pointOn = [&](int sprite) {
+			for (int y = 0; y < 480; y += 3)
+				for (int x = 0; x < 640; x += 3)
+					if (_currentRoom->hitTest(x, y) == sprite)
+						return Common::Point(x, y);
+			return Common::Point(-1, -1);
+		};
+		auto clickAt = [&](const Common::Point &p) {
+			handleMouse(false, p);
+			handleMouse(true, p);
+		};
+		auto clickOn = [&](const char *name) {
+			const int sprite = shown(name);
+			const Common::Point p = sprite >= 0 ? pointOn(sprite) : Common::Point(-1, -1);
+			if (p.x < 0)
+				return false;
+			clickAt(p);
+			return true;
+		};
+		auto gallery = [&]() { return dynamic_cast<RoyalGalleryRoom *>(getRoomClass(kGallery)); };
+		auto mirrorRoom = [&]() { return dynamic_cast<MagicMirrorRoom *>(getRoomClass(kMirrorRoom)); };
+		auto game = [&]() {
+			newGameForCheck();
+			gallery()->reset();
+			mirrorRoom()->reset();
+			_sound->stop();
+			_mouseDown = false;
+		};
+		auto visit = [&](const char *from, const char *room) {
+			showRoom(from);
+			_sound->stop();
+			showRoom(room);
+		};
+		auto pastOpening = [&]() {
+			for (int t = 0; t < 400 && _script->isBusy(); t++) {
+				tick1();
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+		};
+		auto until = [&](int limit) {
+			for (int t = 0; t < limit; t++) {
+				if (tick1())
+					return Common::String::format("%s movie %d", next.c_str(), movie);
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+			return Common::String("-");
+		};
+		auto lineAfterClick = [&]() {
+			for (int t = 0; t < 3 && _script->getScene().empty(); t++)
+				tick1();
+			const Common::String s = _script->getScene();
+			return s.empty() ? Common::String("none") : s;
+		};
+		auto jester = [&]() { return _script->getCharacter("JESTER"); };
+		auto hit = [&](int s) { return s >= 0 ? _currentRoom->getHitType(s) : -1; };
+		auto inSlot = [&](const char *item) {
+			int n = 0;
+			for (uint i = 0; i < Inventory::kSlotCount; i++)
+				n += _inventory->getSlot(i) == item ? 1 : 0;
+			return n;
+		};
+		const char *const kDining = "ROOM_P12_Dining_Room";
+
+		// The entry, fresh, the Jester not met.
+		game();
+		visit(kDining, kGallery);
+		int m = shown(kMirror);
+		Common::String out = Common::String::format("opening %s; red ball %d; Jester present %d; mirror requires %d depth %d hit %d step %d mode %d; "
+		                                            "TO_P08 hidden %d",
+		                                            _script->getOpening().c_str(), shown(kBallRed) >= 0 ? 1 : 0, jester() ? 1 : 0,
+		                                            m >= 0 && _currentRoom->isRequiresObject(m) ? 1 : 0, m >= 0 ? _currentRoom->getDepth(m) : 0, hit(m),
+		                                            m >= 0 ? _currentRoom->getStep(m) : -1, m >= 0 ? _currentRoom->getMode(m) : -1,
+		                                            find(kToP08) >= 0 && _currentRoom->isHidden(find(kToP08)) ? 1 : 0);
+		debugC(3, kDebugScript, "gallery check play entry: %s", out.c_str());
+
+		// The Jester met: the red ball, clicked, its movie, and his take.
+		game();
+		_inventory->meetSuspect("JESTER");
+		visit(kDining, kGallery);
+		out = Common::String::format("red ball %d; Jester present %d", shown(kBallRed) >= 0 ? 1 : 0, jester() ? 1 : 0);
+		pastOpening();
+		clickOn(kBallRed);
+		Common::String to = until(20);
+		out += Common::String::format("; clicked -> %s, RedBallFound %d", to.c_str(), getGameFlag("RedBallFound") ? 1 : 0);
+		showRoom(kGallery);
+		Common::String takes;
+		if (jester() && _currentRoom->getAnim(jester()->getSprite()).contains("TAKES"))
+			takes = _currentRoom->getAnim(jester()->getSprite());
+		for (int t = 0; t < 1500 && !getGameFlag("RedBallTaken"); t++) {
+			tick1();
+			if (takes.empty() && jester() && _currentRoom->getAnim(jester()->getSprite()).contains("TAKES"))
+				takes = _currentRoom->getAnim(jester()->getSprite());
+			if (_script->isScenePlaying())
+				_script->skip();
+		}
+		out += Common::String::format("; entered again: ball %d, Jester present %d, %s, RedBallTaken %d", shown(kBallRed) >= 0 ? 1 : 0,
+		                              jester() ? 1 : 0, takes.empty() ? "no take" : takes.c_str(), getGameFlag("RedBallTaken") ? 1 : 0);
+		debugC(3, kDebugScript, "gallery check play red ball: %s", out.c_str());
+
+		// The bare mirror clicked: its three lines in turn.
+		game();
+		visit(kDining, kGallery);
+		pastOpening();
+		out.clear();
+		for (int k = 0; k < 4; k++) {
+			for (int t = 0; t < 300 && _script->isBusy(); t++)
+				tick1();
+			// It plays a step after a click; let it come to rest first.
+			for (int t = 0; t < 300 && shown(kMirror) >= 0 && _currentRoom->getStep(shown(kMirror)) != 0; t++)
+				tick1();
+			clickOn(kMirror);
+			out += (k ? " " : "") + lineAfterClick();
+			_script->skip();
+		}
+		debugC(3, kDebugScript, "gallery check play mirror clicks: %s", out.c_str());
+
+		// The found mirror used on it: Shaggy hangs it, 210B_, and the snack
+		// box flashes once that is over.
+		game();
+		_inventory->addItem(kInvMirror);
+		visit(kDining, kGallery);
+		pastOpening();
+		m = shown(kMirror);
+		const Common::Point mirrorAt = pointOn(m);
+		_inventory->setCursor("ANIM_CURSORHAND_MIRROR");
+		clickAt(mirrorAt);
+		tick1();
+		RoyalGalleryRoom *g = gallery();
+		out = Common::String::format("the next tick: mirror in a slot %d held %d, cursor %s, busy %d, cursor hidden %d", inSlot(kInvMirror),
+		                             _inventory->hasItem(kInvMirror) ? 1 : 0, _inventory->getCursor().c_str(), g->isBusy() ? 1 : 0,
+		                             g->hidesCursor() ? 1 : 0);
+		int hung = -1, lineEnd = -1, flash = -1;
+		bool putSound = false;
+		Character *shaggy = _script->getCharacter("SHAGGY");
+		Common::String shaggyAnim;
+		for (int t = 1; t <= 3000 && (flash < 0 || lineEnd < 0); t++) {
+			tick1();
+			putSound = putSound || _sound->isClipPlaying("Royal_Gallery.Shaggy_Puts_Mirror");
+			if (shaggyAnim.empty() && shaggy && _currentRoom->getAnim(shaggy->getSprite()).contains("PUT_MIRROR"))
+				shaggyAnim = Common::String::format("%s at tick %d", _currentRoom->getAnim(shaggy->getSprite()).c_str(), t);
+			if (hung < 0 && _script->getScene() == "Royal_Gallery.210B_") {
+				hung = t;
+				out += Common::String::format("; Shaggy %s; hung at tick %d (Shaggy's sound %d): mirror mode %d hit %d, TO_P08 hidden %d, "
+				                              "busy %d, flash %d",
+				                              shaggyAnim.empty() ? "no put" : shaggyAnim.c_str(), t, putSound ? 1 : 0, _currentRoom->getMode(m),
+				                              hit(m), _currentRoom->isHidden(find(kToP08)) ? 1 : 0, g->isBusy() ? 1 : 0,
+				                              _inventory->isSnackFlashing() ? 1 : 0);
+				// A line runs on the clock; skip it to its end.
+				for (int k = 0; k < 20 && _script->getScene() == "Royal_Gallery.210B_"; k++) {
+					tick1();
+					flash = flash < 0 && _inventory->isSnackFlashing() ? -2 : flash; // a flash while it still plays
+				}
+				_script->skip();
+			}
+			if (hung > 0 && lineEnd < 0 && _script->getScene() != "Royal_Gallery.210B_")
+				lineEnd = t;
+			if (flash == -1 && _inventory->isSnackFlashing())
+				flash = t;
+		}
+		out += Common::String::format("; 210B_ skipped, over at tick %d; the flash %s", lineEnd,
+		                              flash == -2 ? "while it played" : (flash < 0 ? "never" : Common::String::format("at tick %d", flash).c_str()));
+		debugC(3, kDebugScript, "gallery check play mirror hung: %s", out.c_str());
+
+		// The hung mirror clicked where it was: nothing hit there is the mirror.
+		for (int t = 0; t < 300 && _script->isBusy(); t++)
+			tick1();
+		const int under = _currentRoom->hitTest(mirrorAt.x, mirrorAt.y);
+		clickAt(mirrorAt);
+		out = Common::String::format("under the old point %s; -> %s", under < 0 ? "nothing" : _currentRoom->getObjectName(under).c_str(),
+		                             lineAfterClick().c_str());
+		_script->skip();
+		debugC(3, kDebugScript, "gallery check play hung mirror clicked: %s", out.c_str());
+
+		// The way on, with too few snacks given and then with enough.
+		for (int t = 0; t < 300 && _script->isBusy(); t++)
+			tick1();
+		clickOn(kToP08);
+		for (int t = 0; t < 3 && _script->getScene().empty(); t++)
+			tick1();
+		out = Common::String::format("0 given: %s, flash %d", _script->getScene().empty() ? "none" : _script->getScene().c_str(),
+		                             _inventory->isSnackFlashing() ? 1 : 0);
+		to = until(30);
+		out += Common::String::format(", then %s", to.c_str());
+		_script->getMemory(kGallery).snacksGiven = 2;
+		for (int t = 0; t < 300 && _script->isBusy(); t++)
+			tick1();
+		clickOn(kToP08);
+		to = until(1500);
+		out += Common::String::format("; 2 given: -> %s", to.c_str());
+		debugC(3, kDebugScript, "gallery check play way on: %s", out.c_str());
+
+		// The magic mirror room.
+		game();
+		visit(kGallery, kMirrorRoom);
+		out = Common::String::format("opening %s; HOTSPOT5 hit %d, the skull hit %d; mirror hum %d", _script->getOpening().c_str(),
+		                             hit(find("OBJ_P08_MAGIC_MIRROR_ROOM_HOTSPOT5")), hit(find("OBJ_P08_TO_WIZARDS_SKULL")),
+		                             _sound->isClipPlaying("Magic_Mirror_Room.Mirror") ? 1 : 0);
+		debugC(3, kDebugScript, "gallery check play mirror room entry: %s", out.c_str());
+		pastOpening();
+		out.clear();
+		static const char *const kSpots[] = { "OBJ_P08_MAGIC_MIRROR_ROOM_HOTSPOT2", "OBJ_P08_MAGIC_MIRROR_ROOM_HOTSPOT3",
+		                                      "OBJ_P08_MAGIC_MIRROR_ROOM_HOTSPOT4" };
+		static const int kTimes[] = { 3, 1, 4 };
+		for (int h = 0; h < 3; h++) {
+			out += Common::String::format("%sHOTSPOT%d", h ? "; " : "", h + 2);
+			for (int k = 0; k < kTimes[h]; k++) {
+				for (int t = 0; t < 300 && (_script->isBusy() || _script->isScenePlaying()); t++) {
+					tick1();
+					if (_script->isScenePlaying())
+						_script->skip();
+				}
+				const int s = shown(kSpots[h]);
+				for (int t = 0; t < 200 && s >= 0 && _script->isClickablePlaying(s); t++)
+					tick1();
+				clickOn(kSpots[h]);
+				const Common::String line = lineAfterClick();
+				out += Common::String::format(" %s%s", line.c_str(), _script->isBusy() ? " (held)" : "");
+				_script->skip();
+			}
+		}
+		debugC(3, kDebugScript, "gallery check play mirror room hotspots: %s", out.c_str());
+		out.clear();
+		static const char *const kCams[] = { "OBJ_P08_MAGIC_MIRROR_CAM1", "OBJ_P08_MAGIC_MIRROR_CAM4" };
+		for (int k = 0; k < 2; k++) {
+			game();
+			visit(kGallery, kMirrorRoom);
+			pastOpening();
+			clickOn(kCams[k]);
+			to = until(1500);
+			out += Common::String::format("%s%s -> %s", k ? "; " : "", kCams[k], to.c_str());
+		}
+		debugC(3, kDebugScript, "gallery check play mirror room cams: %s", out.c_str());
+	}
+
 	_checking = false;
 }
 
