@@ -85,7 +85,10 @@ GuiManager::GuiManager() : CommandSender(nullptr), _redrawStatus(kRedrawDisabled
 	initIconsSet();
 	_iconsSetChanged = false;
 
-	ConfMan.registerDefault("gui_theme", "scummremastered");
+	// A backend may already have registered a default theme (a packaged
+	// build can supply its own); keep it if so.
+	if (!ConfMan.hasDefault("gui_theme"))
+		ConfMan.registerDefault("gui_theme", "scummremastered");
 	Common::String themefile(ConfMan.get("gui_theme"));
 
 	ConfMan.registerDefault("gui_renderer", ThemeEngine::findModeConfigName(ThemeEngine::_defaultRendererMode));
@@ -126,7 +129,8 @@ void GuiManager::computeScaleFactor() {
 	const uint16 h = safeArea.height();
 
 	_scaleFactor = g_system->getHiDPIScreenFactor();
-	if (ConfMan.hasKey("gui_scale"))
+	// hasKey() ignores registered defaults; a backend may register one.
+	if (ConfMan.hasKey("gui_scale") || ConfMan.hasDefault("gui_scale"))
 		_scaleFactor *= ConfMan.getInt("gui_scale") / 100.f;
 
 	_baseHeight = (int16)((float)h / _scaleFactor);

@@ -21,7 +21,13 @@ tasks.withType(JavaCompile).configureEach {
 //   tvAppId     - the applicationId (the debug build adds ".debug")
 //   tvAppLabel  - the launcher label (the debug build adds " (debug)")
 //   tvAppResDir - a resource directory providing @mipmap/tvapp_icon and
-//                 @drawable/tvapp_banner
+//                 @drawable/tvapp_banner. It is added to the debug and release
+//                 source sets, which take priority over main, so it can also
+//                 replace ScummVM's own resources by name (for example the
+//                 splash logo, colours and strings).
+//   tvAppAssetsDir - an assets directory added the same way. Its files are
+//                 packaged next to ScummVM's assets and replace any of them
+//                 with the same name.
 //   tvAppVersionCode, tvAppVersionName - the packaged app's own release
 //                 numbering. Each update must raise the code, and a store
 //                 never accepts the same code twice, so a packaged app can't
@@ -29,6 +35,7 @@ tasks.withType(JavaCompile).configureEach {
 def tvAppId = findProperty('tvAppId') ?: null
 def tvAppLabel = findProperty('tvAppLabel') ?: null
 def tvAppResDir = findProperty('tvAppResDir') ?: null
+def tvAppAssetsDir = findProperty('tvAppAssetsDir') ?: null
 def tvAppVersionCode = findProperty('tvAppVersionCode') ?: null
 def tvAppVersionName = findProperty('tvAppVersionName') ?: null
 
@@ -155,9 +162,6 @@ android {
             java.exclude 'advanced/**', 'advanced-stub/**'
             jniLibs.srcDirs 'lib/'
             res.srcDirs srcProperties['srcdir'] + '/dists/android/res/'
-            if (tvAppResDir) {
-                res.srcDirs tvAppResDir
-            }
             manifest.srcFile srcProperties['srcdir'] + '/dists/android/AndroidManifest.xml'
         }
         // The hidden advanced mode (authorized test packages) is in the debug
@@ -169,6 +173,17 @@ android {
         }
         release {
             java.srcDirs srcProperties['srcdir'] + '/backends/platform/android/advanced-stub/'
+        }
+        // The packaged app's own resources and assets. A build-type source set
+        // overrides main when resources and assets are merged, so a file here
+        // replaces ScummVM's file of the same name.
+        ['debug', 'release'].each { buildType ->
+            if (tvAppResDir) {
+                getByName(buildType).res.srcDirs tvAppResDir
+            }
+            if (tvAppAssetsDir) {
+                getByName(buildType).assets.srcDirs tvAppAssetsDir
+            }
         }
     }
     lint {

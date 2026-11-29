@@ -66,6 +66,32 @@
 
 namespace GUI {
 
+// A packaged app built from this source can set the config key "app_name"
+// (for example as a default its backend registers). The strings a player
+// sees in the launcher then name the app instead of ScummVM. Without it,
+// ScummVM's own (translated) strings are used.
+static Common::String packagedAppName() {
+	return ConfMan.get("app_name");
+}
+
+// The version line under the launcher logo.
+static Common::U32String launcherVersionLine() {
+	const Common::String appName = packagedAppName();
+	if (appName.empty())
+		return Common::U32String(gScummVMFullVersion);
+	// I18N: The version line of a packaged app built on ScummVM. The first %s is the app's name, the second ScummVM's version
+	return Common::U32String::format(_("%s, powered by ScummVM %s"), appName.c_str(), gScummVMVersion);
+}
+
+// A string that names ScummVM: ScummVM's own when no app name is set, else
+// the format string with the app's name in it.
+static Common::U32String nameString(const Common::U32String &scummvmString, const Common::U32String &appFormat) {
+	const Common::String appName = packagedAppName();
+	if (appName.empty())
+		return scummvmString;
+	return Common::U32String::format(appFormat, appName.c_str());
+}
+
 enum {
 	kStartCmd = 'STRT',
 	kAboutCmd = 'ABOU',
@@ -257,31 +283,35 @@ void LauncherDialog::build() {
 		_logo = new GraphicsWidget(this, _title + ".Logo");
 		_logo->setGfxFromTheme(ThemeEngine::kImageLogo);
 
-		new StaticTextWidget(this, _title + ".Version", Common::U32String(gScummVMFullVersion));
+		new StaticTextWidget(this, _title + ".Version", launcherVersionLine());
 	} else
 #endif
-		new StaticTextWidget(this, _title + ".Version", Common::U32String(gScummVMFullVersion));
+		new StaticTextWidget(this, _title + ".Version", launcherVersionLine());
 
 	new ButtonWidget(this, _title + ".HelpButton", Common::U32String("?"), _("Click here to see Help"), kHelpCmd);
 
 	if (!g_system->hasFeature(OSystem::kFeatureNoQuit)) {
 		// I18N: Button Quit ScummVM program. Q is the shortcut, Ctrl+Q, put it in parens for non-latin (~Q~)
-		new ButtonWidget(this, _title + ".QuitButton", _("~Q~uit"), _("Quit ScummVM"), kQuitCmd);
+		// I18N: Tooltip of the Quit button in a packaged app built on ScummVM. %s is the app's name
+		new ButtonWidget(this, _title + ".QuitButton", _("~Q~uit"), nameString(_("Quit ScummVM"), _("Quit %s")), kQuitCmd);
 	}
 
 	// I18N: Button About ScummVM program. b is the shortcut, Ctrl+b, put it in parens for non-latin (~b~)
-	new ButtonWidget(this, _title + ".AboutButton", _("A~b~out"), _("About ScummVM"), kAboutCmd);
+	// I18N: Tooltip of the About button in a packaged app built on ScummVM. %s is the app's name
+	new ButtonWidget(this, _title + ".AboutButton", _("A~b~out"), nameString(_("About ScummVM"), _("About %s")), kAboutCmd);
 
 	_mainHelpButton = nullptr;
 	if (g_gui.xmlEval()->getVar("Globals.Launcher.ShowMainHelp") == 1)
 		_mainHelpButton = new ButtonWidget(this, _title + ".MainHelpButton", _("Help"), _("General help"), kHelpCmd);
 
 	// I18N: Button caption. O is the shortcut, Ctrl+O, put it in parens for non-latin (~O~)
-	new ButtonWidget(this, _title + ".OptionsButton", _("Global ~O~ptions..."), _("Change global ScummVM options"), kOptionsCmd, 0, _c("Global ~O~pts...", "lowres"));
+	// I18N: Tooltip of the Global Options button in a packaged app built on ScummVM. %s is the app's name
+	new ButtonWidget(this, _title + ".OptionsButton", _("Global ~O~ptions..."), nameString(_("Change global ScummVM options"), _("Change global %s options")), kOptionsCmd, 0, _c("Global ~O~pts...", "lowres"));
 
 #if defined(USE_DLC)
 	if (g_system->hasFeature(OSystem::kFeatureDLC)) {
-		new ButtonWidget(this, _title + ".DownloadGamesButton", _("Download Games"), _("Download freeware games for ScummVM"), kDownloadGameCmd);
+		// I18N: Tooltip of the Download Games button in a packaged app built on ScummVM. %s is the app's name
+		new ButtonWidget(this, _title + ".DownloadGamesButton", _("Download Games"), nameString(_("Download freeware games for ScummVM"), _("Download freeware games for %s")), kDownloadGameCmd);
 	}
 #endif
 
@@ -591,7 +621,8 @@ void LauncherDialog::loadGame(int item) {
 			dialog.runModal();
 		}
 	} else {
-		MessageDialog dialog(_("ScummVM could not find any engine capable of running the selected game!"));
+		// I18N: In a packaged app built on ScummVM. %s is the app's name
+		MessageDialog dialog(nameString(_("ScummVM could not find any engine capable of running the selected game!"), _("%s could not find any engine capable of running the selected game!")));
 		dialog.runModal();
 	}
 
@@ -694,10 +725,12 @@ bool LauncherDialog::doGameDetection(const Common::Path &path) {
 	Common::FSNode dir(path);
 	Common::FSList files;
 	if (!dir.getChildren(files, Common::FSNode::kListAll)) {
-		Common::U32String msg(_("ScummVM couldn't open the specified directory!"));
+		// I18N: In a packaged app built on ScummVM. %s is the app's name
+		Common::U32String msg(nameString(_("ScummVM couldn't open the specified directory!"), _("%s couldn't open the specified directory!")));
 #ifdef ANDROID_BACKEND
 		msg += Common::U32String("\n\n");
-		msg += _("Have you given ScummVM access rights to this directory? Press the help button [?] on the top for detailed instructions");
+		// I18N: In a packaged app built on ScummVM. %s is the app's name
+		msg += nameString(_("Have you given ScummVM access rights to this directory? Press the help button [?] on the top for detailed instructions"), _("Have you given %s access rights to this directory? Press the help button [?] on the top for detailed instructions"));
 #endif
 		MessageDialog alert(msg);
 		alert.runModal();
@@ -718,10 +751,12 @@ bool LauncherDialog::doGameDetection(const Common::Path &path) {
 	int idx;
 	if (candidates.empty()) {
 		// No game was found in the specified directory
-		Common::U32String msg(_("ScummVM could not find any game in the specified directory!"));
+		// I18N: In a packaged app built on ScummVM. %s is the app's name
+		Common::U32String msg(nameString(_("ScummVM could not find any game in the specified directory!"), _("%s could not find any game in the specified directory!")));
 #ifdef ANDROID_BACKEND
 		msg += Common::U32String("\n\n");
-		msg += _("Have you given ScummVM access rights to this directory? Press the help button [?] on the top for detailed instructions");
+		// I18N: In a packaged app built on ScummVM. %s is the app's name
+		msg += nameString(_("Have you given ScummVM access rights to this directory? Press the help button [?] on the top for detailed instructions"), _("Have you given %s access rights to this directory? Press the help button [?] on the top for detailed instructions"));
 #endif
 		MessageDialog alert(msg);
 		alert.runModal();
@@ -888,7 +923,7 @@ void LauncherDialog::reflowLayout() {
 		StaticTextWidget *ver = (StaticTextWidget *)findWidget(Common::String(_title + ".Version").c_str());
 		if (ver) {
 			ver->setAlign(g_gui.xmlEval()->getWidgetTextHAlign(_title + ".Version"));
-			ver->setLabel(Common::U32String(gScummVMFullVersion));
+			ver->setLabel(launcherVersionLine());
 		}
 
 		if (!_logo)
@@ -898,7 +933,7 @@ void LauncherDialog::reflowLayout() {
 		StaticTextWidget *ver = (StaticTextWidget *)findWidget(Common::String(_title + ".Version").c_str());
 		if (ver) {
 			ver->setAlign(g_gui.xmlEval()->getWidgetTextHAlign(_title + ".Version"));
-			ver->setLabel(Common::U32String(gScummVMFullVersion));
+			ver->setLabel(launcherVersionLine());
 		}
 
 		if (_logo) {
