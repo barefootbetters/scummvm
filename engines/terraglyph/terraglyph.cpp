@@ -288,9 +288,14 @@ Common::Error TerraglyphEngine::run() {
 			nextRoom.clear();
 			changed = false;
 		}
-		// The cursor follows the game's (0x4098B0).
-		if (owed && nextRoom.empty() && !_script->isBusy())
-			updateHover(_mousePos.x, _mousePos.y);
+		// The cursor follows the game's (0x4098B0), and is out while input is
+		// held.
+		if (owed && nextRoom.empty()) {
+			if (!_script->isBusy())
+				updateHover(_mousePos.x, _mousePos.y);
+			else if (_script->hidesCursor())
+				_currentRoom->setCursor("");
+		}
 		if (!nextRoom.empty()) {
 			// 0x42DE10: ids outside 0-74 mean no movie. The movie plays
 			// before the next room loads.
@@ -340,6 +345,8 @@ bool TerraglyphEngine::handleMouse(bool click, const Common::Point &p) {
 	if (!click) {
 		if (_script->isBusy()) {
 			_currentRoom->setCursorPosition(p.x, p.y);
+			if (_script->hidesCursor())
+				_currentRoom->setCursor("");
 			return false;
 		}
 		updateHover(p.x, p.y);

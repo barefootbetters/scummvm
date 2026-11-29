@@ -272,6 +272,8 @@ public:
 	/** Show the OBJ_CURSOR sprite playing @p anim at (x, y); an empty name hides it. */
 	bool setCursor(const Common::String &anim);
 	void setCursorPosition(int x, int y);
+	/** The cursor's anim as drawn, or empty if hidden. */
+	const Common::String &getCursorAnim() const { return _cursorAnim; }
 
 private:
 	struct Block {
