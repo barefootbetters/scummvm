@@ -406,13 +406,18 @@ void WellInMazeRoom::reset() {
 
 void WellInMazeRoom::claimPlacement(const Common::String &object, Room::Claim &claim) {
 	// 0x42CA20: the yellow ball is gone once found (game+0x25d — the flag the well
-	// sets on pickup and the Jester reads to take it, 0x412B80); the climb (the
-	// well, its rope and the way to P21) waits on the rope being used — the rope
-	// then shows as a sprite and the way out and the well become the clickables.
+	// sets on pickup and the Jester reads to take it, 0x412B80); the Jester (the
+	// first ten characters OBJ_JESTER) is placed only once it is found, to take
+	// it, as at the door below the balcony (0x4108C0). The climb (the well, its
+	// rope and the way to P21) waits on the rope being used — the rope then shows
+	// as a sprite and the way out and the well become the clickables.
 	const bool ballFound = _engine.getGameFlag("YellowBallFound");
 	const bool ropeUsed = used(_engine, "OBJ_INV_ROPE");
 	if (object == "OBJ_INV_BALL_YELLOW") {
 		if (ballFound)
+			claim.build = Room::Claim::kSkip;
+	} else if (object.hasPrefix("OBJ_JESTER")) {
+		if (!ballFound)
 			claim.build = Room::Claim::kSkip;
 	} else if (object == "OBJ_P22_TO_P21") {
 		if (!ropeUsed)
@@ -431,17 +436,20 @@ void WellInMazeRoom::claimPlacement(const Common::String &object, Room::Claim &c
 }
 
 void WellInMazeRoom::enter(const Common::String &from) {
-	// 0x42C810, after the base entry: a queued return bounces to the gallery
-	// (movie 54 from it, 57 from elsewhere), unless the full bottle has been used;
-	// otherwise the Jester's entry (0x412B80, the member at +0xB8: the balls
-	// found he takes, and his talk) and the well marked visited (game+0x262).
+	// 0x42C810: after the yellow ball's movie, unless the full bottle has been
+	// used, the room loaded (game +0x04, the well itself) again through movie 57,
+	// or 54 were it the royal gallery, in place of the entry, as at the door
+	// below the balcony (0x4107F0). Otherwise the base entry, the Jester's entry
+	// (0x412B80, the member at +0xB8: the balls found he takes, and his talk) and
+	// the well marked visited (game+0x262).
 	_jesterHere = false;
 	if (_returnPending) {
 		_returnPending = false;
 		if (!used(_engine, "OBJ_INV_BOTTLE_FULL")) {
-			const int movie = from == kGallery ? kMovieReturnGallery : kMovieReturnOther;
-			debugC(1, kDebugScript, "well: return to the gallery, movie %d", movie);
-			_engine.requestRoom(kGallery, movie);
+			const Common::String loaded = _engine.getRoom()->getName();
+			const int movie = loaded == kGallery ? kMovieReturnGallery : kMovieReturnOther;
+			debugC(1, kDebugScript, "well: to %s, movie %d (from %s)", loaded.c_str(), movie, from.c_str());
+			_engine.requestRoom(loaded, movie);
 			return;
 		}
 	}
@@ -453,19 +461,21 @@ void WellInMazeRoom::enter(const Common::String &from) {
 
 void WellInMazeRoom::tick() {
 	// 0x42C7F0, after the base tick: the Jester's (0x4122E0). On a visit that
-	// bounces to the gallery his entry didn't run, and the room's characters
-	// were rebuilt since he last did, so he is left alone until the bounce.
+	// bounces his entry didn't run, and the room's characters were rebuilt since
+	// he last did, so he is left alone until the bounce.
 	if (_jesterHere)
 		_jester.tick(_engine);
 }
 
 void WellInMazeRoom::event(const Common::String &object, bool success) {
-	// 0x42C8E0: the yellow ball shown plays movie 66 the first time (4 after) and
-	// is marked found (game+0x25d), queuing the return; the rope used on the well
-	// plays movie 59 and spends the rope; a plain click cycles its three lines.
+	// 0x42C8E0: the yellow ball clicked plays movie 66, or 4 once the blue ball is
+	// found (game+0x25c, BlueBallFound: the door's blue ball reads the yellow's
+	// flag the same way), is marked found (game+0x25d) and queues the return the
+	// next entry resolves; the rope used on the well plays movie 59 and spends the
+	// rope; a plain click cycles its three lines.
 	RoomScript &script = *_engine.getScript();
 	if (object == "OBJ_INV_BALL_YELLOW") {
-		const int movie = _engine.getGameFlag("YellowBallFound") ? kMovieBallAgain : kMovieBallFirst;
+		const int movie = _engine.getGameFlag("BlueBallFound") ? kMovieBallAgain : kMovieBallFirst;
 		_engine.requestRoom(kWell, movie);
 		_engine.setGameFlag("YellowBallFound", true);
 		_returnPending = true;

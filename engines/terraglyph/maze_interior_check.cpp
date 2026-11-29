@@ -334,8 +334,9 @@ void TerraglyphEngine::checkMazeInterior() {
 			return out.empty() ? Common::String("none") : out;
 		};
 
-		// A visit with no ball found: he stands, and a click on him gives one
-		// of his five lines.
+		// A visit with no ball found: he isn't placed until the yellow ball is
+		// found (0x42CA20, WP-109); were he, a click on him would give one of
+		// his five lines.
 		story();
 		showRoom(kWell);
 		_script->skip();
@@ -373,25 +374,25 @@ void TerraglyphEngine::checkMazeInterior() {
 		out += Common::String::format("scenes %s; owner %d; then to %s", clue.c_str(), isClueOwner("JESTER") ? 1 : 0, next.c_str());
 		debugC(3, kDebugScript, "maze interior check Well jester clue: %s", out.c_str());
 
-		// The yellow ball shown, no full bottle: the visit bounces to the
-		// gallery (movie 57 from the well) before he enters; he takes nothing
-		// here, and the ticks before the bounce leave him alone.
+		// The yellow ball shown, no full bottle: the visit bounces, the well
+		// again through movie 57 (WP-109), before he enters; he takes nothing on
+		// that visit, and the ticks before the bounce leave him alone.
 		story();
 		showRoom(kWell);
 		_script->skip();
 		well()->event("OBJ_INV_BALL_YELLOW", true);
 		showRoom(kWell);
-		bool bounced = false;
+		Common::String bouncedTo = "-";
 		int bounceMovie = -1;
-		for (int t = 0; t < 10 && !bounced; t++) {
+		for (int t = 0; t < 10 && bouncedTo == "-"; t++) {
 			tick1();
-			if (next == WellInMazeRoom::kGallery) {
-				bounced = true;
+			if (!next.empty()) {
+				bouncedTo = next;
 				bounceMovie = movie;
 			}
 		}
 		debugC(3, kDebugScript, "maze interior check Well jester bounce: to %s movie %d, YellowBallTaken %d, busy %d",
-		       bounced ? WellInMazeRoom::kGallery : "-", bounceMovie, getGameFlag("YellowBallTaken") ? 1 : 0, well()->isBusy() ? 1 : 0);
+		       bouncedTo.c_str(), bounceMovie, getGameFlag("YellowBallTaken") ? 1 : 0, well()->isBusy() ? 1 : 0);
 	}
 
 	// -----------------------------------------------------------------------
@@ -720,6 +721,192 @@ void TerraglyphEngine::checkMazeInterior() {
 		tick1();
 		debugC(3, kDebugScript, "maze interior check Fountain play burger on the tokens: %s, busy %d", room.getAnim(f->getPiranha()).c_str(),
 		       f->isBusy() ? 1 : 0);
+	}
+
+	// -----------------------------------------------------------------------
+	// The well in the maze played through the engine's mouse and tick
+	// (WP-109).
+	{
+		Common::String next;
+		int movie = -1;
+		auto tick1 = [&]() {
+			next.clear();
+			movie = -1;
+			return tickOnce(next, movie);
+		};
+		auto findObj = [&](const char *object) {
+			for (uint s = 0; s < _currentRoom->getSpriteCount(); s++)
+				if (_currentRoom->getObjectName(s) == object && !_currentRoom->isHidden(s))
+					return (int)s;
+			return -1;
+		};
+		auto pointOn = [&](int sprite) {
+			for (int y = 0; y < 480; y += 3)
+				for (int x = 0; x < 640; x += 3)
+					if (_currentRoom->hitTest(x, y) == sprite)
+						return Common::Point(x, y);
+			return Common::Point(-1, -1);
+		};
+		auto clickOn = [&](const char *object) {
+			const int sprite = findObj(object);
+			const Common::Point p = sprite >= 0 ? pointOn(sprite) : Common::Point(-1, -1);
+			if (p.x < 0)
+				return false;
+			handleMouse(false, p);
+			handleMouse(true, p);
+			return true;
+		};
+		auto well = [&]() { return dynamic_cast<WellInMazeRoom *>(getRoomClass(kWell)); };
+		auto jester = [&]() { return _script->getCharacter("JESTER"); };
+		auto game = [&]() {
+			newGameForCheck();
+			well()->reset();
+			_sound->stop();
+			_mouseDown = false;
+		};
+		auto visit = [&]() {
+			showRoom(kMazeCenter);
+			_sound->stop();
+			showRoom(kWell);
+		};
+		auto settle = [&]() {
+			for (int t = 0; t < 300 && _script->isBusy(); t++) {
+				tick1();
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+		};
+		auto until = [&](int limit) {
+			for (int t = 0; t < limit; t++) {
+				if (tick1())
+					return Common::String::format("%s movie %d", next.c_str(), movie);
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+			return Common::String("-");
+		};
+		auto inSlot = [&](const char *item) {
+			int n = 0;
+			for (uint i = 0; i < Inventory::kSlotCount; i++)
+				n += _inventory->getSlot(i) == item ? 1 : 0;
+			return n;
+		};
+		// Enter again after a movie, and let the Jester take the ball.
+		auto takes = [&]() {
+			// His entry may start the take at once; read it before ticking.
+			Common::String anims;
+			if (jester() && _currentRoom->getAnim(jester()->getSprite()).contains("TAKES"))
+				anims = _currentRoom->getAnim(jester()->getSprite());
+			for (int t = 0; t < 1500 && !getGameFlag("YellowBallTaken"); t++) {
+				tick1();
+				if (jester()) {
+					const Common::String a = _currentRoom->getAnim(jester()->getSprite());
+					if (a.contains("TAKES") && !anims.contains(a))
+						anims += (anims.empty() ? "" : " ") + a;
+				}
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+			return Common::String::format("Jester present %d, %s, YellowBallTaken %d, ball %d", jester() ? 1 : 0,
+			                              anims.empty() ? "no take" : anims.c_str(), getGameFlag("YellowBallTaken") ? 1 : 0,
+			                              findObj("OBJ_INV_BALL_YELLOW") >= 0 ? 1 : 0);
+		};
+
+		// The entry, fresh.
+		game();
+		visit();
+		const int wellSprite = findObj("OBJ_P22_WELL");
+		const int toP06 = findObj("OBJ_P22_TO_P06");
+		Common::String out = Common::String::format("ball %d; Jester present %d; well requires %d; TO_P21 %d, WELL_ROPE %d; TO_P06 to %s; "
+		                                            "WellVisited %d; opening %s",
+		                                            findObj("OBJ_INV_BALL_YELLOW") >= 0 ? 1 : 0, jester() ? 1 : 0,
+		                                            wellSprite >= 0 && _currentRoom->isRequiresObject(wellSprite) ? 1 : 0,
+		                                            findObj("OBJ_P22_TO_P21") >= 0 ? 1 : 0, findObj("OBJ_P22_WELL_ROPE") >= 0 ? 1 : 0,
+		                                            toP06 >= 0 ? _currentRoom->getDestination(toP06).c_str() : "-", getGameFlag("WellVisited") ? 1 : 0,
+		                                            _script->getOpening().empty() ? "none" : _script->getOpening().c_str());
+		debugC(3, kDebugScript, "maze interior check Well play entry: %s", out.c_str());
+
+		// Plain clicks on the well: its three lines in turn.
+		settle();
+		out.clear();
+		for (int k = 0; k < 4; k++) {
+			for (int t = 0; t < 300 && _script->isBusy(); t++)
+				tick1();
+			clickOn("OBJ_P22_WELL");
+			for (int t = 0; t < 3 && _script->getScene().empty(); t++)
+				tick1();
+			out += Common::String::format("%s%s", k ? " " : "", _script->getScene().empty() ? "none" : _script->getScene().c_str());
+			_script->skip();
+		}
+		debugC(3, kDebugScript, "maze interior check Well play clicks: %s", out.c_str());
+
+		// The yellow ball: its movie, the well again through movie 57, then
+		// the Jester takes it.
+		game();
+		visit();
+		settle();
+		clickOn("OBJ_INV_BALL_YELLOW");
+		// Each result is taken before it is printed: C++ doesn't fix the order
+		// a call's arguments are evaluated in.
+		Common::String to = until(20);
+		out = Common::String::format("clicked -> %s, YellowBallFound %d, pending %d", to.c_str(), getGameFlag("YellowBallFound") ? 1 : 0,
+		                             well()->isReturnPending() ? 1 : 0);
+		showRoom(kWell);
+		to = until(10);
+		out += Common::String::format("; entered again -> %s, YellowBallTaken %d", to.c_str(), getGameFlag("YellowBallTaken") ? 1 : 0);
+		showRoom(kWell);
+		out += "; entered again: " + takes();
+		debugC(3, kDebugScript, "maze interior check Well play ball: %s", out.c_str());
+
+		// The blue ball already found: the yellow ball's other movie.
+		game();
+		setGameFlag("BlueBallFound", true);
+		visit();
+		settle();
+		clickOn("OBJ_INV_BALL_YELLOW");
+		debugC(3, kDebugScript, "maze interior check Well play ball, blue found: -> %s", until(20).c_str());
+
+		// The full bottle used: no bounce, and the Jester takes it.
+		game();
+		_inventory->addItem("OBJ_INV_BOTTLE_FULL");
+		_inventory->removeItem("OBJ_INV_BOTTLE_FULL");
+		visit();
+		settle();
+		clickOn("OBJ_INV_BALL_YELLOW");
+		out = Common::String::format("clicked -> %s", until(20).c_str());
+		showRoom(kWell);
+		out += "; entered again: " + takes();
+		to = until(10);
+		out += Common::String::format("; then %s", to.c_str());
+		debugC(3, kDebugScript, "maze interior check Well play ball, bottle used: %s", out.c_str());
+
+		// The rope on the well: movie 59, then the climb.
+		game();
+		_inventory->addItem("OBJ_INV_ROPE");
+		visit();
+		settle();
+		_inventory->setCursor("ANIM_CURSORROPE");
+		clickOn("OBJ_P22_WELL");
+		to = until(20);
+		out = Common::String::format("on the well -> %s, rope in a slot %d held %d, cursor %s", to.c_str(), inSlot("OBJ_INV_ROPE"),
+		                             _inventory->hasItem("OBJ_INV_ROPE") ? 1 : 0, _inventory->getCursor().c_str());
+		showRoom(kWell);
+		const int rope = findObj("OBJ_P22_WELL_ROPE");
+		const int toP21 = findObj("OBJ_P22_TO_P21");
+		out += Common::String::format("; entered again: well %d, WELL_ROPE %d (requires %d), TO_P21 to %s", findObj("OBJ_P22_WELL") >= 0 ? 1 : 0,
+		                              rope >= 0 ? 1 : 0, rope >= 0 && _currentRoom->isRequiresObject(rope) ? 1 : 0,
+		                              toP21 >= 0 ? _currentRoom->getDestination(toP21).c_str() : "-");
+		settle();
+		clickOn("OBJ_P22_TO_P21");
+		out += Common::String::format("; TO_P21 clicked -> %s", until(1500).c_str());
+		debugC(3, kDebugScript, "maze interior check Well play rope: %s", out.c_str());
+
+		// The way back into the hedge maze.
+		game();
+		visit();
+		settle();
+		clickOn("OBJ_P22_TO_P06");
+		debugC(3, kDebugScript, "maze interior check Well play exit: TO_P06 -> %s", until(1500).c_str());
 	}
 
 	_checking = false;
