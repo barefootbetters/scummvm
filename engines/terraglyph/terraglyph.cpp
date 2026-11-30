@@ -228,21 +228,8 @@ Common::Error TerraglyphEngine::run() {
 		}
 
 		bool changed = runTestScript();
-		while (g_system->getEventManager()->pollEvent(e)) {
-			if (e.type == Common::EVENT_MOUSEMOVE || e.type == Common::EVENT_LBUTTONDOWN)
-				changed = handleMouse(e.type == Common::EVENT_LBUTTONDOWN, e.mouse) || changed;
-			if (e.type == Common::EVENT_LBUTTONDOWN)
-				_mouseDown = true;
-			else if (e.type == Common::EVENT_LBUTTONUP)
-				_mouseDown = false;
-			else if (e.type == Common::EVENT_KEYDOWN && !(_roomClass && _roomClass->key(e.kbd.ascii, e.kbd.keycode)) &&
-			         (e.kbd.keycode == Common::KEYCODE_ESCAPE || e.kbd.keycode == Common::KEYCODE_SPACE)) {
-				// The room's class first (the title), then the scene playing
-				// and the opening (input slot 5).
-				if (!(_roomClass && _roomClass->skip()))
-					changed = _script->skip() || changed;
-			}
-		}
+		while (g_system->getEventManager()->pollEvent(e))
+			changed = handleEvent(e) || changed;
 
 		// 0x435BC0: the game owes elapsed_ms * 36 / 1000 ticks since the
 		// room started; run them all, then draw once. A room change ends the
@@ -289,9 +276,9 @@ Common::Error TerraglyphEngine::run() {
 			changed = false;
 		}
 		// The cursor follows the game's (0x4098B0), and is out while input is
-		// held.
+		// held, unless the room's class sets it every tick.
 		if (owed && nextRoom.empty()) {
-			if (!_script->isBusy())
+			if (!_script->isBusy() || (_roomClass && _roomClass->setsCursor()))
 				updateHover(_mousePos.x, _mousePos.y);
 			else if (_script->hidesCursor())
 				_currentRoom->setCursor("");
@@ -338,12 +325,30 @@ static Common::String hashSurface(const Graphics::Surface &s) {
 	return Common::computeStreamMD5AsString(stream);
 }
 
+bool TerraglyphEngine::handleEvent(const Common::Event &e) {
+	bool changed = false;
+	if (e.type == Common::EVENT_MOUSEMOVE || e.type == Common::EVENT_LBUTTONDOWN)
+		changed = handleMouse(e.type == Common::EVENT_LBUTTONDOWN, e.mouse);
+	if (e.type == Common::EVENT_LBUTTONDOWN)
+		_mouseDown = true;
+	else if (e.type == Common::EVENT_LBUTTONUP)
+		_mouseDown = false;
+	else if (e.type == Common::EVENT_KEYDOWN && !(_roomClass && _roomClass->key(e.kbd.ascii, e.kbd.keycode)) &&
+	         (e.kbd.keycode == Common::KEYCODE_ESCAPE || e.kbd.keycode == Common::KEYCODE_SPACE)) {
+		// The room's class first (the title), then the scene playing and the
+		// opening (input slot 5).
+		if (!(_roomClass && _roomClass->skip()))
+			changed = _script->skip() || changed;
+	}
+	return changed;
+}
+
 bool TerraglyphEngine::handleMouse(bool click, const Common::Point &p) {
 	// While a scene or an exit runs, the cursor is hidden and clicks are
 	// ignored (game +0x24).
 	_mousePos = p;
 	if (!click) {
-		if (_script->isBusy()) {
+		if (_script->isBusy() && !(_roomClass && _roomClass->setsCursor())) {
 			_currentRoom->setCursorPosition(p.x, p.y);
 			if (_script->hidesCursor())
 				_currentRoom->setCursor("");

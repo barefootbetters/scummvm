@@ -64,6 +64,8 @@ public:
 	bool actorPlays(uint sprite) override;
 	// 0x419E40: the cursor shown only over the top 100 rows (0x435EF0 / 0x435E80).
 	bool hidesCursor() const override;
+	// Every tick, whatever the script holds: its rule wins over a scene's fade.
+	bool setsCursor() const override { return true; }
 
 	enum { kKnightSlots = 6, kMarkers = 3, kPauseTicks = 36 };
 
