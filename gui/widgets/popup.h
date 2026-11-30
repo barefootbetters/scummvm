@@ -74,6 +74,8 @@ public:
 
 	void handleMouseEntered(int button) override	{ if (_selectedItem != -1) read(_entries[_selectedItem].name); setFlags(WIDGET_HILITED); markAsDirty(); }
 	void handleMouseLeft(int button) override	{ clearFlags(WIDGET_HILITED); markAsDirty(); }
+	bool handleKeyDown(Common::KeyState state) override;
+	bool wantsNavigationFocus() override { return true; }
 	Common::U32String getSpokenDescription() const override;
 
 	void reflowLayout() override;

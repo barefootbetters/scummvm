@@ -980,6 +980,10 @@ void SaveLoadChooserGrid::open() {
 	}
 
 	updateSaves();
+
+	// The slots are only shown now, after the dialog chose its focus on
+	// opening, so choose again
+	setDefaultFocusedWidget();
 }
 
 void SaveLoadChooserGrid::reflowLayout() {

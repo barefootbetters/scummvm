@@ -44,6 +44,8 @@ public:
 	void setEditString(const Common::U32String &str) override;
 
 	bool wantsFocus() override { return true; }
+	bool handleKeyDown(Common::KeyState state) override;
+	void handleTickle() override;
 
 	Common::U32String getSpokenDescription() const override;
 

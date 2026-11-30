@@ -481,6 +481,16 @@ void PopUpWidget::handleMouseDown(int x, int y, int button, int clickCount) {
 	}
 }
 
+bool PopUpWidget::handleKeyDown(Common::KeyState state) {
+	// Return opens the focused pop-up's list, as a click does
+	if (isEnabled() && (state.keycode == Common::KEYCODE_RETURN || state.keycode == Common::KEYCODE_KP_ENTER)) {
+		handleMouseDown(0, 0, 1, 1);
+		return true;
+	}
+
+	return false;
+}
+
 void PopUpWidget::handleMouseWheel(int x, int y, int direction) {
 	if (isEnabled()) {
 		int newSelection = _selectedItem + direction;
@@ -553,6 +563,16 @@ void PopUpWidget::drawWidget() {
 
 	if (g_gui.useRTL() && _useRTL)
 		pad = _rightPadding;
+
+	// The arrow keys focus a pop-up, which a click doesn't. It shows the
+	// focus as a focused button does, with its value as the label, as the
+	// themes' pop-up highlight can be hard to tell from across a room. The
+	// background layer keeps the pop-up's own look, which the theme restores.
+	if (_hasFocus && isEnabled() && isDrawingForeground()) {
+		const Common::Rect r(_x, _y, _x + _w, _y + _h);
+		drawFocusButton(r, r, sel);
+		return;
+	}
 
 	g_gui.theme()->drawPopUpWidget(Common::Rect(_x, _y, _x + _w, _y + _h), sel, pad, _state, (g_gui.useRTL() && _useRTL));
 }

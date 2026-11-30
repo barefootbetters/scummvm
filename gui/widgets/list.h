@@ -188,6 +188,7 @@ public:
 	void reflowLayout() override;
 
 	bool wantsFocus() override { return true; }
+	Common::Rect getNavigationRect() const override;
 
 	static Common::U32String getThemeColor(byte r, byte g, byte b);
 	static Common::U32String getThemeColor(ThemeEngine::FontColor color);

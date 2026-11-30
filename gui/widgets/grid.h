@@ -252,6 +252,16 @@ public:
 	void handleCommand(CommandSender *sender, uint32 cmd, uint32 data) override;
 	void reflowLayout() override;
 
+	// Let's accept the focus to prevent the search widget to get it.
+	// This prevents the launcher to start with the virtual keyboard displayed.
+	bool wantsFocus() override { return true; }
+	// The arrow keys move the selection by entry, and Return starts it
+	bool handleKeyDown(Common::KeyState state) override;
+	Common::Rect getNavigationRect() const override;
+	// The selected entry looks different while the grid has the focus
+	void receivedFocusWidget() override { markAsDirty(); }
+	void lostFocusWidget() override { markAsDirty(); }
+
 	void cancelDrag() override;
 	void cancelTickle() override;
 

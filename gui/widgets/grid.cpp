@@ -178,9 +178,13 @@ void GridItemWidget::drawWidget() {
 		// Display text in alternate color if the path is unreachable
 		// Should be ok using kStateDisabled, but the list widget uses FontColorAlternate so let's stick to that
 		GUI::ThemeEngine::FontColor color = validEntry ? GUI::ThemeEngine::kFontColorNormal : GUI::ThemeEngine::kFontColorAlternate;
+		// While the grid has the focus, the selected entry's title shows it
+		// as a focused list's selected row does
+		const GUI::ThemeEngine::TextInversionState inversion = (isSelected && _grid->_hasFocus) ?
+			GUI::ThemeEngine::kTextInversionFocus : GUI::ThemeEngine::kTextInversionNone;
 		Common::Rect r(_x, _y + thumbHeight, _x + thumbWidth, _y + thumbHeight + kLineHeight);
 		for (uint k = 0; k < MIN(2U, titleLines.size()); ++k) {
-			g_gui.theme()->drawText(r, titleLines[k], GUI::ThemeEngine::kStateEnabled, Graphics::kTextAlignCenter, GUI::ThemeEngine::kTextInversionNone,
+			g_gui.theme()->drawText(r, titleLines[k], GUI::ThemeEngine::kStateEnabled, Graphics::kTextAlignCenter, inversion,
 									0, true, ThemeEngine::kFontStyleBold, color);
 			r.translate(0, kLineHeight);
 		}
@@ -1368,6 +1372,94 @@ void GridWidget::setSelected(int id) {
 			break;
 		}
 	}
+}
+
+bool GridWidget::handleKeyDown(Common::KeyState state) {
+	if (!isEnabled() || (state.flags & (Common::KBD_SHIFT | Common::KBD_CTRL | Common::KBD_ALT | Common::KBD_META)))
+		return false;
+
+	if (state.keycode == Common::KEYCODE_RETURN || state.keycode == Common::KEYCODE_KP_ENTER) {
+		if (!_selectedEntry)
+			return false;
+		// Return opens the selected entry's tray, as a click does, so that its
+		// saves and options can be reached from the keyboard too; the tray's
+		// Play starts it
+		draw();
+		openTrayAtSelected();
+		sendCommand(kItemClicked, _selectedEntry ? _selectedEntry->entryID : 0);
+		return true;
+	}
+
+	bool left = state.keycode == Common::KEYCODE_LEFT;
+	bool right = state.keycode == Common::KEYCODE_RIGHT;
+	const bool up = state.keycode == Common::KEYCODE_UP;
+	const bool down = state.keycode == Common::KEYCODE_DOWN;
+	if (!left && !right && !up && !down)
+		return false;
+	if (g_gui.useRTL())
+		SWAP(left, right);
+
+	// With nothing selected, any arrow selects the first entry
+	GridItemInfo *next = nullptr;
+	if (!_selectedEntry) {
+		for (uint i = 0; i < _sortedEntryList.size() && !next; ++i) {
+			if (!_sortedEntryList[i]->isHeader)
+				next = _sortedEntryList[i];
+		}
+	} else {
+		const GridItemInfo *cur = _selectedEntry;
+		for (uint i = 0; i < _sortedEntryList.size(); ++i) {
+			GridItemInfo *e = _sortedEntryList[i];
+			if (e->isHeader || e == cur)
+				continue;
+
+			if (left || right) {
+				// Along the row, the neighbouring entry
+				if (e->y != cur->y || (left ? e->x >= cur->x : e->x <= cur->x))
+					continue;
+				if (!next || (left ? e->x > next->x : e->x < next->x))
+					next = e;
+			} else {
+				// Across rows, the nearest row, then the entry nearest in x
+				if (up ? e->y >= cur->y : e->y <= cur->y)
+					continue;
+				if (!next) {
+					next = e;
+					continue;
+				}
+				const bool nearerRow = up ? e->y > next->y : e->y < next->y;
+				const bool sameRow = e->y == next->y;
+				if (nearerRow || (sameRow && ABS(e->x - cur->x) < ABS(next->x - cur->x)))
+					next = e;
+			}
+		}
+	}
+
+	// At the grid's edge, hand the key on, so that the focus can leave it
+	if (!next)
+		return false;
+
+	_selectedEntry = next;
+	clearSelection();
+	markSelectedItem(next->entryID, true);
+	_lastSelectedEntryID = next->entryID;
+	scrollToEntry(next->entryID, false);
+	markAsDirty();
+	return true;
+}
+
+Common::Rect GridWidget::getNavigationRect() const {
+	// The arrow keys leave the grid from its selected entry, when it is in view
+	Common::Rect r = Widget::getNavigationRect();
+	if (!_selectedEntry)
+		return r;
+
+	const int left = r.left + _selectedEntry->x;
+	const int top = r.top + _selectedEntry->y - (int)_scrollPos;
+	const Common::Rect entry(left, top, left + _selectedEntry->w, top + _selectedEntry->h);
+	if (!r.contains(entry))
+		return r;
+	return entry;
 }
 
 void GridWidget::markSelectedItem(int entryID, bool state) {

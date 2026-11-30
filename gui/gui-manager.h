@@ -55,6 +55,7 @@ enum {
 	kActionCopy,
 	kActionCut,
 	kActionPaste,
+	kActionSelect,
 };
 
 enum {
@@ -206,6 +207,11 @@ protected:
 	} _lastClick;
 	Common::Point _globalMousePosition;
 	uint32 _lastMouseMoveTime;
+
+	// Whether the pointer moved after the arrow keys last moved the focus,
+	// which decides what the Select action acts on, and what its press did
+	bool _pointerMovedSinceNavigation;
+	bool _selectClicked;
 
 	struct TooltipData {
 		TooltipData() : x(-1), y(-1), wdg(nullptr) { time = 0; }
