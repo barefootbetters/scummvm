@@ -62,6 +62,7 @@ public:
 	void enter(const Common::String &from) override;                               // 0x428890
 	void tick() override;                                                          // 0x428CE0
 	bool click(int sprite) override;
+	bool release(int sprite) override;                                             // game +0x20 bit 4, read by the items
 	bool isBusy() const override { return _won; }                                  // game +0x24
 	bool hidesCursor() const override;
 	void claimPlacement(const Common::String &object, Room::Claim &claim) override; // 0x428F60

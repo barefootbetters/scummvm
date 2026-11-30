@@ -127,6 +127,8 @@ private:
 	bool handleMouse(bool click, const Common::Point &p);
 	/** One host event, as the run loop takes it: the mouse, the button, the skip keys. Returns true if the screen changed. */
 	bool handleEvent(const Common::Event &e);
+	/** The button came up at @p p: the room's class sees it over the sprite there, unless input is held. */
+	bool handleRelease(const Common::Point &p);
 
 	// Room classes (room_class.h), built once per room name and kept, as the
 	// original's factory builds them when the game starts.

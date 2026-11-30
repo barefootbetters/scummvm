@@ -329,11 +329,12 @@ bool TerraglyphEngine::handleEvent(const Common::Event &e) {
 	bool changed = false;
 	if (e.type == Common::EVENT_MOUSEMOVE || e.type == Common::EVENT_LBUTTONDOWN)
 		changed = handleMouse(e.type == Common::EVENT_LBUTTONDOWN, e.mouse);
-	if (e.type == Common::EVENT_LBUTTONDOWN)
+	if (e.type == Common::EVENT_LBUTTONDOWN) {
 		_mouseDown = true;
-	else if (e.type == Common::EVENT_LBUTTONUP)
+	} else if (e.type == Common::EVENT_LBUTTONUP) {
 		_mouseDown = false;
-	else if (e.type == Common::EVENT_KEYDOWN && !(_roomClass && _roomClass->key(e.kbd.ascii, e.kbd.keycode)) &&
+		changed = handleRelease(e.mouse) || changed;
+	} else if (e.type == Common::EVENT_KEYDOWN && !(_roomClass && _roomClass->key(e.kbd.ascii, e.kbd.keycode)) &&
 	         (e.kbd.keycode == Common::KEYCODE_ESCAPE || e.kbd.keycode == Common::KEYCODE_SPACE)) {
 		// The room's class first (the title), then the scene playing and the
 		// opening (input slot 5).
@@ -341,6 +342,16 @@ bool TerraglyphEngine::handleEvent(const Common::Event &e) {
 			changed = _script->skip() || changed;
 	}
 	return changed;
+}
+
+bool TerraglyphEngine::handleRelease(const Common::Point &p) {
+	// Game +0x20 bit 4 (0x4359C0), with the sprite under the mouse (+0x08):
+	// read by the sprites of the rooms that take the button coming up (Maria's
+	// items, 0x427CD0). Not while input is held.
+	_mousePos = p;
+	if (!_roomClass || _script->isBusy() || _inventory->isInputBlocked() || _roomClass->isBusy())
+		return false;
+	return _roomClass->release(_currentRoom->hitTest(p.x, p.y));
 }
 
 bool TerraglyphEngine::handleMouse(bool click, const Common::Point &p) {
@@ -425,8 +436,11 @@ bool TerraglyphEngine::runTestScript() {
 		debugC(1, kDebugInput, "test step %u: %s", _testStep, step.c_str());
 		if (!strcmp(verb, "move") || !strcmp(verb, "click")) {
 			changed = handleMouse(false, Common::Point(a, b)) || changed;
-			if (!strcmp(verb, "click"))
+			if (!strcmp(verb, "click")) {
+				// A click is the press and the release on one spot.
 				changed = handleMouse(true, Common::Point(a, b)) || changed;
+				changed = handleRelease(Common::Point(a, b)) || changed;
+			}
 		} else if (!strcmp(verb, "wait")) {
 			_testNext = _system->getMillis() + a;
 		} else if (!strcmp(verb, "shot") && sscanf(step.c_str(), "%*s %63s", name) == 1) {
