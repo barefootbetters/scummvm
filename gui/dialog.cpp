@@ -19,7 +19,9 @@
  *
  */
 
+#include "common/config-manager.h"
 #include "common/rect.h"
+#include "common/util.h"
 
 #include "gui/gui-manager.h"
 #include "gui/dialog.h"
@@ -154,6 +156,18 @@ void Dialog::setDefaultFocusedWidget() {
 	// Search for the first objects that wantsFocus() (if any) and give it the focus
 	while (w && !w->wantsFocus()) {
 		w = w->_next;
+	}
+
+	// Where the arrow keys are the main way to use the GUI, as with a TV
+	// remote, a dialog with nothing a click would focus opens with a control
+	// focused, so that it shows where the arrows start. The focus counts as
+	// the arrows', so that an edit field doesn't open the virtual keyboard.
+	bool dpadFocus = false;
+	if (Common::parseBool(ConfMan.get("gui_dpad_focus"), dpadFocus) && dpadFocus) {
+		if (!w)
+			w = findDefaultNavigationWidget();
+		setFocusWidget(w, true);
+		return;
 	}
 
 	setFocusWidget(w);

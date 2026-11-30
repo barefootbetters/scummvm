@@ -401,6 +401,9 @@ void registerDefaults() {
 	ConfMan.registerDefault("gui_browser_native", true);
 	ConfMan.registerDefault("gui_return_to_launcher_at_exit", false);
 	ConfMan.registerDefault("gui_launcher_chooser", "list");
+	// Open dialogs with a control focused, for devices driven by the arrows
+	// of a remote control or a gamepad
+	ConfMan.registerDefault("gui_dpad_focus", false);
 	ConfMan.registerDefault("grid_items_per_row", 4);
 	ConfMan.registerDefault("gui_kinetic_scrolling", true);
 	// Specify threshold for scanning directories in the launcher
