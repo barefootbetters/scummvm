@@ -74,6 +74,12 @@ public:
 	virtual bool isBusy() const { return false; }
 	/** The cursor is hidden (0x435150 on it) while input stays on: a piece carried. */
 	virtual bool hidesCursor() const { return false; }
+	/**
+	 * The class shows or hides the cursor itself every tick, after the base
+	 * tick, so its rule holds over a scene's or the opening's fade (the KST,
+	 * 0x419E40). The cursor then follows the mouse while input is held too.
+	 */
+	virtual bool setsCursor() const { return false; }
 
 protected:
 	TerraglyphEngine &_engine;

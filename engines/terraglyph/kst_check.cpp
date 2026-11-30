@@ -22,9 +22,11 @@
 // The script-level check of Phantom's Knights of the Snack Table (WP-073,
 // the serving game WP-090), against an independent reference written from
 // the trace. The game is driven through the engine's tick with the mouse set
-// directly, every rand() the room draws pinned to 1.
+// directly, every rand() the room draws pinned to 1. The played section
+// (WP-116) drives it through the engine's own event path instead.
 
 #include "common/debug.h"
+#include "common/events.h"
 
 #include "terraglyph/art_archive.h"
 #include "terraglyph/detection.h"
@@ -382,6 +384,171 @@ void TerraglyphEngine::checkKST() {
 			out += Common::String::format(", Knight_Walks.%d found %d", n, has(Common::String::format("Knights.Knight_Walks.%d", n)));
 		out += "; exit to ROOM_P12_Dining_Room";
 		debugC(3, kDebugScript, "kst check correct: %s", out.c_str());
+	}
+
+	// -----------------------------------------------------------------------
+	// The room played through the engine's own event path (WP-116): mouse
+	// moves, the button down and up, as the run loop takes them.
+	{
+		auto ev = [&](Common::EventType type, const Common::Point &p) {
+			Common::Event e;
+			e.type = type;
+			e.mouse = p;
+			handleEvent(e);
+		};
+		auto find = [&](const char *name) {
+			for (uint s = 0; s < _currentRoom->getSpriteCount(); s++)
+				if (_currentRoom->getObjectName(s) == name)
+					return (int)s;
+			return -1;
+		};
+		// A point on @p target: the 3-pixel grid first, then every pixel.
+		auto pointOn = [&](int target) {
+			for (int stepBy = 3; stepBy >= 1; stepBy -= 2)
+				for (int y = 0; y < 480; y += stepBy)
+					for (int x = 0; x < 640; x += stepBy)
+						if (target >= 0 && _currentRoom->hitTest(x, y) == target)
+							return Common::Point(x, y);
+			return Common::Point(-1, -1);
+		};
+		// The cursor drawn with the mouse moved to @p p.
+		auto hoverAt = [&](const Common::Point &p) {
+			ev(Common::EVENT_MOUSEMOVE, p);
+			return _currentRoom->getCursorAnim().empty() ? Common::String("-") : _currentRoom->getCursorAnim();
+		};
+		auto row = [&](KstRoom *kst, uint bench) { return Common::Point(320, (int)kst->getBenchEndY(bench)); };
+		// A game at @p level with rand() pinned to 1, entered from the dining room.
+		auto enterFromDining = [&](int level) {
+			story(level);
+			KstRoom *kst = kstRoom();
+			kst->setRandomForCheck(1);
+			showRoom("ROOM_P12_Dining_Room");
+			_sound->stop();
+			showRoom(kKST);
+			return kstRoom();
+		};
+		// The same, the opening and the narrator's hold run out (the scene
+		// skipped as it starts), the mouse on the top bench's row.
+		auto play = [&](int level) {
+			KstRoom *kst = enterFromDining(level);
+			for (int t = 0; t < 3000 && kst->isNarrating(); t++) {
+				tick1();
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+			kst->clearSounds();
+			ev(Common::EVENT_MOUSEMOVE, row(kst, 0));
+			return kst;
+		};
+
+		// Entry: the opening's hold, the cursor by its row, a press meanwhile.
+		{
+			KstRoom *kst = enterFromDining(0);
+			Common::String out = Common::String::format("opening %s held %d narrating %d", _script->getOpening().c_str(), _script->isBusy() ? 1 : 0,
+			                                            kst->isNarrating() ? 1 : 0);
+			const Common::String top = hoverAt(Common::Point(320, 50));
+			const Common::String low = hoverAt(Common::Point(320, 300));
+			out += Common::String::format("; cursor at y 50 %s, at y 300 %s", top.c_str(), low.c_str());
+			ev(Common::EVENT_LBUTTONDOWN, row(kst, 0));
+			for (int t = 0; t < 10; t++)
+				tick1();
+			out += Common::String::format("; pressed on the top row: Shaggy state %d", kst->getShaggyState());
+			ev(Common::EVENT_LBUTTONUP, row(kst, 0));
+			int t = 0;
+			for (; t < 3000 && kst->isNarrating(); t++) {
+				tick1();
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+			out += Common::String::format("; the hold over after %d ticks (scenes skipped), held %d; cursor at y 50 %s, at y 300 %s", t,
+			                              _script->isBusy() ? 1 : 0, hoverAt(Common::Point(320, 50)).c_str(), hoverAt(Common::Point(320, 300)).c_str());
+			debugC(3, kDebugScript, "kst check play entry: %s", out.c_str());
+		}
+
+		// The hovers, and Shaggy after the mouse.
+		{
+			KstRoom *kst = play(0);
+			const int exitSprite = find("OBJ_KST_EXIT");
+			const Common::Point exitAt = pointOn(exitSprite);
+			const Common::Point shaggyAt = pointOn(kst->getShaggy());
+			Common::String out = Common::String::format("the exit at %d,%d: %s; Shaggy at %d,%d: %s; the counter row y 40: %s", exitAt.x, exitAt.y,
+			                                            exitAt.x >= 0 ? hoverAt(exitAt).c_str() : "none", shaggyAt.x, shaggyAt.y,
+			                                            shaggyAt.x >= 0 ? hoverAt(shaggyAt).c_str() : "none", hoverAt(Common::Point(480, 40)).c_str());
+			const uint benches[2] = { 2, 0 };
+			for (uint leg = 0; leg < 2; leg++) {
+				const uint b = benches[leg];
+				ev(Common::EVENT_MOUSEMOVE, row(kst, b));
+				const float y0 = kst->getShaggyNowY();
+				Common::String walk = "-";
+				int arrive = -1;
+				for (int n = 1; n <= 200 && arrive < 0; n++) {
+					tick1();
+					if (walk == "-" && kst->getShaggyNowY() != y0)
+						walk = _currentRoom->getAnim(kst->getShaggy());
+					if (kst->getShaggyNowY() == kst->getBenchEndY(b))
+						arrive = n;
+				}
+				out += Common::String::format("; to bench %u: %s, there after %d ticks, y %.2f", b, walk.c_str(), arrive, kst->getShaggyNowY());
+			}
+			debugC(3, kDebugScript, "kst check play hover: %s", out.c_str());
+		}
+
+		// A round served with the button: down at the top row once Shaggy is
+		// there, up once his mug is full.
+		{
+			KstRoom *kst = play(0);
+			bool pressed = false;
+			int slide = -1, take = -1, door = -1, caught = -1, served = -1;
+			Common::String scenes, rooms;
+			for (int t = 1; t <= 3000 && served < 0; t++) {
+				if (!pressed && kst->getShaggyState() == 0 && kst->getShaggyNowY() == kst->getBenchEndY(0)) {
+					ev(Common::EVENT_LBUTTONDOWN, row(kst, 0));
+					pressed = true;
+				} else if (_mouseDown && kst->getShaggyState() == 2) {
+					ev(Common::EVENT_LBUTTONUP, row(kst, 0));
+				}
+				if (tick1())
+					rooms += Common::String::format(" %s", next.c_str());
+				if (_script->isScenePlaying() && !scenes.contains(_script->getScene()))
+					scenes += Common::String::format(" %s", _script->getScene().c_str());
+				const KstRoom::Knight &k = kst->getKnight(0);
+				if (slide < 0 && !kst->getFullMugs().empty())
+					slide = t;
+				if (take < 0 && k.state == 2)
+					take = t;
+				if (door < 0 && k.state == 3)
+					door = t;
+				if (caught < 0 && door > 0 && kst->getEmptyMugs().empty())
+					caught = t;
+				if (served < 0 && kst->getRound() == 2)
+					served = t;
+			}
+			debugC(3, kDebugScript, "kst check play serve: slid %d, taken %d, at the door %d, caught %d, served %d: snacks %u, mugs %d; scenes%s; rooms%s; heard %s",
+			       slide, take, door, caught, served, _inventory->getSnacks(), kst->getLives(), scenes.empty() ? " none" : scenes.c_str(),
+			       rooms.empty() ? " none" : rooms.c_str(), heard(kst).c_str());
+		}
+
+		// The way out: the exit clicked with the arrow.
+		{
+			KstRoom *kst = play(0);
+			const Common::Point at = pointOn(find("OBJ_KST_EXIT"));
+			Common::String went = "-", scene = "none";
+			if (at.x >= 0) {
+				ev(Common::EVENT_MOUSEMOVE, at);
+				ev(Common::EVENT_LBUTTONDOWN, at);
+				ev(Common::EVENT_LBUTTONUP, at);
+				for (int t = 0; t < 400 && went == "-"; t++) {
+					if (scene == "none" && !_script->getScene().empty())
+						scene = _script->getScene();
+					if (tick1())
+						went = Common::String::format("%s movie %d", next.c_str(), movie);
+					else if (_script->isScenePlaying())
+						_script->skip();
+				}
+			}
+			debugC(3, kDebugScript, "kst check play exit: a point on OBJ_KST_EXIT %d,%d; scene %s; -> %s; mugs %d", at.x, at.y, scene.c_str(), went.c_str(),
+			       kst->getLives());
+		}
 	}
 
 	_mouseDown = false;

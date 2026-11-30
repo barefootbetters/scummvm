@@ -35,6 +35,10 @@
 
 #include "terraglyph/detection.h"
 
+namespace Common {
+struct Event;
+}
+
 namespace Terraglyph {
 
 class ArtArchive;
@@ -121,6 +125,8 @@ private:
 	void drawRoom();
 	void updateHover(int x, int y);
 	bool handleMouse(bool click, const Common::Point &p);
+	/** One host event, as the run loop takes it: the mouse, the button, the skip keys. Returns true if the screen changed. */
+	bool handleEvent(const Common::Event &e);
 
 	// Room classes (room_class.h), built once per room name and kept, as the
 	// original's factory builds them when the game starts.
