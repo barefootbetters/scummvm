@@ -21,6 +21,7 @@
 
 #include "common/config-manager.h"
 #include "common/debug.h"
+#include "common/events.h"
 
 #include "terraglyph/arena_rooms.h"
 #include "terraglyph/art_archive.h"
@@ -373,6 +374,276 @@ void TerraglyphEngine::checkArenas() {
 		c->idle();
 		out += Common::String::format(", chatter '%s' held %d", _script->getScene().c_str(), _script->isBusy() ? 1 : 0);
 		debugC(3, kDebugScript, "arena check idle: %s", out.c_str());
+	}
+
+	// -----------------------------------------------------------------------
+	// The arenas played through the engine's event path (WP-128): mouse
+	// moves, the button down and up, as the run loop takes them.
+	{
+		auto ev = [&](Common::EventType type, const Common::Point &p) {
+			Common::Event e;
+			e.type = type;
+			e.mouse = p;
+			handleEvent(e);
+		};
+		// A point on @p target: the 3-pixel grid first, then every pixel.
+		auto pointOn = [&](int target) {
+			for (int stepBy = 3; stepBy >= 1; stepBy -= 2)
+				for (int y = 0; y < 480; y += stepBy)
+					for (int x = 0; x < 640; x += stepBy)
+						if (target >= 0 && _currentRoom->hitTest(x, y) == target)
+							return Common::Point(x, y);
+			return Common::Point(-1, -1);
+		};
+		auto drawn = [&]() { return _currentRoom->getCursorAnim().empty() ? Common::String("-") : _currentRoom->getCursorAnim(); };
+		auto hoverOn = [&](int target) {
+			const Common::Point p = pointOn(target);
+			if (p.x < 0)
+				return Common::String("none");
+			ev(Common::EVENT_MOUSEMOVE, p);
+			return drawn();
+		};
+		auto clickAt = [&](const Common::Point &p) {
+			ev(Common::EVENT_MOUSEMOVE, p);
+			ev(Common::EVENT_LBUTTONDOWN, p);
+			ev(Common::EVENT_LBUTTONUP, p);
+		};
+		auto clickOn = [&](int target) {
+			const Common::Point p = pointOn(target);
+			if (p.x < 0)
+				return false;
+			clickAt(p);
+			return true;
+		};
+		auto exits = [&]() {
+			Common::String r;
+			for (uint s = 0; s < _currentRoom->getSpriteCount(); s++) {
+				const Common::String &to = _currentRoom->getDestination(s);
+				if (to.empty() || _currentRoom->isHidden(s))
+					continue;
+				r += Common::String::format("%s%s %s -> %s", r.empty() ? "" : ", ", _currentRoom->getObjectName(s).c_str(), hoverOn(s).c_str(), to.c_str());
+			}
+			return r.empty() ? Common::String("none") : r;
+		};
+		auto pastScene = [&]() {
+			for (int t = 0; t < 3000 && (_script->isBusy() || !_script->isOpeningDone()); t++) {
+				if (_script->isScenePlaying())
+					_script->skip();
+				tick1();
+			}
+		};
+		// Ticks until the room changes; the first scene seen, skipped as it starts.
+		auto leave = [&]() {
+			Common::String first = "none";
+			for (int t = 0; t < 3000; t++) {
+				if (first == "none" && !_script->getScene().empty())
+					first = _script->getScene();
+				if (tick1())
+					return Common::String::format("%s, then %s movie %d", first.c_str(), next.c_str(), movie);
+				if (first == "none" && !_script->getScene().empty())
+					first = _script->getScene();
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+			return Common::String::format("%s, no room change", first.c_str());
+		};
+		// A visit from @p from, the room left before the new story.
+		auto visit = [&](const char *from, const char *to, bool won, bool played) {
+			showRoom(from);
+			story(won, played);
+			showRoom(from);
+			_sound->stop();
+			showRoom(to);
+		};
+		const Common::Point away(320, 20);
+
+		// The first arena from the throne room: the walk-in, the hovers, the
+		// stone with the arrow, hotspot 3.
+		visit(kThrone, kArena1, false, true);
+		{
+			const Common::String walk = walker();
+			pastScene();
+			const int stone = find("OBJ_P09_ARENA_ONE_STONE");
+			const int spot = find("OBJ_P09_ARENA_ONE_HOTSPOT3");
+			Common::String out = Common::String::format("from the throne room: %s; the stone %s, hotspot 3 %s; exits: %s", walk.c_str(), hoverOn(stone).c_str(),
+			                                            hoverOn(spot).c_str(), exits().c_str());
+			debugC(3, kDebugScript, "arena check play first: %s", out.c_str());
+			const Common::Point so = pointOn(stone), hs = pointOn(spot);
+			debugC(3, kDebugScript, "arena check play points: the stone %d,%d; hotspot 3 %d,%d", so.x, so.y, hs.x, hs.y);
+			out = "the stone with the arrow:";
+			for (int k = 0; k < 5; k++) {
+				clickOn(stone);
+				tick1();
+				out += Common::String::format(" '%s' held %d", _script->getScene().c_str(), _script->isBusy() ? 1 : 0);
+				pastScene();
+			}
+			clickOn(spot);
+			tick1();
+			out += Common::String::format("; hotspot 3: '%s' held %d", _script->getScene().c_str(), _script->isBusy() ? 1 : 0);
+			pastScene();
+			debugC(3, kDebugScript, "arena check play stone: %s", out.c_str());
+		}
+
+		// The rusty shears on the stone: movie 40, then sharp.
+		showRoom(kThrone);
+		story(false, true);
+		_inventory->addItem("OBJ_INV_RUSTY_SHEARS", "ANIM_TOOLBARRUSTY_SHEARS", "ANIM_CURSORRUSTY_SHEARS");
+		showRoom(kThrone);
+		_sound->stop();
+		showRoom(kArena1);
+		for (int t = 0; t < 200 && _inventory->getState() != Inventory::kStateParked; t++)
+			tick1();
+		pastScene();
+		{
+			const int stone = find("OBJ_P09_ARENA_ONE_STONE");
+			_inventory->setCursor("ANIM_CURSORRUSTY_SHEARS");
+			Common::String out = Common::String::format("the shears over the stone: %s", hoverOn(stone).c_str());
+			clickOn(stone);
+			const Common::String went = leave();
+			out += Common::String::format("; clicked: %s, the rusty shears in a slot %d, cursor %s, sharpening %d", went.c_str(), inSlot("OBJ_INV_RUSTY_SHEARS"),
+			                              _inventory->getCursor().c_str(), arena1()->isSharpening() ? 1 : 0);
+			showRoom(kArena1);
+			out += Common::String::format("; back from itself: the sharp shears in a slot %d, the toolbar opening %d", inSlot("OBJ_INV_SHARP_SHEARS"),
+			                              _inventory->getState() != Inventory::kStateParked ? 1 : 0);
+			debugC(3, kDebugScript, "arena check play shears: %s", out.c_str());
+		}
+
+		// The second arena, the first time: Brad rises in the opening, then
+		// the pile, now the player's, into his game.
+		visit(kThrone, kArena2, false, false);
+		{
+			Character *brad = _script->getCharacter("BRAD");
+			const int bs = brad ? brad->getSprite() : -1;
+			Common::String out = Common::String::format("first: %s, Brad hidden %d", walker().c_str(), bs >= 0 && _currentRoom->isHidden(bs) ? 1 : 0);
+			Common::String rose = "never", waited = "-", went = "-";
+			int held = 0;
+			for (int t = 1; t <= 6000 && went == "-"; t++) {
+				const bool hidden = bs >= 0 && _currentRoom->isHidden(bs);
+				// Each line said at once, so the opening runs on line by line.
+				if (_script->isSpeakerBusy())
+					_sound->stop();
+				if (tick1()) {
+					went = Common::String::format("%s movie %d at tick %d", next.c_str(), movie, t);
+					break;
+				}
+				if (rose == "never" && hidden && bs >= 0 && !_currentRoom->isHidden(bs))
+					rose = Common::String::format("at tick %d on '%s' line %d (%s, Brad_H.Rise %d)", t, _script->getScene().c_str(), _script->getLine(),
+					                              _currentRoom->getAnim(bs).c_str(), _sound->isClipPlaying("Arena2.Brad_H.Rise") ? 1 : 0);
+				if (rose != "never" && brad->getState() != Character::kStateIdle && _script->getLine() == 5)
+					held++;
+				if (rose != "never" && waited == "-" && brad->getState() == Character::kStateIdle)
+					waited = Common::String::format("idle at tick %d, line %d", t, _script->getLine());
+			}
+			out += Common::String::format("; rose %s; the scene on line 5 for %d ticks while he rose; %s; -> %s", rose.c_str(), held, waited.c_str(), went.c_str());
+			debugC(3, kDebugScript, "arena check play rise: %s", out.c_str());
+		}
+
+		// Again, the opening played: the pile hovered and clicked.
+		visit(kThrone, kArena2, false, true);
+		{
+			pastScene();
+			// The room's own click on the pile, queued on entry, played out first.
+			for (int t = 0; t < 40; t++)
+				tick1();
+			Character *brad = _script->getCharacter("BRAD");
+			const int pile = find("OBJ_BRAD_ARMOR_PILE");
+			{
+				Character *b = _script->getCharacter("BRAD");
+				const Common::Point pp = pointOn(pile), bp = pointOn(b ? b->getSprite() : -1);
+				debugC(3, kDebugScript, "arena check play points: the pile %d,%d; Brad %d,%d", pp.x, pp.y, bp.x, bp.y);
+			}
+			Common::String out = Common::String::format("again: Brad hidden %d, the pile %s, hover %s; exits: %s",
+			                                            brad && _currentRoom->isHidden(brad->getSprite()) ? 1 : 0, sprite(pile).c_str(), hoverOn(pile).c_str(),
+			                                            exits().c_str());
+			clickOn(pile);
+			out += Common::String::format("; clicked: %s", leave().c_str());
+			debugC(3, kDebugScript, "arena check play pile: %s", out.c_str());
+		}
+
+		// Won, his clue not given: 180B_, GIVES, the thanks.
+		visit(kThrone, kArena2, true, true);
+		{
+			Common::String out = Common::String::format("won: scene '%s' held %d, owner %d, met %d", _script->getScene().c_str(), _script->isBusy() ? 1 : 0,
+			                                            isClueOwner("BRAD") ? 1 : 0, _inventory->hasMetSuspect("BRAD") ? 1 : 0);
+			Character *brad = _script->getCharacter("BRAD");
+			Common::String gives = "never", went = "-", after = "none";
+			for (int t = 1; t <= 3000 && went == "-"; t++) {
+				if (gives != "never" && after == "none" && !_script->getScene().empty())
+					after = _script->getScene();
+				if (_script->isScenePlaying())
+					_script->skip();
+				if (tick1()) {
+					went = Common::String::format("%s movie %d", next.c_str(), movie);
+					break;
+				}
+				if (gives == "never" && brad && brad->getState() == Character::kStateAct) {
+					const Common::Point at = pointOn(brad->getSprite());
+					ev(Common::EVENT_MOUSEMOVE, at);
+					const Common::String cursor = drawn();
+					const bool roomBusy = arena2()->isBusy();
+					clickAt(at);
+					const bool changed = tick1();
+					gives = Common::String::format("at tick %d (%s): room busy %d, cursor on Brad %s; clicked: room change %d, scene '%s'", t,
+					                               _currentRoom->getAnim(brad->getSprite()).c_str(), roomBusy ? 1 : 0, cursor.c_str(), changed ? 1 : 0,
+					                               _script->getScene().c_str());
+				}
+			}
+			out += Common::String::format("; GIVES %s; then scene %s, -> %s", gives.c_str(), after.c_str(), went.c_str());
+			debugC(3, kDebugScript, "arena check play clue: %s", out.c_str());
+		}
+
+		// Won and given: the shield's cursor on Brad, Big Head; back, Velma
+		// takes the mirror.
+		showRoom(kThrone);
+		story(true, true);
+		giveClue("BRAD");
+		_inventory->addItem("OBJ_INV_SHIELD", "ANIM_TOOLBARSHIELD", "ANIM_CURSORSHIELD");
+		showRoom(kThrone);
+		_sound->stop();
+		showRoom(kArena2);
+		for (int t = 0; t < 200 && _inventory->getState() != Inventory::kStateParked; t++)
+			tick1();
+		pastScene();
+		{
+			Character *brad = _script->getCharacter("BRAD");
+			const int bs = brad ? brad->getSprite() : -1;
+			const int x0 = bs >= 0 ? _currentRoom->getOffsetX(bs) : 0;
+			_inventory->setCursor("ANIM_CURSORSHIELD");
+			const Common::Point bAt = pointOn(bs);
+			Common::String out = Common::String::format("Brad at %d,%d; the shield over him: %s", bAt.x, bAt.y, hoverOn(bs).c_str());
+			clickOn(bs);
+			const Common::String went = leave();
+			out += Common::String::format("; clicked: %s, Big Head '%s' on %s back to %s, the shield in a slot %d, cursor %s, given %d", went.c_str(),
+			                              getBigHeadScene().c_str(), getBigHeadBackground().c_str(), getBigHeadNext().c_str(), inSlot("OBJ_INV_SHIELD"),
+			                              _inventory->getCursor().c_str(), arena2()->isShieldGiven() ? 1 : 0);
+			_sound->stop();
+			showRoom(kArena2);
+			brad = _script->getCharacter("BRAD");
+			const int mirror = find("OBJ_INV_MIRROR");
+			out += Common::String::format("; back: Brad moved %d (x %d), the arena's shield %s, pending %d", _currentRoom->getOffsetX(brad->getSprite()) - x0,
+			                              _currentRoom->getOffsetX(brad->getSprite()), sprite(find("OBJ_P14_ARENA2_SHIELD")).c_str(), arena2()->isMirrorPending() ? 1 : 0);
+			Character *velma = _script->getCharacter("VELMA");
+			int took = -1, done = -1;
+			Common::String at;
+			for (int t = 1; t <= 2000 && done < 0; t++) {
+				if (_script->isScenePlaying())
+					_script->skip();
+				tick1();
+				if (took < 0 && velma && velma->getState() == Character::kStateSpecial) {
+					took = t;
+					ev(Common::EVENT_MOUSEMOVE, Common::Point(away.x + (t & 1), away.y));
+					at = Common::String::format("%s, Velma_Takes_Mirror %d, the mirror hidden %d, busy %d, cursor %s", _currentRoom->getAnim(velma->getSprite()).c_str(),
+					                            _sound->isClipPlaying("Arena2.Velma_Takes_Mirror") ? 1 : 0, mirror >= 0 && _currentRoom->isHidden(mirror) ? 1 : 0,
+					                            arena2()->isBusy() ? 1 : 0, drawn().c_str());
+				}
+				if (took > 0 && !arena2()->isMirrorPending())
+					done = t;
+			}
+			ev(Common::EVENT_MOUSEMOVE, away);
+			out += Common::String::format("; Velma at tick %d (%s); done at tick %d: the mirror in a slot %d, busy %d, cursor %s", took, at.c_str(), done,
+			                              inSlot("OBJ_INV_MIRROR"), arena2()->isBusy() ? 1 : 0, drawn().c_str());
+			debugC(3, kDebugScript, "arena check play shield: %s", out.c_str());
+		}
 	}
 
 	newGameForCheck();
