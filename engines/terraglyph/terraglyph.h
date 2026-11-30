@@ -151,6 +151,9 @@ private:
 	// profile, or -1.
 	Common::String _playerName;
 	int _playerSlot = -1;
+	// Set while a save loads: the room it starts in is shown from inside the
+	// load, with the save still open for reading.
+	bool _loadingSave = false;
 	void setStoryValues();
 	bool runTestScript();
 	Common::Array<Common::String> _testSteps;

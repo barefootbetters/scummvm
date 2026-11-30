@@ -368,7 +368,10 @@ Common::Error TerraglyphEngine::loadGameState(int slot) {
 			_playerSlot = slot;
 		}
 	}
-	return Engine::loadGameState(slot);
+	_loadingSave = true;
+	const Common::Error err = Engine::loadGameState(slot);
+	_loadingSave = false;
+	return err;
 }
 
 bool TerraglyphEngine::loadProfile(const Common::INIFile &profile) {
