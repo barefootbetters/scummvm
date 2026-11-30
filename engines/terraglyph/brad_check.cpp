@@ -23,10 +23,12 @@
 // independent reference written from the trace.
 
 #include "common/debug.h"
+#include "common/events.h"
 
 #include "terraglyph/art_archive.h"
 #include "terraglyph/brad_rooms.h"
 #include "terraglyph/detection.h"
+#include "terraglyph/inventory.h"
 #include "terraglyph/room.h"
 #include "terraglyph/room_class.h"
 #include "terraglyph/room_script.h"
@@ -344,6 +346,174 @@ void TerraglyphEngine::checkBrad() {
 			out += Common::String::format(", to %s after %d", next.empty() ? "-" : next.c_str(), back);
 		}
 		debugC(3, kDebugScript, "brad check game: %s", out.c_str());
+	}
+
+	// -----------------------------------------------------------------------
+	// The game played through the engine's event path (WP-129): mouse moves,
+	// the button down and up, as the run loop takes them.
+	{
+		auto ev = [&](Common::EventType type, const Common::Point &p) {
+			Common::Event e;
+			e.type = type;
+			e.mouse = p;
+			handleEvent(e);
+		};
+		auto drawn = [&]() { return _currentRoom->getCursorAnim().empty() ? Common::String("-") : _currentRoom->getCursorAnim(); };
+		// A point well inside @p sprite: 4 around it hit it too.
+		auto gripOn = [&](int sprite) {
+			int fx, fy, fw, fh;
+			if (sprite < 0 || !_currentRoom->getFrameRect(sprite, fx, fy, fw, fh))
+				return Common::Point(-1, -1);
+			const int cx = fx + fw / 2, cy = fy + fh / 2;
+			for (int rad = 0; rad < 60; rad++) {
+				for (int oy = -rad; oy <= rad; oy++) {
+					for (int ox = -rad; ox <= rad; ox++) {
+						if (MAX(ABS(ox), ABS(oy)) != rad)
+							continue;
+						bool ok = true;
+						for (int dy = -4; dy <= 4 && ok; dy += 2) {
+							for (int dx = -4; dx <= 4 && ok; dx += 2)
+								ok = _currentRoom->hitTest(cx + ox + dx, cy + oy + dy) == sprite;
+						}
+						if (ok)
+							return Common::Point(cx + ox, cy + oy);
+					}
+				}
+			}
+			return Common::Point(-1, -1);
+		};
+		auto at = [](const Common::Point &g, double way, int t) {
+			return Common::Point(g.x + (int)floor(2.0 * t * cos(way) + 0.5), g.y + (int)floor(2.0 * t * sin(way) + 0.5));
+		};
+
+		// Entry from the arena: the introduction, a press taken during it.
+		showRoom("ROOM_P14_Arena2");
+		story(0);
+		showRoom("ROOM_P14_Arena2");
+		_sound->stop();
+		showRoom(kRooms[0]);
+		BradGameRoom *g = game();
+		{
+			ev(Common::EVENT_MOUSEMOVE, Common::Point(320, 20));
+			Common::String out = Common::String::format("entry: toolbar state %d, intro '%s' playing %d, cursor %s, room busy %d", (int)_inventory->getState(), g->getVoice().c_str(),
+			                                            _sound->isClipPlaying(g->getVoice()) ? 1 : 0, drawn().c_str(), g->isBusy() ? 1 : 0);
+			const int i = g->current();
+			BradGameRoom::Piece &p = g->getPiece(i);
+			const Common::Point grab = gripOn(p.sprite);
+			ev(Common::EVENT_MOUSEMOVE, grab);
+			ev(Common::EVENT_LBUTTONDOWN, grab);
+			tick1();
+			out += Common::String::format("; piece %d pressed in the intro at %d,%d: dragged %d", i, grab.x, grab.y, p.dragging ? 1 : 0);
+			ev(Common::EVENT_LBUTTONUP, grab);
+			tick1();
+			out += Common::String::format(", released: dragged %d", p.dragging ? 1 : 0);
+			_sound->stop();
+			tick1();
+			ev(Common::EVENT_MOUSEMOVE, grab);
+			const Common::String onPiece = drawn();
+			const Common::Point body = gripOn(find("OBJ_BRADARMOR_BODY"));
+			ev(Common::EVENT_MOUSEMOVE, body);
+			out += Common::String::format("; the intro over %d: on piece %d %s, on the body %s", g->isIntroDone() ? 1 : 0, i, onPiece.c_str(), drawn().c_str());
+			debugC(3, kDebugScript, "brad check play entry: %s", out.c_str());
+		}
+
+		// The current piece dragged short of 60 and let go: it springs back.
+		{
+			const int i = g->current();
+			BradGameRoom::Piece &p = g->getPiece(i);
+			const Common::Point grab = gripOn(p.sprite);
+			ev(Common::EVENT_MOUSEMOVE, grab);
+			ev(Common::EVENT_LBUTTONDOWN, grab);
+			tick1();
+			for (int t = 1; t <= 20; t++) {
+				ev(Common::EVENT_MOUSEMOVE, at(grab, p.rest, t));
+				tick1();
+			}
+			const double d = sqrt((double)(p.x - p.ax) * (p.x - p.ax) + (double)(p.y - p.ay) * (p.y - p.ay));
+			ev(Common::EVENT_LBUTTONUP, at(grab, p.rest, 20));
+			int back = -1;
+			for (int t = 1; t <= 200 && back < 0; t++) {
+				tick1();
+				if (fabs(p.x - p.ax) < 0.5f && fabs(p.y - p.ay) < 0.5f)
+					back = t;
+			}
+			debugC(3, kDebugScript, "brad check play short: piece %d dragged 40: %s from where it hangs, loose %d; let go: within half a pixel after %d ticks", i,
+			       f2(d).c_str(), p.loose ? 1 : 0, back);
+		}
+
+		// A piece whose turn it isn't, pulled out four times.
+		{
+			const int w = g->getOrder(1);
+			BradGameRoom::Piece &q = g->getPiece(w);
+			Common::String out = Common::String::format("piece %d:", w);
+			for (int k = 0; k < 4; k++) {
+				const Common::Point grab = gripOn(q.sprite);
+				ev(Common::EVENT_MOUSEMOVE, grab);
+				ev(Common::EVENT_LBUTTONDOWN, grab);
+				tick1();
+				int dropped = -1;
+				double most = 0;
+				for (int t = 1; t <= 20; t++) {
+					ev(Common::EVENT_MOUSEMOVE, at(grab, q.rest, t));
+					tick1();
+					most = MAX(most, sqrt((double)(q.x - q.ax) * (q.x - q.ax) + (double)(q.y - q.ay) * (q.y - q.ay)));
+					if (dropped < 0 && !q.dragging)
+						dropped = t;
+				}
+				ev(Common::EVENT_LBUTTONUP, at(grab, q.rest, 20));
+				for (int t = 0; t < 60; t++)
+					tick1();
+				out += Common::String::format(" pull %d: at most %s, let go at tick %d;", k + 1, f2(most).c_str(), dropped);
+			}
+			out += Common::String::format(" heads %s, line %s", _currentRoom->getAnim(g->getHeads()).c_str() + 15, g->getVoice().c_str());
+			debugC(3, kDebugScript, "brad check play complaint: %s", out.c_str());
+			_sound->stop();
+		}
+
+		// Each piece in turn, dragged out its way until loose, then let go.
+		{
+			Common::String out;
+			bool failed = false;
+			while (!g->isWon() && !failed) {
+				const int i = g->current();
+				BradGameRoom::Piece &p = g->getPiece(i);
+				const Common::Point grab = gripOn(p.sprite);
+				if (grab.x < 0) {
+					out += Common::String::format(" %d no grip", i);
+					break;
+				}
+				const double way = p.rest;
+				ev(Common::EVENT_MOUSEMOVE, grab);
+				ev(Common::EVENT_LBUTTONDOWN, grab);
+				tick1();
+				int loose = -1;
+				for (int t = 1; t <= 100 && loose < 0; t++) {
+					ev(Common::EVENT_MOUSEMOVE, at(grab, way, t));
+					tick1();
+					if (p.loose)
+						loose = t;
+				}
+				ev(Common::EVENT_LBUTTONUP, _mousePos);
+				int gone = -1;
+				for (int t = 1; t <= 200 && gone < 0 && loose > 0; t++) {
+					tick1();
+					if (p.gone)
+						gone = t;
+				}
+				out += Common::String::format(" %d loose %d gone %d,", i, loose, gone);
+				failed = gone < 0;
+			}
+			ev(Common::EVENT_MOUSEMOVE, Common::Point(320, 240));
+			out += Common::String::format(" won %d: BradPuzzle %d, busy %d, cursor %s", g->isWon() ? 1 : 0, getGameFlag("BradPuzzle") ? 1 : 0, g->isBusy() ? 1 : 0,
+			                              drawn().c_str());
+			int back = -1;
+			for (int t = 1; t <= 200 && back < 0; t++) {
+				if (tick1())
+					back = t;
+			}
+			out += Common::String::format(", to %s after %d", next.empty() ? "-" : next.c_str(), back);
+			debugC(3, kDebugScript, "brad check play game: level 0:%s", out.c_str());
+		}
 	}
 	_mouseDown = false;
 	_checking = false;
