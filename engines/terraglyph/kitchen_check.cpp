@@ -21,6 +21,7 @@
 
 #include "common/config-manager.h"
 #include "common/debug.h"
+#include "common/events.h"
 
 #include "terraglyph/art_archive.h"
 #include "terraglyph/character.h"
@@ -323,6 +324,279 @@ void TerraglyphEngine::checkKitchen() {
 		c->loadKeys(ini2);
 		out += Common::String::format("; read back %d", c->isIntroDone() ? 1 : 0);
 		debugC(3, kDebugScript, "kitchen check other: %s", out.c_str());
+	}
+
+	// -----------------------------------------------------------------------
+	// The room played through the engine's event path (WP-124): mouse moves,
+	// the button down and up, as the run loop takes them.
+	{
+		auto ev = [&](Common::EventType type, const Common::Point &p) {
+			Common::Event e;
+			e.type = type;
+			e.mouse = p;
+			handleEvent(e);
+		};
+		// A point on @p target: the 3-pixel grid first, then every pixel.
+		auto pointOn = [&](int target) {
+			for (int stepBy = 3; stepBy >= 1; stepBy -= 2)
+				for (int y = 0; y < 480; y += stepBy)
+					for (int x = 0; x < 640; x += stepBy)
+						if (target >= 0 && _currentRoom->hitTest(x, y) == target)
+							return Common::Point(x, y);
+			return Common::Point(-1, -1);
+		};
+		auto drawn = [&]() { return _currentRoom->getCursorAnim().empty() ? Common::String("-") : _currentRoom->getCursorAnim(); };
+		auto hoverOn = [&](int target) {
+			const Common::Point p = pointOn(target);
+			if (p.x < 0)
+				return Common::String("none");
+			ev(Common::EVENT_MOUSEMOVE, p);
+			return drawn();
+		};
+		auto clickAt = [&](const Common::Point &p) {
+			ev(Common::EVENT_MOUSEMOVE, p);
+			ev(Common::EVENT_LBUTTONDOWN, p);
+			ev(Common::EVENT_LBUTTONUP, p);
+		};
+		auto clickOn = [&](int target) {
+			const Common::Point p = pointOn(target);
+			if (p.x < 0)
+				return false;
+			clickAt(p);
+			return true;
+		};
+		auto ewanSprite = [&]() {
+			Character *e = _script->getCharacter("EWAN");
+			return e ? e->getSprite() : -1;
+		};
+		auto pastScene = [&]() {
+			for (int t = 0; t < 600 && _script->isBusy(); t++) {
+				tick1();
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+		};
+		// Ticks until the room changes; the first scene seen, skipped as it starts.
+		auto leave = [&]() {
+			Common::String first = "none";
+			for (int t = 0; t < 600; t++) {
+				if (first == "none" && !_script->getScene().empty())
+					first = _script->getScene();
+				if (tick1())
+					return Common::String::format("%s, then %s movie %d", first.c_str(), next.c_str(), movie);
+				if (first == "none" && !_script->getScene().empty())
+					first = _script->getScene();
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+			return Common::String::format("%s, no room change", first.c_str());
+		};
+		// A visit from the dining room, the room left before the new story.
+		// @p won EwanPuzzle, @p given his clue, then the items had.
+		auto visit = [&](bool won, bool given, bool screwdriver, bool bottle) {
+			showRoom("ROOM_P12_Dining_Room");
+			story();
+			setGameFlag("EwanPuzzle", won);
+			if (given)
+				giveClue("EWAN");
+			if (screwdriver)
+				_inventory->addItem("OBJ_INV_SCREWDRIVER");
+			if (bottle)
+				_inventory->addItem("OBJ_INV_BOTTLE_EMPTY");
+			showRoom("ROOM_P12_Dining_Room");
+			_sound->stop();
+			showRoom(kKitchen);
+		};
+
+		// A new game: the walk-in, the hovers.
+		visit(false, false, false, false);
+		{
+			const Common::String walk = walker();
+			const Common::String opening = _script->getOpening();
+			const int held = _script->isBusy() ? 1 : 0;
+			pastScene();
+			Common::String out = Common::String::format("new game: %s, opening '%s' held %d; hover on Ewan %s, hotspot 3 %s, TO_P12 %s, the grease %s, TO_P17 %s",
+			                                            walk.c_str(), opening.c_str(), held, hoverOn(ewanSprite()).c_str(), hoverOn(find("OBJ_P13_KITCHEN_HOTSPOT3")).c_str(),
+			                                            hoverOn(find("OBJ_P13_TO_P12")).c_str(), hoverOn(find("OBJ_P13_KITCHEN_HOTSPOT1")).c_str(),
+			                                            hoverOn(find("OBJ_P13_TO_P17")).c_str());
+			debugC(3, kDebugScript, "kitchen check play entry: %s", out.c_str());
+			static const char *const kPointed[] = { "OBJ_EWAN", "OBJ_P13_KITCHEN_HOTSPOT3", "OBJ_P13_TO_P12" };
+			Common::String points;
+			for (uint i = 0; i < ARRAYSIZE(kPointed); i++) {
+				const Common::Point p = pointOn(i == 0 ? ewanSprite() : find(kPointed[i]));
+				points += Common::String::format("%s%s %d,%d", i ? "; " : "", kPointed[i] + 4, p.x, p.y);
+			}
+			debugC(3, kDebugScript, "kitchen check play points: %s", points.c_str());
+		}
+
+		// Ewan clicked, his quiz not won: Big Head the first time, then the quiz.
+		{
+			clickOn(ewanSprite());
+			const Common::String first = leave();
+			Common::String out = Common::String::format("first: %s; Big Head '%s' on %s back to %s, met %d, EwanIntro %d", first.c_str(), getBigHeadScene().c_str(),
+			                                            getBigHeadBackground().c_str(), getBigHeadNext().c_str(), _inventory->hasMetSuspect("EWAN") ? 1 : 0,
+			                                            kitchen()->isIntroDone() ? 1 : 0);
+			showRoom("ROOM_P12_Dining_Room");
+			_sound->stop();
+			showRoom(kKitchen);
+			pastScene();
+			clickOn(ewanSprite());
+			out += Common::String::format("; again: %s", leave().c_str());
+			debugC(3, kDebugScript, "kitchen check play quiz: %s", out.c_str());
+		}
+
+		// His quiz won, his clue not given: 190B_, GIVES, the thanks.
+		visit(true, false, false, false);
+		{
+			ev(Common::EVENT_MOUSEMOVE, Common::Point(320, 240));
+			Common::String out = Common::String::format("won: scene '%s' held %d, owner %d, cursor %s", _script->getScene().c_str(), _script->isBusy() ? 1 : 0,
+			                                            isClueOwner("EWAN") ? 1 : 0, drawn().c_str());
+			Character *ewan = _script->getCharacter("EWAN");
+			Common::String gives = "never", went = "-", after = "none";
+			for (int t = 1; t <= 900 && went == "-"; t++) {
+				if (gives != "never" && after == "none" && !_script->getScene().empty())
+					after = _script->getScene();
+				if (_script->isScenePlaying())
+					_script->skip();
+				if (tick1()) {
+					went = Common::String::format("%s movie %d", next.c_str(), movie);
+					break;
+				}
+				if (gives == "never" && ewan && ewan->getState() == Character::kStateAct) {
+					const Common::Point at = pointOn(ewan->getSprite());
+					ev(Common::EVENT_MOUSEMOVE, at);
+					const Common::String cursor = drawn();
+					const bool held = _script->isBusy(), roomBusy = kitchen()->isBusy();
+					clickAt(at);
+					const bool changed = tick1();
+					gives = Common::String::format("at tick %d (%s): held %d, room busy %d, cursor on Ewan %s; clicked: room change %d, line '%s', scene '%s'", t,
+					                               _currentRoom->getAnim(ewan->getSprite()).c_str(), held ? 1 : 0, roomBusy ? 1 : 0, cursor.c_str(), changed ? 1 : 0,
+					                               kitchen()->getLine().c_str(), _script->getScene().c_str());
+				}
+			}
+			out += Common::String::format("; GIVES %s; then scene %s, -> %s", gives.c_str(), after.c_str(), went.c_str());
+			debugC(3, kDebugScript, "kitchen check play clue: %s", out.c_str());
+		}
+
+		// Won and given, awake: his lines with the speech lock.
+		visit(true, true, false, false);
+		pastScene();
+		{
+			Common::String out = Common::String::format("awake: %s", ewanState().c_str());
+			clickOn(ewanSprite());
+			tick1();
+			out += Common::String::format("; clicked: '%s' playing %d, locked %d", kitchen()->getLine().c_str(), _sound->isClipPlaying(kitchen()->getLine()) ? 1 : 0,
+			                              _script->isSpeechLocked() ? 1 : 0);
+			clickOn(ewanSprite());
+			tick1();
+			out += Common::String::format("; again while it plays: '%s'", kitchen()->getLine().c_str());
+			_sound->stop();
+			tick1();
+			out += Common::String::format("; over: line '%s', locked %d", kitchen()->getLine().c_str(), _script->isSpeechLocked() ? 1 : 0);
+			clickOn(ewanSprite());
+			tick1();
+			out += Common::String::format("; clicked: '%s'", kitchen()->getLine().c_str());
+			_sound->stop();
+			tick1();
+			debugC(3, kDebugScript, "kitchen check play lines: %s", out.c_str());
+		}
+
+		// With the screwdriver, asleep: his scenes, blocking.
+		visit(true, true, true, false);
+		pastScene();
+		{
+			Common::String out = Common::String::format("asleep: %s", ewanState().c_str());
+			clickOn(ewanSprite());
+			tick1();
+			ev(Common::EVENT_MOUSEMOVE, Common::Point(320, 240));
+			out += Common::String::format("; clicked: '%s' held %d, cursor %s", _script->getScene().c_str(), _script->isBusy() ? 1 : 0, drawn().c_str());
+			clickOn(ewanSprite());
+			tick1();
+			out += Common::String::format("; clicked during it: '%s'", _script->getScene().c_str());
+			pastScene();
+			clickOn(ewanSprite());
+			tick1();
+			out += Common::String::format("; after: '%s'", _script->getScene().c_str());
+			pastScene();
+			debugC(3, kDebugScript, "kitchen check play asleep: %s", out.c_str());
+		}
+
+		// The grease: the arrow, then the empty bottle, which Fred fills.
+		visit(true, true, true, true);
+		for (int t = 0; t < 200 && _inventory->getState() != Inventory::kStateParked; t++)
+			tick1();
+		pastScene();
+		{
+			KitchenRoom *c = kitchen();
+			const int g = find("OBJ_P13_KITCHEN_HOTSPOT1");
+			const Common::Point gAt = pointOn(g);
+			Common::String out = Common::String::format("the grease %s at %d,%d, hover %s", sprite(g).c_str(), gAt.x, gAt.y, hoverOn(g).c_str());
+			clickOn(g);
+			tick1();
+			out += Common::String::format("; the arrow: scene '%s' held %d", _script->getScene().c_str(), _script->isBusy() ? 1 : 0);
+			pastScene();
+			_inventory->setCursor("ANIM_CURSORSPORTS_BOTTLE_EMPTY");
+			out += Common::String::format("; the bottle: hover %s", hoverOn(g).c_str());
+			clickOn(g);
+			out += Common::String::format(", clicked: greasing %d", c->isGreasing() ? 1 : 0);
+			Character *fred = _script->getCharacter("FRED");
+			auto bottleInSlot = [&]() {
+				bool in = false;
+				for (uint i = 0; i < Inventory::kSlotCount; i++)
+					in = in || _inventory->getSlot(i) == "OBJ_INV_BOTTLE_EMPTY";
+				return in ? 1 : 0;
+			};
+			int fetch = -1, done = -1;
+			Common::String at;
+			for (int t = 1; t <= 400 && done < 0; t++) {
+				tick1();
+				if (fetch < 0 && fred && fred->getState() == Character::kStateSpecial) {
+					fetch = t;
+					ev(Common::EVENT_MOUSEMOVE, Common::Point(320 + t % 2, 240));
+					out += Common::String::format(", that tick: greasing %d, busy %d", c->isGreasing() ? 1 : 0, c->isBusy() ? 1 : 0);
+					at = Common::String::format("%s, Get_Grease %d, the grease hidden %d, the empty bottle in a slot %d, the default cursor %d, drawn %s",
+					                            _currentRoom->getAnim(fred->getSprite()).c_str(), _sound->isClipPlaying("Kitchen.Get_Grease") ? 1 : 0,
+					                            g >= 0 && _currentRoom->isHidden(g) ? 1 : 0, bottleInSlot(),
+					                            _inventory->isDefaultCursor() ? 1 : 0, drawn().c_str());
+				}
+				if (fetch > 0 && !c->isGreasing())
+					done = t;
+			}
+			out += Common::String::format("; Fred fetches at tick %d (%s); at tick %d the full bottle %d, scene '%s' held %d", fetch, at.c_str(), done,
+			                              _inventory->hasItem("OBJ_INV_BOTTLE_FULL") ? 1 : 0, _script->getScene().c_str(), _script->isBusy() ? 1 : 0);
+			pastScene();
+			ev(Common::EVENT_MOUSEMOVE, Common::Point(320, 240));
+			out += Common::String::format("; after: cursor %s", drawn().c_str());
+			debugC(3, kDebugScript, "kitchen check play grease: %s", out.c_str());
+		}
+
+		// Hotspot 3: Daphne scared.
+		visit(false, false, false, false);
+		pastScene();
+		{
+			clickOn(find("OBJ_P13_KITCHEN_HOTSPOT3"));
+			Character *d = _script->getCharacter("DAPHNE");
+			int at = -1;
+			for (int t = 1; t <= 10 && at < 0; t++) {
+				tick1();
+				if (d && d->getState() == Character::kStateScared)
+					at = t;
+			}
+			debugC(3, kDebugScript, "kitchen check play hotspot: Daphne scared at tick %d", at);
+		}
+
+		// The way to the storage room, won: without and with the screwdriver.
+		{
+			visit(true, true, false, false);
+			pastScene();
+			clickOn(find("OBJ_P13_TO_P17"));
+			Common::String out = Common::String::format("without the screwdriver: %s", leave().c_str());
+			visit(true, true, true, false);
+			pastScene();
+			clickOn(find("OBJ_P13_TO_P17"));
+			out += Common::String::format("; with it: %s", leave().c_str());
+			debugC(3, kDebugScript, "kitchen check play storage: %s", out.c_str());
+		}
 	}
 
 	newGameForCheck();
