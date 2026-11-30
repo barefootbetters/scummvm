@@ -21,6 +21,7 @@
 
 #include "common/config-manager.h"
 #include "common/debug.h"
+#include "common/events.h"
 
 #include "terraglyph/art_archive.h"
 #include "terraglyph/character.h"
@@ -254,6 +255,196 @@ void TerraglyphEngine::checkDining() {
 		c->loadKeys(ini2);
 		out += Common::String::format("; after a visit: MariaMoviePlayed=%s; loaded: played %d", a.c_str(), c->isMoviePlayed() ? 1 : 0);
 		debugC(3, kDebugScript, "dining check profile: %s", out.c_str());
+	}
+
+	// -----------------------------------------------------------------------
+	// The room played through the engine's event path (WP-121): mouse moves,
+	// the button down and up, as the run loop takes them.
+	{
+		auto ev = [&](Common::EventType type, const Common::Point &p) {
+			Common::Event e;
+			e.type = type;
+			e.mouse = p;
+			handleEvent(e);
+		};
+		// A point on @p target: the 3-pixel grid first, then every pixel.
+		auto pointOn = [&](int target) {
+			for (int stepBy = 3; stepBy >= 1; stepBy -= 2)
+				for (int y = 0; y < 480; y += stepBy)
+					for (int x = 0; x < 640; x += stepBy)
+						if (target >= 0 && _currentRoom->hitTest(x, y) == target)
+							return Common::Point(x, y);
+			return Common::Point(-1, -1);
+		};
+		auto drawn = [&]() { return _currentRoom->getCursorAnim().empty() ? Common::String("-") : _currentRoom->getCursorAnim(); };
+		auto hoverOn = [&](int target) {
+			const Common::Point p = pointOn(target);
+			if (p.x < 0)
+				return Common::String("none");
+			ev(Common::EVENT_MOUSEMOVE, p);
+			return drawn();
+		};
+		auto clickAt = [&](const Common::Point &p) {
+			ev(Common::EVENT_MOUSEMOVE, p);
+			ev(Common::EVENT_LBUTTONDOWN, p);
+			ev(Common::EVENT_LBUTTONUP, p);
+		};
+		auto clickOn = [&](int target) {
+			const Common::Point p = pointOn(target);
+			if (p.x < 0)
+				return false;
+			clickAt(p);
+			return true;
+		};
+		auto pastScene = [&]() {
+			for (int t = 0; t < 600 && _script->isBusy(); t++) {
+				tick1();
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+		};
+		// Ticks until the room changes; the first scene seen, skipped as it starts.
+		auto leave = [&]() {
+			Common::String first = "none";
+			for (int t = 0; t < 600; t++) {
+				if (first == "none" && !_script->getScene().empty())
+					first = _script->getScene();
+				if (tick1())
+					return Common::String::format("%s, then %s movie %d", first.c_str(), next.c_str(), movie);
+				if (first == "none" && !_script->getScene().empty())
+					first = _script->getScene();
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+			return Common::String::format("%s, no room change", first.c_str());
+		};
+		// A visit from the room of doors, the room left before the new story.
+		auto visit = [&](bool movieToCome, bool won) {
+			showRoom("ROOM_P11_Room_Of_Doors");
+			story(movieToCome);
+			setGameFlag("MariaPuzzle", won);
+			showRoom("ROOM_P11_Room_Of_Doors");
+			_sound->stop();
+			showRoom(kDining);
+		};
+
+		// The first visit: Maria's movie into her game.
+		visit(true, false);
+		{
+			const bool changed = tick1();
+			debugC(3, kDebugScript, "dining check play movie: first visit: %s %s movie %d", changed ? "to" : "no room change,", next.c_str(), movie);
+		}
+
+		// Again: Maria met, the snack, the hovers.
+		visit(false, false);
+		Character *maria = _script->getCharacter("MARIA");
+		Common::String out = Common::String::format("again: met %d, snacks needed %u, opening '%s' held %d", _inventory->hasMetSuspect("MARIA") ? 1 : 0,
+		                                            _script->getSnacksNeeded(), _script->getOpening().c_str(), _script->isBusy() ? 1 : 0);
+		pastScene();
+		out += Common::String::format("; hover on Maria %s, hotspot 1 %s, hotspot 2 %s, the mug %s, TO_P11 %s, TO_P13 %s, the burger %s",
+		                              maria ? hoverOn(maria->getSprite()).c_str() : "-", hoverOn(find("OBJ_P12_DINING_ROOM_HOTSPOT1")).c_str(),
+		                              hoverOn(find("OBJ_P12_DINING_ROOM_HOTSPOT2")).c_str(), hoverOn(find("OBJ_P12_DINING_ROOM_MUG")).c_str(),
+		                              hoverOn(find("OBJ_P12_TO_P11")).c_str(), hoverOn(find("OBJ_P12_TO_P13")).c_str(), hoverOn(find("OBJ_INV_BURGER")).c_str());
+		debugC(3, kDebugScript, "dining check play entry: %s", out.c_str());
+		{
+			static const char *const kPointed[] = { "OBJ_MARIA", "OBJ_P12_DINING_ROOM_HOTSPOT2", "OBJ_P12_DINING_ROOM_MUG", "OBJ_P12_TO_P11", "OBJ_P12_TO_P13" };
+			Common::String points;
+			for (uint i = 0; i < ARRAYSIZE(kPointed); i++) {
+				const Common::Point p = pointOn(find(kPointed[i]));
+				points += Common::String::format("%s%s %d,%d", i ? "; " : "", kPointed[i] + 4, p.x, p.y);
+			}
+			debugC(3, kDebugScript, "dining check play points: %s", points.c_str());
+		}
+
+		// Maria clicked with the arrow, her game not won: to her game.
+		clickOn(maria ? maria->getSprite() : -1);
+		debugC(3, kDebugScript, "dining check play maria: %s", leave().c_str());
+
+		// Hotspot 2: the five scared.
+		visit(false, false);
+		pastScene();
+		{
+			clickOn(find("OBJ_P12_DINING_ROOM_HOTSPOT2"));
+			static const char *const kGang[] = { "DAPHNE", "SHAGGY", "SCOOBY", "FRED", "VELMA" };
+			int at = -1, scared = 0;
+			for (int t = 1; t <= 10 && at < 0; t++) {
+				tick1();
+				int n = 0;
+				for (uint g = 0; g < ARRAYSIZE(kGang); g++) {
+					Character *ch = _script->getCharacter(kGang[g]);
+					n += ch && ch->getState() == Character::kStateScared ? 1 : 0;
+				}
+				if (n) {
+					at = t;
+					scared = n;
+				}
+			}
+			debugC(3, kDebugScript, "dining check play hotspot: scared at tick %d, %d of 5", at, scared);
+		}
+
+		// The mug: to the KST.
+		visit(false, false);
+		pastScene();
+		clickOn(find("OBJ_P12_DINING_ROOM_MUG"));
+		debugC(3, kDebugScript, "dining check play mug: %s", leave().c_str());
+
+		// Her game won: 350A_, her clue, GIVES, the thanks.
+		visit(false, true);
+		{
+			const int spot = find("OBJ_P12_DINING_ROOM_HOTSPOT1");
+			const Common::Point spotAt = pointOn(spot);
+			out = Common::String::format("won: scene '%s' held %d, owner %d", _script->getScene().c_str(), _script->isBusy() ? 1 : 0, isClueOwner("MARIA") ? 1 : 0);
+			maria = _script->getCharacter("MARIA");
+			Common::String gives = "never";
+			Common::String went = "-", after = "none";
+			for (int t = 1; t <= 900 && went == "-"; t++) {
+				if (gives != "never" && after == "none" && !_script->getScene().empty())
+					after = _script->getScene();
+				if (_script->isScenePlaying())
+					_script->skip();
+				if (tick1()) {
+					went = Common::String::format("%s movie %d", next.c_str(), movie);
+					break;
+				}
+				if (gives == "never" && maria && maria->getState() == Character::kStateAct) {
+					ev(Common::EVENT_MOUSEMOVE, spotAt);
+					const Common::String cursor = drawn();
+					const bool held = _script->isBusy(), roomBusy = dining()->isBusy();
+					const bool before = _script->isClickablePlaying(spot);
+					clickAt(spotAt);
+					tick1();
+					gives = Common::String::format("at tick %d (%s): held %d, room busy %d, cursor over hotspot 1 %s, hotspot 1 clicked: playing %d then %d", t,
+					                               _currentRoom->getAnim(maria->getSprite()).c_str(), held ? 1 : 0, roomBusy ? 1 : 0, cursor.c_str(), before ? 1 : 0,
+					                               _script->isClickablePlaying(spot) ? 1 : 0);
+				}
+			}
+			out += Common::String::format("; GIVES %s; then scene %s, -> %s", gives.c_str(), after.c_str(), went.c_str());
+			debugC(3, kDebugScript, "dining check play clue: %s", out.c_str());
+		}
+
+		// Her game won and her clue given: the burger.
+		showRoom("ROOM_P11_Room_Of_Doors");
+		story(false);
+		setGameFlag("MariaPuzzle", true);
+		giveClue("MARIA");
+		showRoom("ROOM_P11_Room_Of_Doors");
+		_sound->stop();
+		showRoom(kDining);
+		pastScene();
+		{
+			const int burger = find("OBJ_INV_BURGER");
+			out = Common::String::format("the burger %s, hover %s", sprite(burger).c_str(), hoverOn(burger).c_str());
+			clickOn(burger);
+			Common::String to = "-";
+			for (int t = 0; t < 5 && to == "-"; t++)
+				if (tick1())
+					to = Common::String::format("%s movie %d", next.c_str(), movie);
+			bool had = false;
+			for (uint i = 0; i < Inventory::kSlotCount; i++)
+				had = had || _inventory->getSlot(i) == "OBJ_INV_BURGER";
+			out += Common::String::format("; clicked: -> %s, in a slot %d", to.c_str(), had ? 1 : 0);
+			debugC(3, kDebugScript, "dining check play burger: %s", out.c_str());
+		}
 	}
 
 	newGameForCheck();
