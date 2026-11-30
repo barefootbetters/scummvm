@@ -24,6 +24,7 @@
 // trace.
 
 #include "common/debug.h"
+#include "common/events.h"
 #include "common/formats/ini-file.h"
 
 #include "terraglyph/art_archive.h"
@@ -276,6 +277,211 @@ void TerraglyphEngine::checkPassages() {
 		tick1();
 		out += Common::String::format("; elsewhere: FinalClue %d, to %s", getGameFlag("FinalClue") ? 1 : 0, next.empty() ? "-" : next.c_str());
 		debugC(3, kDebugScript, "passage check treasury: %s", out.c_str());
+	}
+
+	// -----------------------------------------------------------------------
+	// The rooms played through the engine's event path (WP-127): mouse moves,
+	// the button down and up, as the run loop takes them.
+	{
+		auto ev = [&](Common::EventType type, const Common::Point &p) {
+			Common::Event e;
+			e.type = type;
+			e.mouse = p;
+			handleEvent(e);
+		};
+		// A point on @p target: the 3-pixel grid first, then every pixel.
+		auto pointOn = [&](int target) {
+			for (int stepBy = 3; stepBy >= 1; stepBy -= 2)
+				for (int y = 0; y < 480; y += stepBy)
+					for (int x = 0; x < 640; x += stepBy)
+						if (target >= 0 && _currentRoom->hitTest(x, y) == target)
+							return Common::Point(x, y);
+			return Common::Point(-1, -1);
+		};
+		auto drawn = [&]() { return _currentRoom->getCursorAnim().empty() ? Common::String("-") : _currentRoom->getCursorAnim(); };
+		auto hoverOn = [&](int target) {
+			const Common::Point p = pointOn(target);
+			if (p.x < 0)
+				return Common::String("none");
+			ev(Common::EVENT_MOUSEMOVE, p);
+			return drawn();
+		};
+		auto clickAt = [&](const Common::Point &p) {
+			ev(Common::EVENT_MOUSEMOVE, p);
+			ev(Common::EVENT_LBUTTONDOWN, p);
+			ev(Common::EVENT_LBUTTONUP, p);
+		};
+		auto clickOn = [&](int target) {
+			const Common::Point p = pointOn(target);
+			if (p.x < 0)
+				return false;
+			clickAt(p);
+			return true;
+		};
+		// Each exit's rollover and where it goes.
+		auto exits = [&]() {
+			Common::String r;
+			for (uint s = 0; s < _currentRoom->getSpriteCount(); s++) {
+				const Common::String &to = _currentRoom->getDestination(s);
+				if (to.empty() || _currentRoom->isHidden(s))
+					continue;
+				r += Common::String::format("%s%s %s -> %s", r.empty() ? "" : ", ", _currentRoom->getObjectName(s).c_str(), hoverOn(s).c_str(), to.c_str());
+			}
+			return r.empty() ? Common::String("none") : r;
+		};
+		// Ticks until the room changes; the first scene seen, skipped as it starts.
+		auto leave = [&]() {
+			Common::String first = "none";
+			for (int t = 0; t < 600; t++) {
+				if (first == "none" && !_script->getScene().empty())
+					first = _script->getScene();
+				if (tick1())
+					return Common::String::format("%s, then %s movie %d", first.c_str(), next.c_str(), movie);
+				if (first == "none" && !_script->getScene().empty())
+					first = _script->getScene();
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+			return Common::String::format("%s, no room change", first.c_str());
+		};
+		// A visit from @p from, the room left before the new story.
+		auto visit = [&](const char *from, const char *to) {
+			showRoom(from);
+			story(0);
+			showRoom(from);
+			_sound->stop();
+			showRoom(to);
+		};
+		const Common::Point away(320, 20);
+
+		// The first passage, from the armory's slide.
+		visit("ROOM_P20_Kings_Armory_Slide", kP15);
+		{
+			const Common::String walk = walker();
+			settle();
+			debugC(3, kDebugScript, "passage check play first: from the slide: %s; exits: %s", walk.c_str(), exits().c_str());
+		}
+
+		// The second passage: the fire without snacks, a snack fed through the
+		// toolbar, then enough, and the fire out.
+		visit(kP15, kP19);
+		{
+			settle();
+			const int flame = find(kFlame);
+			Common::String out = Common::String::format("needed %u, the fire %s, Wall_Of_Fire %d, hover %s, snacks %u", _script->getSnacksNeeded(), sprite(flame).c_str(),
+			                                            _sound->isClipPlaying("Secret_2.Wall_Of_Fire") ? 1 : 0, hoverOn(flame).c_str(), _inventory->getSnacks());
+			debugC(3, kDebugScript, "passage check play fire entry: %s; exits: %s", out.c_str(), exits().c_str());
+			_inventory->setSnacks(3);
+			auto fireClicked = [&]() {
+				clickOn(flame);
+				const bool changed = tick1();
+				const Common::String r = Common::String::format("'%s' held %d, flashing %d, burning %d, room change %d", _script->getScene().c_str(), _script->isBusy() ? 1 : 0,
+				                                                _inventory->isSnackFlashing() ? 1 : 0, passage2()->isFlameActive() ? 1 : 0, changed ? 1 : 0);
+				quietScene();
+				return r;
+			};
+			// The snack box (the toolbar opened first), then Scooby.
+			auto feedScooby = [&]() {
+				for (int t = 0; t < 200 && _inventory->getState() != Inventory::kStateParked && _inventory->getState() != Inventory::kStateOpen; t++)
+					tick1();
+				if (_inventory->getState() == Inventory::kStateParked) {
+					clickOn(_inventory->getVanSprite());
+					for (int t = 0; t < 200 && _inventory->getState() != Inventory::kStateOpen; t++)
+						tick1();
+				}
+				// The toolbar takes a click in its own tick (0x431130).
+				clickOn(_inventory->getSnackBoxSprite());
+				tick1();
+				const Common::String cursor = _inventory->getCursor();
+				Character *scooby = _script->getCharacter("SCOOBY");
+				clickOn(scooby ? scooby->getSprite() : -1);
+				tick1();
+				const Common::String r = Common::String::format("cursor %s, Scooby %s, snacks %u, given here %u", cursor.c_str(),
+				                                                scooby ? _currentRoom->getAnim(scooby->getSprite()).c_str() : "-", _inventory->getSnacks(),
+				                                                _script->getMemory(kP19).snacksGiven);
+				for (int t = 0; t < 600 && (_script->isScenePlaying() || (scooby && scooby->getState() != Character::kStateIdle)); t++) {
+					if (_script->isScenePlaying())
+						_script->skip();
+					tick1();
+				}
+				return r;
+			};
+			out = Common::String::format("none given: %s", fireClicked().c_str());
+			out += Common::String::format("; fed: %s", feedScooby().c_str());
+			out += Common::String::format("; clicked: %s", fireClicked().c_str());
+			out += Common::String::format("; fed: %s", feedScooby().c_str());
+			clickOn(flame);
+			out += Common::String::format("; clicked: %s", leave().c_str());
+			_sound->stop();
+			showRoom(kP19);
+			out += Common::String::format("; back: the fire %s, Wall_Of_Fire %d", sprite(find(kFlame)).c_str(), _sound->isClipPlaying("Secret_2.Wall_Of_Fire") ? 1 : 0);
+			debugC(3, kDebugScript, "passage check play fire: %s", out.c_str());
+		}
+
+		// The storage room: the hotspots, then the rope with the arrow.
+		visit(kP15, kP18);
+		{
+			settle();
+			const int rope = find(kRope);
+			const Common::Point ropeAt = pointOn(rope);
+			Common::String out = Common::String::format("the rope %s at %d,%d, hover %s; exits: %s", sprite(rope).c_str(), ropeAt.x, ropeAt.y, hoverOn(rope).c_str(), exits().c_str());
+			static const char *const kSpots[] = { "OBJ_P18_STORAGE_HOTSPOT1", "OBJ_P18_STORAGE_HOTSPOT2", "OBJ_P18_STORAGE_HOTSPOT1" };
+			out += "; the hotspots:";
+			for (uint k = 0; k < ARRAYSIZE(kSpots); k++) {
+				const int s = find(kSpots[k]);
+				const Common::String cursor = hoverOn(s);
+				clickOn(s);
+				tick1();
+				out += Common::String::format(" %s '%s' held %d", cursor.c_str(), _script->getScene().c_str(), _script->isBusy() ? 1 : 0);
+				quietScene();
+			}
+			clickOn(rope);
+			tick1();
+			out += Common::String::format("; the rope clicked: '%s' held %d", _script->getScene().c_str(), _script->isBusy() ? 1 : 0);
+			Character *velma = _script->getCharacter("VELMA");
+			int over = -1, taking = -1, inBar = -1, done = -1;
+			Common::String at, then;
+			for (int t = 0; t <= 2000 && done < 0; t++) {
+				if (over < 0 && _script->isScenePlaying())
+					_script->skip();
+				tick1();
+				if (over < 0 && !_script->isScenePlaying()) {
+					over = t;
+					ev(Common::EVENT_MOUSEMOVE, Common::Point(away.x + (t & 1), away.y));
+					at = Common::String::format("pending %d, busy %d, cursor %s", storage()->isTakePending() ? 1 : 0, storage()->isBusy() ? 1 : 0, drawn().c_str());
+					clickOn(rope);
+				}
+				if (over < 0)
+					continue;
+				if (taking < 0 && storage()->isTaking()) {
+					taking = t;
+					then = Common::String::format("%s, Velma_Takes_Rope %d, the rope hidden %d", _currentRoom->getAnim(velma->getSprite()).c_str(),
+					                              _sound->isClipPlaying("Storage.Velma_Takes_Rope") ? 1 : 0, rope >= 0 && _currentRoom->isHidden(rope) ? 1 : 0);
+				}
+				if (inBar < 0 && _inventory->hasItem(kRope))
+					inBar = t;
+				if (taking >= 0 && !storage()->isTakePending())
+					done = t;
+			}
+			ev(Common::EVENT_MOUSEMOVE, away);
+			out += Common::String::format("; the line over: %s; Velma at tick %d (%s); in the toolbar at tick %d; done at tick %d, busy %d, cursor %s", at.c_str(),
+			                              taking < 0 ? -1 : taking - over, then.c_str(), inBar < 0 ? -1 : inBar - over, done < 0 ? -1 : done - over,
+			                              storage()->isBusy() ? 1 : 0, drawn().c_str());
+			debugC(3, kDebugScript, "passage check play storage: %s", out.c_str());
+		}
+
+		// The treasury: the Princess hovered and clicked.
+		visit(kP19, kP16);
+		{
+			settle();
+			Character *princess = _script->getCharacter("PRINCESS");
+			const int s = princess ? princess->getSprite() : -1;
+			Common::String out = Common::String::format("hover on the Princess %s; exits: %s", hoverOn(s).c_str(), exits().c_str());
+			clickOn(s);
+			const Common::String went = leave();
+			out += Common::String::format("; clicked: %s, FinalClue %d", went.c_str(), getGameFlag("FinalClue") ? 1 : 0);
+			debugC(3, kDebugScript, "passage check play treasury: %s", out.c_str());
+		}
 	}
 	_checking = false;
 }
