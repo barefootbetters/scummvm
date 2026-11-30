@@ -108,6 +108,7 @@ protected:
 	void setMIDISettingsState(bool enabled);
 	void setMT32SettingsState(bool enabled);
 	void setVolumeSettingsState(bool enabled);
+	void setControlSettingsState(bool enabled);
 	void setSubtitleSettingsState(bool enabled);
 
 	void enableShaderControls(bool enabled);

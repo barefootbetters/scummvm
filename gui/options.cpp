@@ -961,22 +961,29 @@ void OptionsDialog::apply() {
 	}
 
 	// Control options
+	// A game's own values are stored even when they equal the global ones,
+	// so that the override stays set
+	const bool gameDomain = (_domain != Common::ConfigManager::kApplicationDomain);
 	if (_enableControlSettings) {
-		if (g_system->hasFeature(OSystem::kFeatureTouchpadMode)) {
+		if (_touchpadCheckbox && g_system->hasFeature(OSystem::kFeatureTouchpadMode)) {
 			if (ConfMan.getBool("touchpad_mouse_mode", _domain) != _touchpadCheckbox->getState()) {
 				g_system->setFeatureState(OSystem::kFeatureTouchpadMode, _touchpadCheckbox->getState());
 			}
 		}
-		if (g_system->hasFeature(OSystem::kFeatureKbdMouseSpeed)) {
-			if (ConfMan.getInt("kbdmouse_speed", _domain) != _kbdMouseSpeedSlider->getValue()) {
+		if (_kbdMouseSpeedSlider && g_system->hasFeature(OSystem::kFeatureKbdMouseSpeed)) {
+			if (gameDomain || ConfMan.getInt("kbdmouse_speed", _domain) != _kbdMouseSpeedSlider->getValue()) {
 				ConfMan.setInt("kbdmouse_speed", _kbdMouseSpeedSlider->getValue(), _domain);
 			}
 		}
-		if (g_system->hasFeature(OSystem::kFeatureJoystickDeadzone)) {
-			if (ConfMan.getInt("joystick_deadzone", _domain) != _joystickDeadzoneSlider->getValue()) {
+		if (_joystickDeadzoneSlider && g_system->hasFeature(OSystem::kFeatureJoystickDeadzone)) {
+			if (gameDomain || ConfMan.getInt("joystick_deadzone", _domain) != _joystickDeadzoneSlider->getValue()) {
 				ConfMan.setInt("joystick_deadzone", _joystickDeadzoneSlider->getValue(), _domain);
 			}
 		}
+	} else if (gameDomain && (_kbdMouseSpeedSlider || _joystickDeadzoneSlider)) {
+		// The game's Control tab doesn't override the global settings
+		ConfMan.removeKey("kbdmouse_speed", _domain);
+		ConfMan.removeKey("joystick_deadzone", _domain);
 	}
 
 	// Volume options
@@ -1416,6 +1423,22 @@ void OptionsDialog::setVolumeSettingsState(bool enabled) {
 	_muteCheckbox->setEnabled(enabled);
 }
 
+void OptionsDialog::setControlSettingsState(bool enabled) {
+	_enableControlSettings = enabled;
+
+	if (_kbdMouseSpeedSlider) {
+		_kbdMouseSpeedDesc->setEnabled(enabled);
+		_kbdMouseSpeedSlider->setEnabled(enabled);
+		_kbdMouseSpeedLabel->setEnabled(enabled);
+	}
+
+	if (_joystickDeadzoneSlider) {
+		_joystickDeadzoneDesc->setEnabled(enabled);
+		_joystickDeadzoneSlider->setEnabled(enabled);
+		_joystickDeadzoneLabel->setEnabled(enabled);
+	}
+}
+
 void OptionsDialog::setSubtitleSettingsState(bool enabled) {
 	bool ena;
 	_enableSubtitleSettings = enabled;
@@ -1438,8 +1461,9 @@ void OptionsDialog::setSubtitleSettingsState(bool enabled) {
 }
 
 void OptionsDialog::addControlControls(GuiObject *boss, const Common::String &prefix) {
-	// Touchpad Mouse mode
-	if (g_system->hasFeature(OSystem::kFeatureTouchpadMode))
+	// Touchpad Mouse mode. It switches a backend feature for every game at
+	// once, and isn't stored per game, so only the global options have it.
+	if (g_system->hasFeature(OSystem::kFeatureTouchpadMode) && _domain == Common::ConfigManager::kApplicationDomain)
 		_touchpadCheckbox = new CheckboxWidget(boss, prefix + "grTouchpadCheckbox", _("Touchpad mouse mode"));
 
 	// Keyboard and joystick mouse speed
