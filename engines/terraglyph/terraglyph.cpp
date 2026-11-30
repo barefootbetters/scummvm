@@ -1624,10 +1624,16 @@ bool TerraglyphEngine::showRoom(const Common::String &name) {
 
 	// The signed-in player's profile is written as each game room starts.
 	// (When the original writes <name>.sav, game vtable +0x54, isn't
-	// traced.)
+	// traced.) Not while the player's own save loads: it holds this state
+	// already, and writing it would change the file under the load, which
+	// reads the save's header once the room is up.
 	if (!isMenuRoom(name) && _playerSlot >= 0 && !_checking && _inventory) {
-		const Common::Error err = saveGameState(_playerSlot, _playerName);
-		debugC(1, kDebugScript, "player %s saved in slot %d: %s", _playerName.c_str(), _playerSlot, err.getDesc().c_str());
+		if (_loadingSave) {
+			debugC(1, kDebugScript, "player %s not saved in slot %d: the slot is loading", _playerName.c_str(), _playerSlot);
+		} else {
+			const Common::Error err = saveGameState(_playerSlot, _playerName);
+			debugC(1, kDebugScript, "player %s saved in slot %d: %s", _playerName.c_str(), _playerSlot, err.getDesc().c_str());
+		}
 	}
 	return true;
 }
