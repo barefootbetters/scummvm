@@ -326,9 +326,11 @@ void RoomOfDoorsRoom::tick() {
 	// 0x415AB0, after the base tick: the Jester; then the dining room's door
 	// tried: once Velma is idle, no scene plays and the opening is done, she
 	// tries it (OBJ_VELMA_P11_DOOR_LOCKED, with Velma_Door_Locked); input is
-	// held meanwhile; Velma idle again: Room_of_Doors.130B_, blocking, and
-	// input back. 0x437540 restarts the tick clock, which the fork doesn't
-	// keep.
+	// held meanwhile; Velma idle again: Room_of_Doors.130B_. 0x40B400 starts
+	// it blocking, but the same tick shows the cursor at once (0x435EF0 with
+	// 0) and gives input back (game +0x24 = 0), so it plays with input on: a
+	// scene that doesn't block here. 0x437540 restarts the tick clock, which
+	// the fork doesn't keep.
 	_jester.tick(_engine);
 	if (!_locked)
 		return;
@@ -340,7 +342,7 @@ void RoomOfDoorsRoom::tick() {
 		_velma = true;
 	}
 	if (_velma && velma && velma->getState() == Character::kStateIdle) {
-		script.startScene("Room_of_Doors.130B_", true);
+		script.startScene("Room_of_Doors.130B_", false);
 		_velma = false;
 		_locked = false;
 	}

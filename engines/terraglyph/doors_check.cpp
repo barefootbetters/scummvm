@@ -21,6 +21,7 @@
 
 #include "common/config-manager.h"
 #include "common/debug.h"
+#include "common/events.h"
 
 #include "terraglyph/art_archive.h"
 #include "terraglyph/character.h"
@@ -337,6 +338,194 @@ void TerraglyphEngine::checkDoors() {
 		ini.getKey("ThroneScene", kDoors, b);
 		ini.getKey("JesterIntro", kDoors, d);
 		debugC(3, kDebugScript, "doors check profile: a new game: Crying=%s ThroneScene=%s JesterIntro=%s", a.c_str(), b.c_str(), d.c_str());
+	}
+
+	// -----------------------------------------------------------------------
+	// The room played through the engine's event path (WP-118): mouse moves,
+	// the button down and up, as the run loop takes them.
+	{
+		auto ev = [&](Common::EventType type, const Common::Point &p) {
+			Common::Event e;
+			e.type = type;
+			e.mouse = p;
+			handleEvent(e);
+		};
+		// A point on @p target: the 3-pixel grid first, then every pixel.
+		auto pointOn = [&](int target) {
+			for (int stepBy = 3; stepBy >= 1; stepBy -= 2)
+				for (int y = 0; y < 480; y += stepBy)
+					for (int x = 0; x < 640; x += stepBy)
+						if (target >= 0 && _currentRoom->hitTest(x, y) == target)
+							return Common::Point(x, y);
+			return Common::Point(-1, -1);
+		};
+		auto drawn = [&]() { return _currentRoom->getCursorAnim().empty() ? Common::String("-") : _currentRoom->getCursorAnim(); };
+		auto hoverOn = [&](int target) {
+			const Common::Point p = pointOn(target);
+			if (p.x < 0)
+				return Common::String("none");
+			ev(Common::EVENT_MOUSEMOVE, p);
+			return drawn();
+		};
+		auto clickAt = [&](const Common::Point &p) {
+			ev(Common::EVENT_MOUSEMOVE, p);
+			ev(Common::EVENT_LBUTTONDOWN, p);
+			ev(Common::EVENT_LBUTTONUP, p);
+		};
+		auto clickOn = [&](int target) {
+			const Common::Point p = pointOn(target);
+			if (p.x < 0)
+				return false;
+			clickAt(p);
+			return true;
+		};
+		auto pastScene = [&]() {
+			for (int t = 0; t < 600 && _script->isBusy(); t++) {
+				tick1();
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+		};
+		// Ticks until the room changes; the first scene seen, skipped as it starts.
+		auto leave = [&]() {
+			Common::String first = "none";
+			for (int t = 0; t < 600; t++) {
+				if (first == "none" && !_script->getScene().empty())
+					first = _script->getScene();
+				if (tick1())
+					return Common::String::format("%s, then %s movie %d", first.c_str(), next.c_str(), movie);
+				if (first == "none" && !_script->getScene().empty())
+					first = _script->getScene();
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+			return Common::String::format("%s, no room change", first.c_str());
+		};
+		auto fromTown = [&](bool duster) {
+			story(duster);
+			showRoom(kTown);
+			_sound->stop();
+			showRoom(kDoors);
+		};
+
+		// Entry from the town; the hovers.
+		fromTown(false);
+		RoomOfDoorsRoom *c = doors();
+		Common::String out = Common::String::format("from the town: %s, scream %s, opening '%s' held %d", walker().c_str(), c->getScream().empty() ? "none" : "one",
+		                                            _script->getOpening().c_str(), _script->isBusy() ? 1 : 0);
+		pastScene();
+		out += Common::String::format("; after it, hover on TO_P12 %s, TO_P10 %s, TO_P20 %s, TO_P04 %s, hotspot 1 %s; door %s, Jester %s",
+		                              hoverOn(find("OBJ_P11_TO_P12")).c_str(), hoverOn(find("OBJ_P11_TO_P10")).c_str(), hoverOn(find("OBJ_P11_TO_P20")).c_str(),
+		                              hoverOn(find("OBJ_P11_TO_P04")).c_str(), hoverOn(find("OBJ_P11_ROD_HOTSPOT1")).c_str(),
+		                              sprite(find("OBJ_P11_ROD_DINING_ROOM_DOOR")).c_str(), sprite(find("OBJ_JESTER")).c_str());
+		debugC(3, kDebugScript, "doors check play entry: %s", out.c_str());
+		{
+			static const char *const kPointed[] = { "OBJ_P11_TO_P12", "OBJ_P11_TO_P10", "OBJ_P11_TO_P20", "OBJ_P11_TO_P04", "OBJ_P11_ROD_HOTSPOT1" };
+			Common::String points;
+			for (uint i = 0; i < ARRAYSIZE(kPointed); i++) {
+				const Common::Point p = pointOn(find(kPointed[i]));
+				points += Common::String::format("%s%s %d,%d", i ? "; " : "", kPointed[i] + 8, p.x, p.y);
+			}
+			debugC(3, kDebugScript, "doors check play points: %s", points.c_str());
+		}
+
+		// The way to the dining room, before the duster: the door tried.
+		{
+			const Common::Point at = pointOn(find("OBJ_P11_TO_P12"));
+			const int spot = find("OBJ_P11_ROD_HOTSPOT1");
+			const Common::Point spotAt = pointOn(spot);
+			clickAt(at);
+			Character *velma = _script->getCharacter("VELMA");
+			int tries = -1, scene = -1;
+			Common::String during, then;
+			for (int t = 1; t <= 600 && scene < 0; t++) {
+				if (tick1())
+					then = next;
+				if (tries < 0 && velma->getState() == Character::kStateSpecial) {
+					tries = t;
+					ev(Common::EVENT_MOUSEMOVE, spotAt);
+					during = Common::String::format("locked %d, room busy %d, cursor %s", c->isLocked() ? 1 : 0, c->isBusy() ? 1 : 0, drawn().c_str());
+				}
+				if (scene < 0 && _script->getScene() == "Room_of_Doors.130B_")
+					scene = t;
+			}
+			ev(Common::EVENT_MOUSEMOVE, spotAt);
+			const Common::String cursor130 = drawn();
+			const bool held130 = _script->isBusy(), busy130 = c->isBusy();
+			const bool before = _script->isClickablePlaying(spot);
+			clickAt(spotAt);
+			tick1();
+			out = Common::String::format("TO_P12 at %d,%d clicked: Velma tries it at tick %d (%s); 130B_ at tick %d: held %d, room busy %d, cursor over hotspot 1 %s; "
+			                             "hotspot 1 clicked meanwhile: playing %d, then %d, next %s; room change %s",
+			                             at.x, at.y, tries, during.c_str(), scene, held130 ? 1 : 0, busy130 ? 1 : 0, cursor130.c_str(), before ? 1 : 0,
+			                             _script->isClickablePlaying(spot) ? 1 : 0, _script->getClickableState(spot).c_str(), then.empty() ? "none" : then.c_str());
+			debugC(3, kDebugScript, "doors check play locked: %s", out.c_str());
+		}
+
+		// The ways to the armory and the throne room.
+		fromTown(false);
+		pastScene();
+		clickOn(find("OBJ_P11_TO_P20"));
+		out = Common::String::format("TO_P20: %s", leave().c_str());
+		fromTown(false);
+		pastScene();
+		clickOn(find("OBJ_P11_TO_P10"));
+		out += Common::String::format("; TO_P10: %s, crying %d", leave().c_str(), doors()->isCrying() ? 1 : 0);
+		debugC(3, kDebugScript, "doors check play ways: %s", out.c_str());
+
+		// The duster used, from the dining room: the door, the Jester, the way
+		// to the dining room.
+		story(true);
+		showRoom("ROOM_P12_Dining_Room");
+		_sound->stop();
+		showRoom(kDoors);
+		const Common::String walkIn = walker();
+		pastScene();
+		const int door = find("OBJ_P11_ROD_DINING_ROOM_DOOR");
+		const int toDining = find("OBJ_P11_TO_P12");
+		// Where TO_P12 is alone, and what is hit there with everything shown.
+		Common::String alone = "none";
+		if (toDining >= 0) {
+			Common::Array<uint> hid;
+			for (uint s = 0; s < _currentRoom->getSpriteCount(); s++)
+				if ((int)s != toDining && !_currentRoom->isHidden(s)) {
+					_currentRoom->setHidden(s, true);
+					hid.push_back(s);
+				}
+			const Common::Point p = pointOn(toDining);
+			for (uint s : hid)
+				_currentRoom->setHidden(s, false);
+			if (p.x >= 0) {
+				const int over = _currentRoom->hitTest(p.x, p.y);
+				alone = Common::String::format("at %d,%d, there with all shown %s", p.x, p.y, over >= 0 ? _currentRoom->getObjectName(over).c_str() : "-");
+			}
+		}
+		const Common::Point diningAt = pointOn(toDining);
+		out = Common::String::format("from the dining room: %s; door %s; Jester %s; TO_P12 alone %s; a point on TO_P12 %d,%d", walkIn.c_str(), sprite(door).c_str(),
+		                             sprite(find("OBJ_JESTER")).c_str(), alone.c_str(), diningAt.x, diningAt.y);
+		if (diningAt.x >= 0) {
+			clickAt(diningAt);
+			out += Common::String::format(": %s", leave().c_str());
+		}
+		debugC(3, kDebugScript, "doors check play duster: %s", out.c_str());
+
+		// The Jester's first click: met, and Big Head. The room is left before
+		// the new story, as a new game starts from the menu: leaving keeps the
+		// Jester's introduction (0x4157D0), and the reset clears it (0x4157B0).
+		showRoom(kTown);
+		story(true);
+		_sound->stop();
+		showRoom(kDoors);
+		pastScene();
+		Character *jester = _script->getCharacter("JESTER");
+		const Common::String jesterHover = jester ? hoverOn(jester->getSprite()) : Common::String("-");
+		clickOn(jester ? jester->getSprite() : -1);
+		Common::String to = "-";
+		for (int t = 0; t < 5 && to == "-"; t++)
+			if (tick1())
+				to = next;
+		debugC(3, kDebugScript, "doors check play jester: hover %s; clicked: to %s, '%s' on %s back to %s, met %d", jesterHover.c_str(), to.c_str(),
+		       getBigHeadScene().c_str(), getBigHeadBackground().c_str(), getBigHeadNext().c_str(), _inventory->hasMetSuspect("JESTER") ? 1 : 0);
 	}
 
 	newGameForCheck();
