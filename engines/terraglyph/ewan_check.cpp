@@ -21,10 +21,12 @@
 
 #include "common/config-manager.h"
 #include "common/debug.h"
+#include "common/events.h"
 
 #include "terraglyph/art_archive.h"
 #include "terraglyph/detection.h"
 #include "terraglyph/ewan_rooms.h"
+#include "terraglyph/inventory.h"
 #include "terraglyph/room.h"
 #include "terraglyph/room_class.h"
 #include "terraglyph/room_script.h"
@@ -266,6 +268,178 @@ void TerraglyphEngine::checkEwan() {
 		ewan()->saveKeys(b);
 		out += "; read Question11 alone:" + list(b);
 		debugC(3, kDebugScript, "ewan check keys: %s", out.c_str());
+	}
+
+	// -----------------------------------------------------------------------
+	// The quiz played through the engine's event path (WP-125): mouse moves,
+	// the button down and up, as the run loop takes them.
+	{
+		auto ev = [&](Common::EventType type, const Common::Point &p) {
+			Common::Event e;
+			e.type = type;
+			e.mouse = p;
+			handleEvent(e);
+		};
+		// A point on @p target: the 3-pixel grid first, then every pixel.
+		auto pointOn = [&](int target) {
+			for (int stepBy = 3; stepBy >= 1; stepBy -= 2)
+				for (int y = 0; y < 480; y += stepBy)
+					for (int x = 0; x < 640; x += stepBy)
+						if (target >= 0 && _currentRoom->hitTest(x, y) == target)
+							return Common::Point(x, y);
+			return Common::Point(-1, -1);
+		};
+		auto drawn = [&]() { return _currentRoom->getCursorAnim().empty() ? Common::String("-") : _currentRoom->getCursorAnim(); };
+		auto clickAt = [&](const Common::Point &p) {
+			ev(Common::EVENT_MOUSEMOVE, p);
+			ev(Common::EVENT_LBUTTONDOWN, p);
+			ev(Common::EVENT_LBUTTONUP, p);
+		};
+		// The right answer on each page, 0x411480's list.
+		static const char kRightLetter[] = "BBADBABACAAB";
+		const Common::Point away(320, 20);
+
+		// From the kitchen, page 1: the opening, the reading, free.
+		enterEwan(0, false);
+		{
+			ev(Common::EVENT_MOUSEMOVE, away);
+			const Common::Point b = pointOn(ewan()->getAnswer(1));
+			Common::String out = Common::String::format("entry: opening '%s', held %d, room busy %d, cursor %s, toolbar state %d, B at %d,%d", _script->getOpening().c_str(),
+			                                            _script->isBusy() ? 1 : 0, ewan()->isBusy() ? 1 : 0, drawn().c_str(), (int)_inventory->getState(), b.x, b.y);
+			{
+				Common::String points;
+				for (uint i = 0; i < EwanRoom::kAnswers; i++) {
+					const Common::Point p = pointOn(ewan()->getAnswer(i));
+					points += Common::String::format("%s%c %d,%d", i ? "; " : "", 'A' + i, p.x, p.y);
+				}
+				const Common::Point bd = pointOn(ewan()->getBoard());
+				debugC(3, kDebugScript, "ewan check play points: %s; the board %d,%d", points.c_str(), bd.x, bd.y);
+			}
+			clickAt(b);
+			tick1();
+			out += Common::String::format("; B clicked in the opening: B step %u, answered %u, sound '%s'", _currentRoom->getStep(ewan()->getAnswer(1)), ewan()->getAnsweredCount(),
+			                              ewan()->getCurrent().c_str());
+			_script->skip();
+			Common::String reading;
+			for (uint t = 0; t < 20 && ewan()->getState() < 5; t++) {
+				overTick();
+				ev(Common::EVENT_MOUSEMOVE, Common::Point(away.x + (t & 1), away.y));
+				reading += Common::String::format("%s%d '%s' %s busy %d cursor %s", t ? "; " : "", ewan()->getState(), ewan()->getCurrent().c_str(), steps().c_str(),
+				                                  ewan()->isBusy() ? 1 : 0, drawn().c_str());
+				if (ewan()->getState() == 2) {
+					clickAt(pointOn(ewan()->getAnswer(0)));
+					reading += Common::String::format(" (A clicked: step %u, answered %u)", _currentRoom->getStep(ewan()->getAnswer(0)), ewan()->getAnsweredCount());
+				}
+			}
+			debugC(3, kDebugScript, "ewan check play entry: %s", out.c_str());
+			debugC(3, kDebugScript, "ewan check play reading: %s", reading.c_str());
+		}
+		{
+			overTick();
+			ev(Common::EVENT_MOUSEMOVE, away);
+			Common::String out = Common::String::format("free: state %d, busy %d, cursor %s", ewan()->getState(), ewan()->isBusy() ? 1 : 0, drawn().c_str());
+			ev(Common::EVENT_MOUSEMOVE, pointOn(ewan()->getAnswer(2)));
+			const Common::String overC = drawn();
+			tick1();
+			out += Common::String::format("; on C: cursor %s, %s, sound '%s'", overC.c_str(), steps().c_str(), ewan()->getHoverSound().c_str());
+			int said = -1;
+			for (int t = 2; t <= 100 && said < 0; t++) {
+				tick1();
+				if (_sound->isClipPlaying(ewan()->getHoverSound()))
+					said = t;
+			}
+			out += Common::String::format(", said at tick %d", said);
+			ev(Common::EVENT_MOUSEMOVE, pointOn(ewan()->getBoard()));
+			const Common::String overBoard = drawn();
+			tick1();
+			out += Common::String::format("; on the board: cursor %s, %s, sound '%s', C's playing %d", overBoard.c_str(), steps().c_str(), ewan()->getHoverSound().c_str(),
+			                              _sound->isClipPlaying(ewan()->getAnswerSound(2)) ? 1 : 0);
+			ev(Common::EVENT_MOUSEMOVE, away);
+			tick1();
+			out += Common::String::format("; away: %s, sound '%s'", steps().c_str(), ewan()->getHoverSound().c_str());
+			debugC(3, kDebugScript, "ewan check play hover: %s", out.c_str());
+		}
+
+		// The right answers to the level's count (level 0: 3), each erased.
+		{
+			Common::String out;
+			for (int k = 0; k < 5 && !ewan()->isDone(); k++) {
+				if (ewan()->getState() < 5) {
+					for (uint t = 0; t < 20 && ewan()->getState() < 5; t++)
+						overTick();
+					overTick();
+				}
+				const int q = ewan()->getQuestion();
+				const int right = kRightLetter[q] - 'A';
+				const int ans = ewan()->getAnswer(right);
+				clickAt(pointOn(ans));
+				ev(Common::EVENT_MOUSEMOVE, away);
+				out += Common::String::format("%spage %d, %c: step %u of %u, '%s', erasing %d, eraser shown %d, Erase_Board %d, busy %d, cursor %s", k ? "; " : "", q + 1, 'A' + right,
+				                              _currentRoom->getStep(ans), _currentRoom->getStepCount(ans), ewan()->getCurrent().c_str(), ewan()->isErasing() ? 1 : 0,
+				                              _currentRoom->isHidden(ewan()->getEraser()) ? 0 : 1, _sound->isClipPlaying("Ewan.Erase_Board") ? 1 : 0, ewan()->isBusy() ? 1 : 0,
+				                              drawn().c_str());
+				const int t = eraseOut();
+				const int nq = ewan()->getQuestion();
+				out += Common::String::format("; erased at tick %d: page %d, answered before %d, eraser hidden %d, state %d", t, nq + 1, ewan()->isAnswered(nq) && nq != q ? 1 : 0,
+				                              _currentRoom->isHidden(ewan()->getEraser()) ? 1 : 0, ewan()->getState());
+			}
+			int shown = 0;
+			for (uint i = 0; i < EwanRoom::kAnswers; i++)
+				shown += _currentRoom->isHidden(ewan()->getAnswer(i)) ? 0 : 1;
+			out += Common::String::format("; %u right: done %d, board hidden %d, answers shown %d", ewan()->getAnsweredCount(), ewan()->isDone() ? 1 : 0,
+			                              _currentRoom->isHidden(ewan()->getBoard()) ? 1 : 0, shown);
+			// The line waited for ends at once (the self-test outruns the mixer).
+			Common::String to = "-";
+			for (int t = 0; t < 5 && to == "-"; t++)
+				if (overTick())
+					to = next;
+			out += Common::String::format("; the line over: -> %s, EwanPuzzle %d", to.c_str(), getGameFlag("EwanPuzzle") ? 1 : 0);
+			showRoom(kKitchen);
+			out += Common::String::format(", left: EwanPuzzle %d", getGameFlag("EwanPuzzle") ? 1 : 0);
+			debugC(3, kDebugScript, "ewan check play right: %s", out.c_str());
+		}
+
+		// Each page's right answer clicked: its step, the line, the erasing.
+		{
+			Common::String out;
+			for (int q = 0; q < (int)EwanRoom::kQuestions; q++) {
+				if (q == 1 || q == 4)
+					continue;
+				enterEwan(q, true);
+				readAll();
+				const int right = kRightLetter[q] - 'A';
+				const int ans = ewan()->getAnswer(right);
+				clickAt(pointOn(ans));
+				out += Common::String::format("%s%d %c: %s step %u of %u, right %d erasing %d", out.empty() ? "" : "; ", q + 1, 'A' + right, _currentRoom->getAnim(ans).c_str(),
+				                              _currentRoom->getStep(ans), _currentRoom->getStepCount(ans), ewan()->isAnswered(q) ? 1 : 0, ewan()->isErasing() ? 1 : 0);
+				_sound->stopClip(ewan()->getCurrent());
+				showRoom(kKitchen);
+			}
+			debugC(3, kDebugScript, "ewan check play pages: %s", out.c_str());
+		}
+
+		// A wrong answer on page 4: two lines, the kitchen, and the page kept.
+		{
+			enterEwan(3, true);
+			readAll();
+			clickAt(pointOn(ewan()->getAnswer(0)));
+			ev(Common::EVENT_MOUSEMOVE, away);
+			Common::String out = Common::String::format("page 4, A: step %u, '%s', wrong %d, busy %d, cursor %s", _currentRoom->getStep(ewan()->getAnswer(0)),
+			                                            ewan()->getCurrent().c_str(), ewan()->isWrong() ? 1 : 0, ewan()->isBusy() ? 1 : 0, drawn().c_str());
+			overTick();
+			out += Common::String::format("; then '%s', done %d", ewan()->getCurrent().c_str(), ewan()->isDone() ? 1 : 0);
+			Common::String to = "-";
+			for (int t = 0; t < 5 && to == "-"; t++)
+				if (overTick())
+					to = next;
+			out += Common::String::format("; -> %s", to.c_str());
+			showRoom(kKitchen);
+			out += Common::String::format("; left: EwanPuzzle %d", getGameFlag("EwanPuzzle") ? 1 : 0);
+			showRoom(kEwanRoom);
+			out += Common::String::format("; back in: page %d", ewan()->getQuestion() + 1);
+			showRoom(kKitchen);
+			debugC(3, kDebugScript, "ewan check play wrong: %s", out.c_str());
+		}
 	}
 
 	newGameForCheck();
