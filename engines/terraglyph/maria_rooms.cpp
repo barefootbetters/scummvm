@@ -196,9 +196,23 @@ bool MariaGameRoom::hidesCursor() const {
 }
 
 bool MariaGameRoom::click(int sprite) {
-	// The items read the button coming up (game +0x20 bit 4) in their
-	// updates; the fork's click is the button going down. A click on an
-	// item, or anywhere while one is carried, is the game's.
+	// The press does nothing to the items: they read the button coming up
+	// (release()). A press on an item, or anywhere while one is carried, is
+	// still the game's, so nothing else takes it.
+	if (hidesCursor())
+		return true;
+	for (uint i = 0; i < _items.size(); i++) {
+		if (_items[i].sprite == sprite)
+			return true;
+	}
+	return false;
+}
+
+bool MariaGameRoom::release(int sprite) {
+	// 0x427CD0 reads game +0x20 bit 4, the button come up this frame, with
+	// the sprite under the mouse then (+0x08): an item is taken on the
+	// release over it, and let go on the next release anywhere. A drag that
+	// ends off the item takes nothing.
 	_click = true;
 	_clicked = sprite;
 	if (hidesCursor())

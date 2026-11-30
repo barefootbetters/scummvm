@@ -54,6 +54,12 @@ public:
 	virtual void tick() {}
 	/** A click on @p sprite (-1 for none), before the engine's own handling. Returns true if taken. */
 	virtual bool click(int sprite) { return false; }
+	/**
+	 * The button came up over @p sprite (-1 for none): game +0x20 bit 4, with
+	 * the sprite's +0x08, which some rooms' sprites read where most take the
+	 * press. Returns true if taken.
+	 */
+	virtual bool release(int sprite) { return false; }
 	/** A key that skips (the original's input slots 4 and 5). Returns true if taken. */
 	virtual bool skip() { return false; }
 	/** A typed key (ASCII, or a keycode with no character). Returns true if taken. */
