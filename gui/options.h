@@ -108,6 +108,9 @@ protected:
 	void setMIDISettingsState(bool enabled);
 	void setMT32SettingsState(bool enabled);
 	void setVolumeSettingsState(bool enabled);
+	void setControlSettingsState(bool enabled);
+	/** Store the Control tab's values in the domain, even those equal to the ones it inherits. */
+	void storeControlSettings();
 	void setSubtitleSettingsState(bool enabled);
 
 	void enableShaderControls(bool enabled);

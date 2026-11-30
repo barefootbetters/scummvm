@@ -365,6 +365,18 @@ ConfigDialog::ConfigDialog() :
 	}
 
 	//
+	// The Control tab: the pointer speed and joystick deadzone for this game,
+	// where the backend has them and the theme lays the tab out
+	//
+
+	if ((g_system->hasFeature(OSystem::kFeatureKbdMouseSpeed) ||
+		 g_system->hasFeature(OSystem::kFeatureJoystickDeadzone)) &&
+		g_gui.xmlEval()->hasDialog("GlobalConfig_Control")) {
+		tab->addTab(_("Control"), "GlobalConfig_Control");
+		addControlControls(tab, "GlobalConfig_Control.");
+	}
+
+	//
 	// The Keymap tab
 	//
 
