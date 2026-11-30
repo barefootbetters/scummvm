@@ -1381,8 +1381,12 @@ bool GridWidget::handleKeyDown(Common::KeyState state) {
 	if (state.keycode == Common::KEYCODE_RETURN || state.keycode == Common::KEYCODE_KP_ENTER) {
 		if (!_selectedEntry)
 			return false;
-		// Return starts the selected entry, as a double click does
-		sendCommand(kItemDoubleClickedCmd, _selectedEntry->entryID);
+		// Return opens the selected entry's tray, as a click does, so that its
+		// saves and options can be reached from the keyboard too; the tray's
+		// Play starts it
+		draw();
+		openTrayAtSelected();
+		sendCommand(kItemClicked, _selectedEntry ? _selectedEntry->entryID : 0);
 		return true;
 	}
 
