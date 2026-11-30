@@ -960,9 +960,8 @@ void OptionsDialog::apply() {
 			g_system->applyBackendSettings();
 	}
 
-	// Control options
-	// A game's own values are stored even when they equal the global ones,
-	// so that the override stays set
+	// Control options. A value is stored only when it changes, so that a
+	// game's options don't pin the global value for that game.
 	const bool gameDomain = (_domain != Common::ConfigManager::kApplicationDomain);
 	if (_enableControlSettings) {
 		if (_touchpadCheckbox && g_system->hasFeature(OSystem::kFeatureTouchpadMode)) {
@@ -971,12 +970,12 @@ void OptionsDialog::apply() {
 			}
 		}
 		if (_kbdMouseSpeedSlider && g_system->hasFeature(OSystem::kFeatureKbdMouseSpeed)) {
-			if (gameDomain || ConfMan.getInt("kbdmouse_speed", _domain) != _kbdMouseSpeedSlider->getValue()) {
+			if (ConfMan.getInt("kbdmouse_speed", _domain) != _kbdMouseSpeedSlider->getValue()) {
 				ConfMan.setInt("kbdmouse_speed", _kbdMouseSpeedSlider->getValue(), _domain);
 			}
 		}
 		if (_joystickDeadzoneSlider && g_system->hasFeature(OSystem::kFeatureJoystickDeadzone)) {
-			if (gameDomain || ConfMan.getInt("joystick_deadzone", _domain) != _joystickDeadzoneSlider->getValue()) {
+			if (ConfMan.getInt("joystick_deadzone", _domain) != _joystickDeadzoneSlider->getValue()) {
 				ConfMan.setInt("joystick_deadzone", _joystickDeadzoneSlider->getValue(), _domain);
 			}
 		}
@@ -1437,6 +1436,13 @@ void OptionsDialog::setControlSettingsState(bool enabled) {
 		_joystickDeadzoneSlider->setEnabled(enabled);
 		_joystickDeadzoneLabel->setEnabled(enabled);
 	}
+}
+
+void OptionsDialog::storeControlSettings() {
+	if (_kbdMouseSpeedSlider)
+		ConfMan.setInt("kbdmouse_speed", _kbdMouseSpeedSlider->getValue(), _domain);
+	if (_joystickDeadzoneSlider)
+		ConfMan.setInt("joystick_deadzone", _joystickDeadzoneSlider->getValue(), _domain);
 }
 
 void OptionsDialog::setSubtitleSettingsState(bool enabled) {

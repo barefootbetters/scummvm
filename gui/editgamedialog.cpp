@@ -619,6 +619,12 @@ void EditGameDialog::apply() {
 		ConfMan.setInt("hotspot_key_mode", _hotspotKeyModePopUp->getSelectedTag(), _domain);
 
 	OptionsDialog::apply();
+
+	// With the override ticked, the game keeps its own control settings even
+	// where they equal the global ones, which apply() leaves alone, so that
+	// the override stays ticked
+	if (_globalControlOverride && _globalControlOverride->getState())
+		storeControlSettings();
 }
 
 void EditGameDialog::handleCommand(CommandSender *sender, uint32 cmd, uint32 data) {
