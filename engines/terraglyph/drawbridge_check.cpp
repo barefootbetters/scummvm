@@ -21,6 +21,7 @@
 
 #include "common/config-manager.h"
 #include "common/debug.h"
+#include "common/events.h"
 
 #include "terraglyph/art_archive.h"
 #include "terraglyph/character.h"
@@ -359,6 +360,138 @@ void TerraglyphEngine::checkDrawbridge() {
 		}
 		out += Common::String::format("; 199 visits screaming, screams seen%s; 1 not screaming, no scream %u", s.c_str(), none);
 		debugC(3, kDebugScript, "drawbridge check town: %s", out.c_str());
+	}
+
+	// -----------------------------------------------------------------------
+	// The drawbridge played through the engine's event path (WP-117): mouse
+	// moves, the button down and up, as the run loop takes them.
+	{
+		auto ev = [&](Common::EventType type, const Common::Point &p) {
+			Common::Event e;
+			e.type = type;
+			e.mouse = p;
+			handleEvent(e);
+		};
+		// A point on @p target: the 3-pixel grid first, then every pixel.
+		auto pointOn = [&](int target) {
+			for (int stepBy = 3; stepBy >= 1; stepBy -= 2)
+				for (int y = 0; y < 480; y += stepBy)
+					for (int x = 0; x < 640; x += stepBy)
+						if (target >= 0 && _currentRoom->hitTest(x, y) == target)
+							return Common::Point(x, y);
+			return Common::Point(-1, -1);
+		};
+		auto hoverOn = [&](int target) {
+			const Common::Point p = pointOn(target);
+			if (p.x < 0)
+				return Common::String("none");
+			ev(Common::EVENT_MOUSEMOVE, p);
+			return _currentRoom->getCursorAnim().empty() ? Common::String("-") : _currentRoom->getCursorAnim();
+		};
+		auto clickOn = [&](int target) {
+			const Common::Point p = pointOn(target);
+			if (p.x < 0)
+				return false;
+			ev(Common::EVENT_MOUSEMOVE, p);
+			ev(Common::EVENT_LBUTTONDOWN, p);
+			ev(Common::EVENT_LBUTTONUP, p);
+			return true;
+		};
+		auto pastScene = [&]() {
+			for (int t = 0; t < 600 && _script->isBusy(); t++) {
+				tick1();
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+		};
+		auto lineAfterClick = [&]() {
+			for (int t = 0; t < 3 && _script->getScene().empty(); t++)
+				tick1();
+			return _script->getScene().empty() ? Common::String("none") : _script->getScene();
+		};
+		static const int kOneOff[4] = { 1, 2, 3, 3 };
+
+		// Entry from the town, the opening run out; the hovers.
+		enterDB(kOneOff, kTown);
+		DrawbridgeRoom *c = db();
+		Character *velma = _script->getCharacter("VELMA");
+		Common::String out = Common::String::format("from the town: Velma state %d, opening '%s' held %d", velma ? velma->getState() : -1,
+		                                            _script->getOpening().c_str(), _script->isBusy() ? 1 : 0);
+		pastScene();
+		const int sign = find("OBJ_INV_1428_SIGN");
+		out += Common::String::format("; after it, hover on flag 1 %s, banner 1 %s, the door %s, the sign %s, Velma %s; way out %s", hoverOn(c->getFlag(0).sprite).c_str(),
+		                              hoverOn(c->getBanner(0)).c_str(), hoverOn(c->getDoor()).c_str(), hoverOn(sign).c_str(),
+		                              velma ? hoverOn(velma->getSprite()).c_str() : "-", sprite(find("OBJ_P01_TO_P04"), false).c_str());
+		debugC(3, kDebugScript, "drawbridge check play entry: %s", out.c_str());
+		Common::String points;
+		for (uint i = 0; i < 4; i++) {
+			const Common::Point p = pointOn(c->getFlag(i).sprite);
+			points += Common::String::format("flag %u %d,%d; ", i + 1, p.x, p.y);
+		}
+		const Common::Point signAt = pointOn(sign), doorAt = pointOn(c->getDoor()), bannerAt = pointOn(c->getBanner(0));
+		debugC(3, kDebugScript, "drawbridge check play points: %sthe sign %d,%d; the door %d,%d; banner 1 %d,%d", points.c_str(), signAt.x, signAt.y, doorAt.x, doorAt.y,
+		       bannerAt.x, bannerAt.y);
+
+		// Flag 4 clicked: the puzzle done, the fanfare, the drawbridge down.
+		c->clearSounds();
+		const int flag4 = c->getFlag(3).sprite;
+		out = Common::String::format("flag 4 clicked %d:", clickOn(flag4) ? 1 : 0);
+		int last = c->getFlag(3).state;
+		uint t = 1;
+		for (; t <= 300 && !c->isPuzzleDone(); t++) {
+			tick1();
+			if (c->getFlag(3).state != last) {
+				last = c->getFlag(3).state;
+				out += Common::String::format(" %d at %u", last, t);
+			}
+		}
+		const int way = find("OBJ_P01_TO_P04");
+		out += Common::String::format("; done at tick %u: hover on flag 1 %s; way out %s, hover %s; fanfare %s, door mode %d", t - 1, hoverOn(c->getFlag(0).sprite).c_str(),
+		                              sprite(way, false).c_str(), hoverOn(way).c_str(), c->getFanfare().c_str(), _currentRoom->getMode(c->getDoor()));
+		_sound->stopClip("Drawbridge.Flag_Fanfare.2");
+		c->clearSounds();
+		tick1();
+		out += Common::String::format("; the fanfare stopped: door mode %d, sounds %s, scene '%s' held %d, cursor over the way out %s", _currentRoom->getMode(c->getDoor()),
+		                              c->getSounds().c_str(), _script->getScene().c_str(), _script->isBusy() ? 1 : 0, hoverOn(way).c_str());
+		pastScene();
+		const int before = c->getFlag(0).state;
+		clickOn(c->getFlag(0).sprite);
+		for (int k = 0; k < 5; k++)
+			tick1();
+		out += Common::String::format("; flag 1 clicked after: state %d to %d", before, c->getFlag(0).state);
+		debugC(3, kDebugScript, "drawbridge check play solve: %s", out.c_str());
+
+		// The sign, three clicks, each let rest.
+		out.clear();
+		for (int k = 0; k < 3; k++) {
+			clickOn(find("OBJ_INV_1428_SIGN"));
+			const Common::String line = lineAfterClick();
+			out += Common::String::format("%s%s held %d", k ? ", " : "", line.c_str(), _script->isBusy() ? 1 : 0);
+			if (_script->isScenePlaying())
+				_script->skip();
+			for (int r = 0; r < 120; r++)
+				tick1();
+		}
+		debugC(3, kDebugScript, "drawbridge check play sign: %s", out.c_str());
+
+		// The way out: before a snack, then with one.
+		const Common::Point wayAt = pointOn(find("OBJ_P01_TO_P04"));
+		clickOn(find("OBJ_P01_TO_P04"));
+		const Common::String noSnack = lineAfterClick();
+		out = Common::String::format("a point on OBJ_P01_TO_P04 %d,%d; no snack: %s held %d, snack box flashing %d", wayAt.x, wayAt.y, noSnack.c_str(),
+		                             _script->isBusy() ? 1 : 0, _inventory->isSnackFlashing() ? 1 : 0);
+		pastScene();
+		_script->getMemory(kDB).snacksGiven = 1;
+		clickOn(find("OBJ_P01_TO_P04"));
+		Common::String went = "-";
+		for (int k = 0; k < 600 && went == "-"; k++) {
+			if (tick1())
+				went = Common::String::format("%s movie %d", next.c_str(), movie);
+			else if (_script->isScenePlaying())
+				_script->skip();
+		}
+		out += Common::String::format("; a snack given: -> %s", went.c_str());
+		debugC(3, kDebugScript, "drawbridge check play exit: %s", out.c_str());
 	}
 
 	newGameForCheck();
