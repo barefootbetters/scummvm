@@ -21,6 +21,7 @@
 
 #include "common/config-manager.h"
 #include "common/debug.h"
+#include "common/events.h"
 
 #include "terraglyph/art_archive.h"
 #include "terraglyph/character.h"
@@ -261,6 +262,228 @@ void TerraglyphEngine::checkThrone() {
 		c->loadKeys(ini2);
 		out += Common::String::format("; after a visit: JaneMoviePlayed=%s; loaded: played %d", a.c_str(), c->isJaneMoviePlayed() ? 1 : 0);
 		debugC(3, kDebugScript, "throne check profile: %s", out.c_str());
+	}
+
+	// -----------------------------------------------------------------------
+	// The room played through the engine's event path (WP-120): mouse moves,
+	// the button down and up, as the run loop takes them.
+	{
+		auto ev = [&](Common::EventType type, const Common::Point &p) {
+			Common::Event e;
+			e.type = type;
+			e.mouse = p;
+			handleEvent(e);
+		};
+		// A point on @p target: the 3-pixel grid first, then every pixel.
+		auto pointOn = [&](int target) {
+			for (int stepBy = 3; stepBy >= 1; stepBy -= 2)
+				for (int y = 0; y < 480; y += stepBy)
+					for (int x = 0; x < 640; x += stepBy)
+						if (target >= 0 && _currentRoom->hitTest(x, y) == target)
+							return Common::Point(x, y);
+			return Common::Point(-1, -1);
+		};
+		auto drawn = [&]() { return _currentRoom->getCursorAnim().empty() ? Common::String("-") : _currentRoom->getCursorAnim(); };
+		auto hoverOn = [&](int target) {
+			const Common::Point p = pointOn(target);
+			if (p.x < 0)
+				return Common::String("none");
+			ev(Common::EVENT_MOUSEMOVE, p);
+			return drawn();
+		};
+		auto clickAt = [&](const Common::Point &p) {
+			ev(Common::EVENT_MOUSEMOVE, p);
+			ev(Common::EVENT_LBUTTONDOWN, p);
+			ev(Common::EVENT_LBUTTONUP, p);
+		};
+		auto clickOn = [&](int target) {
+			const Common::Point p = pointOn(target);
+			if (p.x < 0)
+				return false;
+			clickAt(p);
+			return true;
+		};
+		auto pastScene = [&]() {
+			for (int t = 0; t < 600 && _script->isBusy(); t++) {
+				tick1();
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+		};
+		auto lineAfterClick = [&]() {
+			for (int t = 0; t < 3 && _script->getScene().empty(); t++)
+				tick1();
+			return _script->getScene().empty() ? Common::String("none") : _script->getScene();
+		};
+		// The item from the toolbar: the van, then its slot.
+		auto takeFromToolbar = [&](const char *item) {
+			// A click on the van only drives a parked toolbar in; an open or
+			// moving one it would send away.
+			if (_inventory->getState() == Inventory::kStateParked)
+				clickOn(_inventory->getVanSprite());
+			for (int t = 0; t < 200 && _inventory->getState() != Inventory::kStateOpen; t++)
+				tick1();
+			// A few ticks with it open, as a player would take: the ruby's
+			// item isn't hit on the tick the toolbar reaches open.
+			for (int t = 0; t < 3; t++)
+				tick1();
+			for (uint i = 0; i < Inventory::kSlotCount; i++)
+				if (_inventory->getSlot(i) == item)
+					clickOn(_inventory->getItemSprite(i));
+			tick1();
+			return _inventory->getCursor();
+		};
+		// Ticks until the room changes; the first scene seen, skipped as it starts.
+		auto leave = [&]() {
+			Common::String first = "none";
+			for (int t = 0; t < 600; t++) {
+				if (first == "none" && !_script->getScene().empty())
+					first = _script->getScene();
+				if (tick1())
+					return Common::String::format("%s, then %s movie %d", first.c_str(), next.c_str(), movie);
+				if (first == "none" && !_script->getScene().empty())
+					first = _script->getScene();
+				if (_script->isScenePlaying())
+					_script->skip();
+			}
+			return Common::String::format("%s, no room change", first.c_str());
+		};
+		// A visit from the room of doors, the room left first so nothing of a
+		// last visit carries over.
+		auto visit = [&](bool movieToCome) {
+			showRoom("ROOM_P11_Room_Of_Doors");
+			story(movieToCome);
+			showRoom("ROOM_P11_Room_Of_Doors");
+			_sound->stop();
+			showRoom(kThroneRoom);
+		};
+
+		// The first visit: Jane's movie.
+		showRoom("ROOM_P11_Room_Of_Doors");
+		story(true);
+		setGameFlag("Screaming", true);
+		showRoom("ROOM_P11_Room_Of_Doors");
+		_sound->stop();
+		showRoom(kThroneRoom);
+		const bool first = tick1();
+		Common::String out = Common::String::format("first visit: %s %s movie %d, Screaming %s", first ? "to" : "no room change,", next.c_str(), movie,
+		                                            getGameString("Screaming").c_str());
+		debugC(3, kDebugScript, "throne check play movie: %s", out.c_str());
+
+		// Again, the movie played: the walk-in, the opening, the hovers.
+		visit(false);
+		Character *jane = _script->getCharacter("JANE");
+		out = Common::String::format("from the room of doors: %s, opening '%s' held %d", walker().c_str(), _script->getOpening().c_str(), _script->isBusy() ? 1 : 0);
+		pastScene();
+		const int throne = find(kThrone);
+		out += Common::String::format("; hover on Jane %s, the throne %s, hotspot 3 %s, TO_P11 %s, TO_P09 %s, TO_P14 %s, TO_P19 %s",
+		                              jane ? hoverOn(jane->getSprite()).c_str() : "-", hoverOn(throne).c_str(), hoverOn(find("OBJ_P10_THRONE_ROOM_HOTSPOT3")).c_str(),
+		                              hoverOn(find("OBJ_P10_TO_P11")).c_str(), hoverOn(find("OBJ_P10_TO_P09")).c_str(), hoverOn(find("OBJ_P10_TO_P14")).c_str(),
+		                              hoverOn(find("OBJ_P10_TO_P19")).c_str());
+		{
+			static const char *const kPointed[] = { "OBJ_JANE", "OBJ_P10_THRONE_ROOM_THRONE", "OBJ_P10_THRONE_ROOM_HOTSPOT3", "OBJ_P10_TO_P11", "OBJ_P10_TO_P09",
+			                                        "OBJ_P10_TO_P14", "OBJ_P10_TO_P19" };
+			Common::String points;
+			for (uint i = 0; i < ARRAYSIZE(kPointed); i++) {
+				const Common::Point p = pointOn(find(kPointed[i]));
+				points += Common::String::format("%s%s %d,%d", i ? "; " : "", kPointed[i] + 4, p.x, p.y);
+			}
+			debugC(3, kDebugScript, "throne check play points: %s", points.c_str());
+		}
+		debugC(3, kDebugScript, "throne check play entry: %s", out.c_str());
+
+		// Jane: the arrow, then the duster from the toolbar. The duster is
+		// had before the visit: an item added in the room drives the toolbar
+		// in by itself.
+		showRoom("ROOM_P11_Room_Of_Doors");
+		story(false);
+		_inventory->addItem("OBJ_INV_DUSTER");
+		showRoom("ROOM_P11_Room_Of_Doors");
+		_sound->stop();
+		showRoom(kThroneRoom);
+		pastScene();
+		jane = _script->getCharacter("JANE");
+		clickOn(jane ? jane->getSprite() : -1);
+		out = Common::String::format("with the arrow: %s", lineAfterClick().c_str());
+		pastScene();
+		const Common::String cursor = takeFromToolbar("OBJ_INV_DUSTER");
+		const Common::String overJane = jane ? hoverOn(jane->getSprite()) : Common::String("-");
+		_inventory->takeLog();
+		clickOn(jane ? jane->getSprite() : -1);
+		const Common::String janeLine = lineAfterClick();
+		out += Common::String::format("; from the toolbar the cursor %s, over Jane %s; on Jane: %s held %d, duster in a slot %d, ever had %d, cursor %s, wrong-item log '%s'",
+		                              cursor.c_str(), overJane.c_str(), janeLine.c_str(), _script->isBusy() ? 1 : 0, inSlot("OBJ_INV_DUSTER"),
+		                              _inventory->hasItem("OBJ_INV_DUSTER") ? 1 : 0, _inventory->getCursor().c_str(), _inventory->takeLog().c_str());
+		debugC(3, kDebugScript, "throne check play duster: %s", out.c_str());
+
+		// The third hotspot: the gang scared.
+		visit(false);
+		pastScene();
+		{
+			const int h = find("OBJ_P10_THRONE_ROOM_HOTSPOT3");
+			clickOn(h);
+			int scaredAt = -1, scared = 0;
+			static const char *const kGang[] = { "DAPHNE", "SCOOBY", "SHAGGY", "VELMA", "FRED" };
+			for (int t = 1; t <= 60 && scaredAt < 0; t++) {
+				tick1();
+				int n = 0;
+				for (uint g = 0; g < ARRAYSIZE(kGang); g++) {
+					Character *ch = _script->getCharacter(kGang[g]);
+					n += ch && ch->getState() == Character::kStateScared ? 1 : 0;
+				}
+				if (n > 0) {
+					scaredAt = t;
+					scared = n;
+				}
+			}
+			debugC(3, kDebugScript, "throne check play hotspot: scared at tick %d, %d of 5", scaredAt, scared);
+		}
+
+		// The throne: the arrow without the balls; then the balls and the ruby.
+		visit(false);
+		pastScene();
+		clickOn(find(kThrone));
+		const Common::String throneLine = lineAfterClick();
+		out = Common::String::format("no balls, the arrow: %s held %d", throneLine.c_str(), _script->isBusy() ? 1 : 0);
+		pastScene();
+		showRoom("ROOM_P11_Room_Of_Doors");
+		story(false);
+		_inventory->addItem("OBJ_INV_RUBY");
+		balls();
+		showRoom("ROOM_P11_Room_Of_Doors");
+		_sound->stop();
+		showRoom(kThroneRoom);
+		pastScene();
+		const int asks = find(kThrone);
+		out += Common::String::format("; the balls found: throne %s, hover %s", sprite(asks).c_str(), hoverOn(asks).c_str());
+		const Common::String ruby = takeFromToolbar("OBJ_INV_RUBY");
+		const Common::Point throneAt = pointOn(asks);
+		clickAt(throneAt);
+		Common::String to = "-";
+		for (int t = 0; t < 5 && to == "-"; t++)
+			if (tick1())
+				to = Common::String::format("%s movie %d", next.c_str(), movie);
+		out += Common::String::format("; the ruby (cursor %s) on it at %d,%d: -> %s, ruby in a slot %d, cursor %s", ruby.c_str(), throneAt.x, throneAt.y, to.c_str(),
+		                              inSlot("OBJ_INV_RUBY"), _inventory->getCursor().c_str());
+		showRoom(kThroneRoom);
+		pastScene();
+		const int over = throneAt.x >= 0 ? _currentRoom->hitTest(throneAt.x, throneAt.y) : -1;
+		ev(Common::EVENT_MOUSEMOVE, throneAt);
+		out += Common::String::format("; back: throne %s; at the same point %s, cursor %s", sprite(find(kThrone)).c_str(),
+		                              over >= 0 ? _currentRoom->getObjectName(over).c_str() : "-", drawn().c_str());
+		{
+			const int passage = find("OBJ_P10_TO_P19");
+			const Common::Point pp = pointOn(passage);
+			ev(Common::EVENT_MOUSEMOVE, pp);
+			out += Common::String::format("; TO_P19 %s, a point on it %d,%d, cursor there %s", sprite(passage).c_str(), pp.x, pp.y, pp.x >= 0 ? drawn().c_str() : "-");
+		}
+		debugC(3, kDebugScript, "throne check play throne: %s", out.c_str());
+
+		// The way to the first arena.
+		visit(false);
+		pastScene();
+		clickOn(find("OBJ_P10_TO_P09"));
+		debugC(3, kDebugScript, "throne check play exit: TO_P09: %s", leave().c_str());
 	}
 
 	newGameForCheck();
