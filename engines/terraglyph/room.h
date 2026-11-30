@@ -48,6 +48,19 @@ public:
 	/** Game ticks per second (Scooby.exe 0x435BC0: elapsed ms * 36 / 1000). */
 	static const uint kTicksPerSecond = 36;
 
+	// Placement kinds, by the constructor the default placement path picks.
+	enum Kind {
+		kKindLayer,
+		kKindSimple,
+		kKindCharacter,
+		kKindGhost,
+		kKindExit,
+		kKindRequires,
+		kKindInventory,
+		kKindClickable,
+		kKindEngine     // added by the engine: the toolbar
+	};
+
 	/** How a room's class builds a placement it claims (room vtable +0x18). */
 	struct Claim {
 		enum Build {
@@ -152,6 +165,8 @@ public:
 
 	/** A placement the default path built as a clickableobject (0x408DC0). */
 	bool isClickable(uint sprite) const { return _sprites[sprite].kind == kKindClickable; }
+	/** The sprite's placement kind (the debug tools' hit overlay). */
+	Kind getKind(uint sprite) const { return _sprites[sprite].kind; }
 	/** The room's OBJ_GHOST sprite (game +0x1DC), or -1. */
 	int findGhost() const;
 	/** The ANIM name the sprite was last started on. */
@@ -290,19 +305,6 @@ private:
 		uint32 step;
 		uint32 steps;   // step count of the sequence
 		uint32 record;  // sequence record offset in the object block
-	};
-
-	// Placement kinds, by the constructor the default placement path picks.
-	enum Kind {
-		kKindLayer,
-		kKindSimple,
-		kKindCharacter,
-		kKindGhost,
-		kKindExit,
-		kKindRequires,
-		kKindInventory,
-		kKindClickable,
-		kKindEngine     // added by the engine: the toolbar
 	};
 
 	struct Sprite {

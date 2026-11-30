@@ -19,6 +19,8 @@ MODULE_OBJS = \
 	corral_rooms.o \
 	character.o \
 	clues.o \
+	debug_tools.o \
+	debug_tools_check.o \
 	dining_check.o \
 	dining_rooms.o \
 	doors_check.o \

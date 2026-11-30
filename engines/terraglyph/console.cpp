@@ -22,6 +22,8 @@
 #include "terraglyph/console.h"
 #include "terraglyph/art_archive.h"
 #include "terraglyph/inventory.h"
+#include "terraglyph/debug_tools.h"
+#include "terraglyph/room.h"
 #include "terraglyph/terraglyph.h"
 #include "terraglyph/sound.h"
 
@@ -39,6 +41,82 @@ Console::Console() : GUI::Debugger() {
 	registerCmd("inv_add", WRAP_METHOD(Console, Cmd_inventoryAdd));
 	registerCmd("inv_remove", WRAP_METHOD(Console, Cmd_inventoryRemove));
 	registerCmd("profile", WRAP_METHOD(Console, Cmd_profile));
+	registerCmd("game", WRAP_METHOD(Console, Cmd_game));
+	registerCmd("clues", WRAP_METHOD(Console, Cmd_clues));
+	registerCmd("clue", WRAP_METHOD(Console, Cmd_clue));
+	registerCmd("hits", WRAP_METHOD(Console, Cmd_hits));
+}
+
+// The commands that change the game's state go through the debug tools
+// (debug_tools.cpp), as the test_script verbs do.
+
+bool Console::Cmd_game(int argc, const char **argv) {
+	if (argc == 1) {
+		const Common::INIFile::SectionKeyList keys = g_engine->getGameValues();
+		for (Common::INIFile::SectionKeyList::const_iterator it = keys.begin(); it != keys.end(); ++it)
+			debugPrintf("%s=%s\n", it->key.c_str(), it->value.c_str());
+		debugPrintf("%u values\n", keys.size());
+		return true;
+	}
+	if (argc == 2) {
+		if (g_engine->hasGameValue(argv[1]))
+			debugPrintf("%s=%s\n", argv[1], g_engine->getGameString(argv[1]).c_str());
+		else
+			debugPrintf("%s is not set (reads No, 0 or empty)\n", argv[1]);
+		return true;
+	}
+	if (argc != 3) {
+		debugPrintf("Usage: %s [Key [value]]  (lists, reads or sets a [Game] value; Yes or No for a flag)\n", argv[0]);
+		return true;
+	}
+	if (!g_engine->debugSetGameValue(argv[1], argv[2]))
+		debugPrintf("%s is not a valid key\n", argv[1]);
+	return true;
+}
+
+bool Console::Cmd_clues(int argc, const char **argv) {
+	// CluesFound0-4 and ClueOwners0-4 (game +0xB0, +0xD8).
+	debugPrintf("villain %s\n", g_engine->getGameString("Whodunit").c_str());
+	for (uint i = 0; i < 5; i++) {
+		const Common::String clue = g_engine->getGameString(Common::String::format("CluesFound%u", i));
+		const Common::String owner = g_engine->getGameString(Common::String::format("ClueOwners%u", i));
+		debugPrintf("%u: %s from %s\n", i, clue.empty() ? "-" : clue.c_str(), owner.empty() ? "-" : owner.c_str());
+	}
+	return true;
+}
+
+bool Console::Cmd_clue(int argc, const char **argv) {
+	if (argc != 2) {
+		debugPrintf("Usage: %s <SUSPECT>  (the clue that suspect gives, once)\n", argv[0]);
+		return true;
+	}
+	if (!g_engine->debugGiveClue(argv[1]))
+		debugPrintf("%s is not a suspect, or every clue slot is full\n", argv[1]);
+	return true;
+}
+
+bool Console::Cmd_hits(int argc, const char **argv) {
+	if (argc == 4 && !strcmp(argv[1], "at")) {
+		// The sprite a click at (x, y) reaches now.
+		Room *room = g_engine->getCurrentRoom();
+		const int s = room ? room->hitTest(atoi(argv[2]), atoi(argv[3])) : -1;
+		if (s < 0) {
+			debugPrintf("nothing at %s %s\n", argv[2], argv[3]);
+			return true;
+		}
+		debugPrintf("sprite %d: %s, object %s, label %s, destination %s, rollover %s, hit type %d\n", s,
+		            getHitKindName(room->getKind(s)), room->getObjectName(s).c_str(), room->getLabel(s).c_str(),
+		            room->getDestination(s).empty() ? "-" : room->getDestination(s).c_str(),
+		            room->getRollover(s).empty() ? "-" : room->getRollover(s).c_str(), room->getHitType(s));
+		return true;
+	}
+	if (argc > 2 || (argc == 2 && strcmp(argv[1], "on") && strcmp(argv[1], "off"))) {
+		debugPrintf("Usage: %s [on|off]  (the hit overlay); %s at <x> <y>  (the sprite a click there reaches)\n", argv[0], argv[0]);
+		return true;
+	}
+	g_engine->setHitOverlay(argc == 1 ? !g_engine->getHitOverlay() : !strcmp(argv[1], "on"));
+	debugPrintf("hits %s\n", g_engine->getHitOverlay() ? "on" : "off");
+	return true;
 }
 
 bool Console::Cmd_profile(int argc, const char **argv) {
@@ -60,23 +138,21 @@ bool Console::Cmd_inventory(int argc, const char **argv) {
 }
 
 bool Console::Cmd_inventoryAdd(int argc, const char **argv) {
-	Inventory *inv = g_engine->getInventory();
-	if (argc < 2 || !inv) {
+	if (argc < 2) {
 		debugPrintf("Usage: %s <OBJ name>  (puts an inventory object in the first free slot)\n", argv[0]);
 		return true;
 	}
-	if (!inv->addItem(argv[1]))
-		debugPrintf("No free slot\n");
+	if (!g_engine->debugAddItem(argv[1]))
+		debugPrintf("%s is not an inventory object, or no slot is free\n", argv[1]);
 	return true;
 }
 
 bool Console::Cmd_inventoryRemove(int argc, const char **argv) {
-	Inventory *inv = g_engine->getInventory();
-	if (argc < 2 || !inv) {
+	if (argc < 2) {
 		debugPrintf("Usage: %s <OBJ name>  (takes an item out of its slot)\n", argv[0]);
 		return true;
 	}
-	if (!inv->removeItem(argv[1]))
+	if (!g_engine->debugRemoveItem(argv[1]))
 		debugPrintf("%s is not in a slot\n", argv[1]);
 	return true;
 }
@@ -200,14 +276,11 @@ bool Console::Cmd_room(int argc, const char **argv) {
 		return true;
 	}
 
-	const ArtArchive *art = g_engine->getArt();
-	uint32 id;
-	if (!art || !art->findName(argv[1], id) || (ArtNameType)(id >> 28) != kArtRoom) {
+	if (!g_engine->isRoomName(argv[1])) {
 		debugPrintf("%s is not a room\n", argv[1]);
 		return true;
 	}
-
-	if (!g_engine->showRoom(argv[1]))
+	if (!g_engine->debugGotoRoom(argv[1]))
 		debugPrintf("%s could not be drawn\n", argv[1]);
 	return true;
 }

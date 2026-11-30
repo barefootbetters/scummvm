@@ -40,6 +40,10 @@ private:
 	bool Cmd_inventoryAdd(int argc, const char **argv);
 	bool Cmd_inventoryRemove(int argc, const char **argv);
 	bool Cmd_profile(int argc, const char **argv);
+	bool Cmd_game(int argc, const char **argv);
+	bool Cmd_clues(int argc, const char **argv);
+	bool Cmd_clue(int argc, const char **argv);
+	bool Cmd_hits(int argc, const char **argv);
 public:
 	Console();
 	~Console() override;
