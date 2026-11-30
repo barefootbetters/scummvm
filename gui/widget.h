@@ -103,12 +103,15 @@ protected:
 	GuiObject	*_boss;
 	Widget		*_next;
 	bool		_hasFocus;
+	bool		_focusFromNavigation; ///< The focus came from the arrow keys, not a click
+
 	ThemeEngine::WidgetStateInfo _state;
 	Common::U32String _tooltip;
 
 private:
 	uint16		_flags;
 	bool		_needsRedraw;
+	bool		_drewFocusLook; ///< The last foreground draw had a focus look of the widget's own
 
 public:
 	static Widget *findWidgetInChain(Widget *start, int x, int y);
@@ -159,9 +162,35 @@ public:
 	/** Redraw the widget if it was marked as dirty, and recursively proceed with its children */
 	virtual void draw();
 
-	void receivedFocus() { _hasFocus = true; receivedFocusWidget(); }
-	void lostFocus() { _hasFocus = false; lostFocusWidget(); }
+	void receivedFocus() { _hasFocus = true; receivedFocusWidget(); if (drawsFocusAsHighlight()) markAsDirty(); }
+	void lostFocus() { _hasFocus = false; _focusFromNavigation = false; lostFocusWidget(); if (drawsFocusAsHighlight()) markAsDirty(); }
+	/** Whether a mouse click gives this widget the focus. */
 	virtual bool wantsFocus() { return false; }
+
+	/**
+	 * Whether the arrow keys can move the focus to this widget.
+	 *
+	 * Every widget a click focuses can take it, and so can controls that act
+	 * only when they are activated, such as buttons, which a click doesn't
+	 * focus.
+	 */
+	virtual bool wantsNavigationFocus() { return wantsFocus(); }
+
+	/**
+	 * Whether the arrow keys can move the focus to this widget's children.
+	 * A widget that takes the focus itself handles its children on its own.
+	 */
+	virtual bool hasNavigationChildren() { return !wantsNavigationFocus(); }
+
+	/**
+	 * The area the arrow keys measure from while this widget has the focus,
+	 * in screen coordinates, such as a list's selected row. By default, the
+	 * whole widget.
+	 */
+	virtual Common::Rect getNavigationRect() const;
+
+	/** Whether the focus came from the arrow keys rather than a click. */
+	bool hasFocusFromNavigation() const { return _hasFocus && _focusFromNavigation; }
 
 	uint32 getType() const { return _type; }
 
@@ -241,6 +270,47 @@ protected:
 	virtual void receivedFocusWidget() {}
 	virtual void lostFocusWidget() {}
 
+	/**
+	 * Whether this widget shows the focus by drawing in the highlight state,
+	 * as when the mouse is over it. Widgets with a focus look of their own,
+	 * such as lists, return false.
+	 */
+	virtual bool drawsFocusAsHighlight() { return wantsNavigationFocus() && !wantsFocus(); }
+
+	/**
+	 * Whether this widget draws a focus look of its own, rather than the
+	 * theme's highlight state, such as a highlighted button. It is drawn in
+	 * the foreground layer only (see isDrawingForeground()), and the
+	 * background is restored over the whole widget once it goes away.
+	 */
+	virtual bool hasForegroundFocusLook() { return false; }
+
+	/**
+	 * Whether the dialogs' foreground layer is being drawn. A focus look that
+	 * isn't the theme's own state for the widget is drawn in the foreground
+	 * only, as the background layer is what the theme restores from.
+	 */
+	static bool isDrawingForeground();
+
+	/** Whether the widget is being drawn in its own focus look now. */
+	bool hasFocusLookNow() const;
+
+	/**
+	 * Draw a focused checkbox's or radio button's label on a highlighted
+	 * button, as a focused button's label is. The themes have no focus or
+	 * hover look for these controls.
+	 */
+	static void drawFocusedLabel(const Common::Rect &r, int spacing, const Common::U32String &label, bool rtl);
+
+	/**
+	 * Draw a highlighted button as a focus look, made small enough that its
+	 * frame and shadow stay inside a widget's area.
+	 */
+	static void drawFocusButton(const Common::Rect &bounds, Common::Rect button, const Common::U32String &label);
+
+	/** The area a checkbox's or radio button's box and label take in its rectangle. */
+	static Common::Rect getLabelledControlRect(const Common::Rect &r, int spacing, const Common::U32String &label, bool rtl);
+
 	virtual Widget *findWidget(int x, int y) { return this; }
 
 	void releaseFocus() override { assert(_boss); _boss->releaseFocus(); }
@@ -309,6 +379,8 @@ public:
 	void handleMouseDown(int x, int y, int button, int clickCount) override;
 	void handleMouseEntered(int button) override	{ readLabel(); if (_duringPress) { setFlags(WIDGET_PRESSED); } else { setFlags(WIDGET_HILITED); } markAsDirty(); }
 	void handleMouseLeft(int button) override	{ clearFlags(WIDGET_HILITED | WIDGET_PRESSED); markAsDirty(); }
+	bool handleKeyDown(Common::KeyState state) override;
+	bool wantsNavigationFocus() override { return true; }
 	Common::U32String getSpokenDescription() const override;
 
 	void setHighLighted(bool enable);
@@ -394,6 +466,7 @@ public:
 	void handleMouseEntered(int button) override	{ readLabel(); setFlags(WIDGET_HILITED); markAsDirty(); }
 	void handleMouseLeft(int button) override	{ clearFlags(WIDGET_HILITED); markAsDirty(); }
 	Common::U32String getSpokenDescription() const override;
+	Common::Rect getNavigationRect() const override;
 
 	void setState(bool state);
 	void toggleState()			{ setState(!_state); }
@@ -403,6 +476,7 @@ public:
 
 protected:
 	void drawWidget() override;
+	bool hasForegroundFocusLook() override { return true; }
 };
 
 class RadiobuttonWidget;
@@ -445,6 +519,7 @@ public:
 	void handleMouseEntered(int button) override	{ readLabel(); setFlags(WIDGET_HILITED); markAsDirty(); }
 	void handleMouseLeft(int button) override	{ clearFlags(WIDGET_HILITED); markAsDirty(); }
 	Common::U32String getSpokenDescription() const override;
+	Common::Rect getNavigationRect() const override;
 
 	void setState(bool state, bool setGroup = true);
 	void toggleState()			{ setState(!_state); }
@@ -453,6 +528,7 @@ public:
 
 protected:
 	void drawWidget() override;
+	bool hasForegroundFocusLook() override { return true; }
 
 	RadiobuttonGroup *_group;
 };
@@ -488,6 +564,8 @@ public:
 	void handleMouseLeft(int button) override	{ clearFlags(WIDGET_HILITED); markAsDirty(); }
 	Common::U32String getSpokenDescription() const override;
 	void handleMouseWheel(int x, int y, int direction) override;
+	bool handleKeyDown(Common::KeyState state) override;
+	bool wantsNavigationFocus() override { return true; }
 
 protected:
 	void drawWidget() override;

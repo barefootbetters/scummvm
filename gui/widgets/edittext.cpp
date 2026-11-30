@@ -80,6 +80,17 @@ void EditTextWidget::drawWidget() {
 	drawRect.translate(_x, _y);
 	setTextDrawableArea(drawRect);
 
+	// A field the arrow keys reached, but that isn't being edited yet, shows
+	// the focus as a focused list's selected row does, across the field
+	if (hasFocusFromNavigation()) {
+		_inversion = ThemeEngine::kTextInversionFocus;
+		g_gui.theme()->drawText(drawRect, _editString, _state, _drawAlign, _inversion,
+		                        -_editScrollOffset, false, _font, ThemeEngine::kFontColorNormal, false,
+		                        _textDrawableArea);
+		EditableWidget::drawWidget();
+		return;
+	}
+
 	int x = -_editScrollOffset;
 	int y = drawRect.top;
 
@@ -158,7 +169,49 @@ Common::U32String EditTextWidget::getSpokenDescription() const {
 }
 
 void EditTextWidget::receivedFocusWidget() {
-	g_system->setFeatureState(OSystem::kFeatureVirtualKeyboard, true);
+	// A field the arrow keys reach is only passed over until it is activated,
+	// so the virtual keyboard waits for Return
+	if (!_focusFromNavigation)
+		g_system->setFeatureState(OSystem::kFeatureVirtualKeyboard, true);
+	markAsDirty();
+}
+
+void EditTextWidget::handleTickle() {
+	// No blinking caret while the arrow keys only pass over the field
+	if (hasFocusFromNavigation())
+		return;
+	EditableWidget::handleTickle();
+}
+
+bool EditTextWidget::handleKeyDown(Common::KeyState state) {
+	if (!isEnabled())
+		return false;
+
+	const bool arrow = state.keycode == Common::KEYCODE_UP || state.keycode == Common::KEYCODE_DOWN ||
+			state.keycode == Common::KEYCODE_LEFT || state.keycode == Common::KEYCODE_RIGHT;
+
+	if (_focusFromNavigation) {
+		// Return starts the editing the arrow keys passed over
+		if (state.keycode == Common::KEYCODE_RETURN || state.keycode == Common::KEYCODE_KP_ENTER) {
+			_focusFromNavigation = false;
+			g_system->setFeatureState(OSystem::kFeatureVirtualKeyboard, true);
+			markAsDirty();
+			return true;
+		}
+		// Until then, the arrow keys move on and Escape closes the dialog
+		if (arrow || state.keycode == Common::KEYCODE_ESCAPE)
+			return false;
+	} else if ((state.keycode == Common::KEYCODE_UP || state.keycode == Common::KEYCODE_DOWN) &&
+			!(state.flags & (Common::KBD_SHIFT | Common::KBD_CTRL | Common::KBD_ALT | Common::KBD_META)) && _selOffset == 0) {
+		// Up and Down move the caret to the start and the end of the text.
+		// Once it is there, they move the focus on instead. Left and Right
+		// stay with the caret.
+		const bool up = state.keycode == Common::KEYCODE_UP;
+		if (up ? _caretPos <= 0 : _caretPos >= (int)_editString.size())
+			return false;
+	}
+
+	return EditableWidget::handleKeyDown(state);
 }
 
 void EditTextWidget::lostFocusWidget() {
@@ -168,6 +221,7 @@ void EditTextWidget::lostFocusWidget() {
 	clearSelection();
 
 	g_system->setFeatureState(OSystem::kFeatureVirtualKeyboard, false);
+	markAsDirty();
 }
 
 void EditTextWidget::startEditMode() {

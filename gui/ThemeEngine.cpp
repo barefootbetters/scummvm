@@ -1260,6 +1260,26 @@ Common::Rect ThemeEngine::getDialogDirtyRect(const Common::Rect &r, DialogBackgr
 	return getDrawDataExtendedRect(type, r);
 }
 
+Common::Rect ThemeEngine::getButtonDirtyRect(const Common::Rect &r, WidgetStateInfo state) {
+	if (!ready()) {
+		return Common::Rect();
+	}
+
+	DrawData type = kDDButtonIdle;
+	if (state == kStateHighlight)
+		type = kDDButtonHover;
+	else if (state == kStateDisabled)
+		type = kDDButtonDisabled;
+	else if (state == kStatePressed)
+		type = kDDButtonPressed;
+
+	// The states other than idle are drawn over the idle button
+	Common::Rect dirty = getDrawDataExtendedRect(kDDButtonIdle, r);
+	if (type != kDDButtonIdle)
+		dirty.extend(getDrawDataExtendedRect(type, r));
+	return dirty;
+}
+
 void ThemeEngine::drawDialogBackground(const Common::Rect &r, DialogBackground bgtype) {
 	if (!ready())
 		return;

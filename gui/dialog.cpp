@@ -25,6 +25,7 @@
 #include "gui/dialog.h"
 #include "gui/ThemeEval.h"
 #include "gui/widget.h"
+#include "gui/widgets/scrollcontainer.h"
 
 namespace GUI {
 
@@ -124,7 +125,7 @@ void Dialog::lostFocus() {
 	}
 }
 
-void Dialog::setFocusWidget(Widget *widget) {
+void Dialog::setFocusWidget(Widget *widget, bool fromNavigation) {
 	// Remember which widget had the focus, as releaseFocus() clears it and we
 	// want to know afterwards whether the focus actually moved.
 	Widget *previousWidget = _focusedWidget;
@@ -134,8 +135,10 @@ void Dialog::setFocusWidget(Widget *widget) {
 	releaseFocus();
 
 	// Tell the new focused widget (if any) that it just gained the focus.
-	if (widget)
+	if (widget) {
+		widget->_focusFromNavigation = fromNavigation;
 		widget->receivedFocus();
+	}
 
 	// Announce the newly focused widget, so that moving the focus by keyboard
 	// is audible. Only do so once the dialog is on screen, to avoid speaking
@@ -160,6 +163,229 @@ void Dialog::releaseFocus() {
 	if (_focusedWidget) {
 		_focusedWidget->lostFocus();
 		_focusedWidget = nullptr;
+	}
+}
+
+void Dialog::collectNavigationTargets(Widget *first, Common::Array<Widget *> &targets) {
+	for (Widget *w = first; w; w = w->_next) {
+		if (!w->isVisible() || w->getWidth() == 0 || w->getHeight() == 0)
+			continue;
+
+		// Containers needn't be enabled themselves (an options container
+		// never is), so only the controls' own state counts
+		if (w->wantsNavigationFocus() && w->isEnabled())
+			targets.push_back(w);
+		if (w->hasNavigationChildren())
+			collectNavigationTargets(w->_firstWidget, targets);
+	}
+}
+
+Widget *Dialog::findDefaultNavigationWidget() {
+	Common::Array<Widget *> targets;
+	collectNavigationTargets(_firstWidget, targets);
+
+	// The button Return presses, as in a message box
+	for (Widget *w : targets) {
+		if (w->getType() == kButtonWidget && ((ButtonWidget *)w)->_hotkey == Common::ASCII_RETURN)
+			return w;
+	}
+
+	// Otherwise the first control in reading order
+	Widget *best = nullptr;
+	Common::Rect bestRect;
+	for (Widget *w : targets) {
+		const Common::Rect r = w->getNavigationRect();
+		if (!best || r.top < bestRect.top || (r.top == bestRect.top && r.left < bestRect.left)) {
+			best = w;
+			bestRect = r;
+		}
+	}
+	return best;
+}
+
+namespace {
+
+/**
+ * A rectangle seen along a focus direction: the "along" axis points the way
+ * the focus moves, and the "across" axis is perpendicular to it. Flipping
+ * the axes this way lets one rule serve all four directions.
+ */
+struct NavigationSpan {
+	int alongStart, alongEnd;
+	int acrossStart, acrossEnd;
+
+	NavigationSpan(const Common::Rect &r, Dialog::FocusDirection direction) {
+		switch (direction) {
+		case Dialog::kFocusRight:
+			alongStart = r.left; alongEnd = r.right;
+			acrossStart = r.top; acrossEnd = r.bottom;
+			break;
+		case Dialog::kFocusLeft:
+			alongStart = -r.right; alongEnd = -r.left;
+			acrossStart = r.top; acrossEnd = r.bottom;
+			break;
+		case Dialog::kFocusDown:
+			alongStart = r.top; alongEnd = r.bottom;
+			acrossStart = r.left; acrossEnd = r.right;
+			break;
+		case Dialog::kFocusUp:
+		default:
+			alongStart = -r.bottom; alongEnd = -r.top;
+			acrossStart = r.left; acrossEnd = r.right;
+			break;
+		}
+	}
+
+	// Twice the centre, which keeps the arithmetic in integers
+	int alongCentre2() const { return alongStart + alongEnd; }
+	int acrossCentre2() const { return acrossStart + acrossEnd; }
+};
+
+/** How a candidate ranks for a press, the lower the better. */
+struct NavigationRank {
+	int tier;
+	int64 score;
+	int centreOffset2;
+	int major;
+	int top, left;
+
+	bool operator<(const NavigationRank &other) const {
+		if (tier != other.tier)
+			return tier < other.tier;
+		if (score != other.score)
+			return score < other.score;
+		if (centreOffset2 != other.centreOffset2)
+			return centreOffset2 < other.centreOffset2;
+		if (major != other.major)
+			return major < other.major;
+		if (top != other.top)
+			return top < other.top;
+		return left < other.left;
+	}
+};
+
+/**
+ * Rank a candidate for a press in a direction, after the rules of Android's
+ * focus search and of directional hotspot navigation, applied to rectangles:
+ *
+ * - a candidate lies further along the direction than the origin, both its
+ *   centre and its far edge;
+ * - tier 0 overlaps the origin's span across the direction (its "beam"),
+ *   tier 1 lies within 45 degrees of the direction (by centres), tier 2 is
+ *   the rest, and a lower tier always wins;
+ * - within a tier, the score is major^2 + 4 * minor^2, where major is the gap
+ *   between the two along the direction and minor the gap between them
+ *   across it (0 in the beam), so that a large widget, such as a list, is as
+ *   near as its nearest edge;
+ * - ties go to the candidate whose centre is nearest the origin's across the
+ *   direction, then the smaller major, then the higher, then the leftmost.
+ *
+ * @return false if the candidate doesn't lie in that direction.
+ */
+bool rankNavigationCandidate(const Common::Rect &origin, const Common::Rect &candidate, Dialog::FocusDirection direction, NavigationRank &rank) {
+	const NavigationSpan from(origin, direction);
+	const NavigationSpan to(candidate, direction);
+
+	if (to.alongCentre2() <= from.alongCentre2() || to.alongEnd <= from.alongEnd)
+		return false;
+
+	const int major = MAX(0, to.alongStart - from.alongEnd);
+	const int minor = MAX(0, MAX(to.acrossStart - from.acrossEnd, from.acrossStart - to.acrossEnd));
+	const int majorCentre2 = to.alongCentre2() - from.alongCentre2();
+	// Twice the distance between the centres across the direction
+	const int centreOffset2 = ABS(to.acrossCentre2() - from.acrossCentre2());
+
+	if (minor == 0 && to.acrossStart < from.acrossEnd && to.acrossEnd > from.acrossStart)
+		rank.tier = 0;
+	else if (centreOffset2 <= majorCentre2)
+		rank.tier = 1;
+	else
+		rank.tier = 2;
+
+	rank.score = (int64)major * major + 4 * (int64)minor * minor;
+	rank.centreOffset2 = centreOffset2;
+	rank.major = major;
+	rank.top = candidate.top;
+	rank.left = candidate.left;
+	return true;
+}
+
+} // End of anonymous namespace
+
+bool Dialog::moveFocus(FocusDirection direction) {
+	if (!_focusedWidget || !_focusedWidget->isVisible() || !_focusedWidget->isEnabled()) {
+		Widget *w = findDefaultNavigationWidget();
+		if (!w || w == _focusedWidget)
+			return false;
+		setFocusWidget(w, true);
+		scrollWidgetIntoView(w);
+		return true;
+	}
+
+	// The arrow keys move by what the player sees, so in a mirrored layout
+	// left and right swap
+	if (g_gui.useRTL()) {
+		if (direction == kFocusLeft)
+			direction = kFocusRight;
+		else if (direction == kFocusRight)
+			direction = kFocusLeft;
+	}
+
+	Common::Array<Widget *> targets;
+	collectNavigationTargets(_firstWidget, targets);
+
+	// The arrows first move among the widgets of the innermost group holding
+	// the focused one, such as a scroll container (including the widgets
+	// scrolled out of view) or a tab, and leave it only from its edge. With
+	// nothing that way in the group, they look in the group holding it, and
+	// so on out to the whole dialog.
+	const Common::Rect origin = _focusedWidget->getNavigationRect();
+	Widget *best = nullptr;
+	NavigationRank bestRank;
+	GuiObject *group = _focusedWidget->_boss;
+	while (!best) {
+		for (Widget *w : targets) {
+			if (w == _focusedWidget || !isInGroup(w, group))
+				continue;
+
+			NavigationRank rank;
+			if (!rankNavigationCandidate(origin, w->getNavigationRect(), direction, rank))
+				continue;
+			if (!best || rank < bestRank) {
+				best = w;
+				bestRank = rank;
+			}
+		}
+
+		if (!group || group == this)
+			break;
+		group = ((Widget *)group)->_boss;
+	}
+
+	// With no candidate the focus stays: there is no wrap at the edges
+	if (!best)
+		return false;
+
+	setFocusWidget(best, true);
+	scrollWidgetIntoView(best);
+	return true;
+}
+
+bool Dialog::isInGroup(Widget *widget, GuiObject *group) {
+	if (group == this)
+		return true;
+	for (GuiObject *boss = widget->_boss; boss && boss != this; boss = ((Widget *)boss)->_boss) {
+		if (boss == group)
+			return true;
+	}
+	return false;
+}
+
+void Dialog::scrollWidgetIntoView(Widget *widget) {
+	for (GuiObject *boss = widget->_boss; boss && boss != this; boss = ((Widget *)boss)->_boss) {
+		Widget *container = (Widget *)boss;
+		if (container->getType() == kScrollContainerWidget)
+			((ScrollContainerWidget *)container)->scrollWidgetIntoView(widget);
 	}
 }
 
@@ -246,9 +472,15 @@ void Dialog::handleMouseDown(int x, int y, int button, int clickCount) {
 	}
 
 	// If the click occurred inside a widget which is not the currently
-	// focused one, change the focus to that widget.
-	if (w && w != _focusedWidget && w->wantsFocus()) {
+	// focused one, change the focus to that widget. A widget the arrow keys
+	// focused takes it again as a click gives it, which opens an edit
+	// field's virtual keyboard.
+	if (w && w->wantsFocus() && (w != _focusedWidget || w->_focusFromNavigation)) {
 		setFocusWidget(w);
+	} else if (_focusedWidget && w != _focusedWidget && !_focusedWidget->wantsFocus()) {
+		// A click elsewhere ends a focus that only the arrow keys give, such
+		// as a button's, so that it isn't left drawn highlighted
+		releaseFocus();
 	}
 
 	if (_dragHookWidget) {
@@ -322,6 +554,26 @@ void Dialog::handleKeyDown(Common::KeyState state) {
 	if (_focusedWidget) {
 		if (_focusedWidget->handleKeyDown(state))
 			return;
+	}
+
+	// The arrow keys the focused widget doesn't use move the focus
+	if (!(state.flags & (Common::KBD_CTRL | Common::KBD_ALT | Common::KBD_META | Common::KBD_SHIFT))) {
+		switch (state.keycode) {
+		case Common::KEYCODE_UP:
+			moveFocus(kFocusUp);
+			return;
+		case Common::KEYCODE_DOWN:
+			moveFocus(kFocusDown);
+			return;
+		case Common::KEYCODE_LEFT:
+			moveFocus(kFocusLeft);
+			return;
+		case Common::KEYCODE_RIGHT:
+			moveFocus(kFocusRight);
+			return;
+		default:
+			break;
+		}
 	}
 
 	// Hotkey handling

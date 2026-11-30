@@ -465,6 +465,16 @@ public:
 	 */
 	Common::Rect getDialogDirtyRect(const Common::Rect &r, DialogBackground bgtype);
 
+	/**
+	 * Get the area drawn by drawButton() in a given state, including drop shadows
+	 *
+	 * @param r The button's rectangle
+	 * @param state The button's state
+	 *
+	 * @return The rectangle drawn by the engine including drop shadows
+	 */
+	Common::Rect getButtonDirtyRect(const Common::Rect &r, WidgetStateInfo state);
+
 	/** @name WIDGET DRAWING METHODS */
 	//@{
 
@@ -693,6 +703,9 @@ public:
 	 * @param r Area to restore.
 	 */
 	void restoreBackground(Common::Rect r);
+
+	/** The layer of the dialogs being drawn, background or foreground. */
+	DrawLayer getLayerToDraw() const { return _layerToDraw; }
 
 	const Common::String &getThemeName() const { return _themeName; }
 	const Common::String &getThemeId() const { return _themeId; }

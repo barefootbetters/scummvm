@@ -23,6 +23,7 @@
 #define GUI_DIALOG_H
 
 #include "common/scummsys.h"
+#include "common/array.h"
 #include "common/str.h"
 #include "common/keyboard.h"
 
@@ -73,8 +74,32 @@ public:
 	bool	isVisible() const override	{ return _visible; }
 
 	void	releaseFocus() override;
-	void	setFocusWidget(Widget *widget);
+	/**
+	 * Give the focus to a widget.
+	 *
+	 * @param fromNavigation  the arrow keys moved the focus there, rather than
+	 *                        a click, so an edit field doesn't open the
+	 *                        virtual keyboard until it is activated
+	 */
+	void	setFocusWidget(Widget *widget, bool fromNavigation = false);
 	Widget *getFocusWidget() { return _focusedWidget; }
+
+	/** The directions the arrow keys move the focus in. */
+	enum FocusDirection {
+		kFocusUp,
+		kFocusDown,
+		kFocusLeft,
+		kFocusRight
+	};
+
+	/**
+	 * Move the focus to the nearest widget in a direction on screen, as the
+	 * arrow keys do. With nothing focused, focus the dialog's default control
+	 * instead.
+	 *
+	 * @return Whether the focus changed.
+	 */
+	bool moveFocus(FocusDirection direction);
 
 	bool isDragging() const { return _dragWidget != nullptr; }
 
@@ -115,6 +140,21 @@ protected:
 	void removeWidget(Widget *widget) override;
 
 	void setDefaultFocusedWidget();
+
+	/**
+	 * The control the arrow keys start from when nothing is focused: the
+	 * button that Return presses, or failing that the top-left control.
+	 */
+	virtual Widget *findDefaultNavigationWidget();
+
+	/** Collect the visible, enabled widgets the arrow keys can focus. */
+	void collectNavigationTargets(Widget *first, Common::Array<Widget *> &targets);
+
+	/** Scroll the containers holding a widget so that it is in view. */
+	void scrollWidgetIntoView(Widget *widget);
+
+	/** Whether a widget is inside a group of widgets, or the group is this dialog. */
+	bool isInGroup(Widget *widget, GuiObject *group);
 
 	void registerTickleWidget(Widget *widget) override;
 	void unregisterTickleWidget(Widget *widget) override;

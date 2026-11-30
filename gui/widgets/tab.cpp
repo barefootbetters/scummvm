@@ -185,7 +185,10 @@ void TabWidget::setActiveTab(int tabID) {
 		// Exchange the widget lists, and switch to the new tab
 		if (_activeTab != -1) {
 			_tabs[_activeTab].firstWidget = _firstWidget;
-			releaseFocus();
+			// A widget on the old tab may have the focus. When the tab row
+			// itself has it, as the arrow keys switch tabs, it keeps it.
+			if (!_hasFocus)
+				releaseFocus();
 		}
 		_activeTab = tabID;
 		_firstWidget = _tabs[tabID].firstWidget;
@@ -284,6 +287,29 @@ void TabWidget::handleMouseMoved(int x, int y, int button) {
 }
 
 bool TabWidget::handleKeyDown(Common::KeyState state) {
+	// With the focus on the tab row, Left and Right switch tabs, and hand the
+	// key on at the first and last tab so that the focus can move on
+	if (_hasFocus && (state.keycode == Common::KEYCODE_LEFT || state.keycode == Common::KEYCODE_RIGHT)) {
+		bool forwards = (state.keycode == Common::KEYCODE_RIGHT);
+		if (g_gui.useRTL() && _useRTL)
+			forwards = !forwards;
+
+		const int tabID = _activeTab + (forwards ? 1 : -1);
+		if (tabID < 0 || tabID >= (int)_tabs.size())
+			return false;
+
+		adjustTabs(forwards ? kTabForwards : kTabBackwards);
+		markAsDirty();
+		return true;
+	}
+
+	// The dialog offers Tab to every tab widget. The focused one takes it
+	// first, so it mustn't be offered it twice.
+	if (_hasFocus && state.keycode == Common::KEYCODE_TAB) {
+		adjustTabs(state.hasFlags(Common::KBD_SHIFT) ? kTabBackwards : kTabForwards);
+		return true;
+	}
+
 	if (state.hasFlags(Common::KBD_SHIFT) && state.keycode == Common::KEYCODE_TAB)
 		adjustTabs(kTabBackwards);
 	else if (state.keycode == Common::KEYCODE_TAB)
@@ -423,6 +449,46 @@ void TabWidget::drawWidget() {
 
 	g_gui.theme()->drawTab(Common::Rect(_x, _y, _x + _w, _y + _h), _tabHeight, widths, tabs,
 				_activeTab - _firstVisibleTab, (g_gui.useRTL() && _useRTL), _alignV);
+
+	// With the focus on the tab row, draw the active tab as a highlighted
+	// button, the look other focused controls have, in the foreground layer
+	// only, so that the theme's restored background keeps the plain tabs
+	if (_hasFocus && _activeTab >= 0 && isDrawingForeground()) {
+		const Common::Rect r = getActiveTabRect(_x, _y);
+		drawFocusButton(r, r, _tabs[_activeTab].title);
+	}
+}
+
+Common::Rect TabWidget::getActiveTabRect(int x, int y) const {
+	const bool rtl = g_gui.useRTL() && _useRTL;
+	const int top = (_alignV == ThemeEngine::kTextAlignVBottom) ? y + _h : y;
+
+	// Lay the visible tabs out as ThemeEngine::drawTab() does
+	int total = 0;
+	for (int i = _firstVisibleTab; i <= _lastVisibleTab; ++i)
+		total += _tabs[i]._tabWidth;
+
+	int left;
+	if (rtl) {
+		// In a mirrored row the tabs end at the right, the first one last
+		left = x + _w - total;
+		for (int i = _activeTab + 1; i <= _lastVisibleTab; ++i)
+			left += _tabs[i]._tabWidth;
+	} else {
+		left = x;
+		for (int i = _firstVisibleTab; i < _activeTab; ++i)
+			left += _tabs[i]._tabWidth;
+	}
+
+	return Common::Rect(left, top, left + _tabs[_activeTab]._tabWidth, top + _tabHeight);
+}
+
+Common::Rect TabWidget::getNavigationRect() const {
+	// The whole row of tabs, so that Down reaches the nearest control of the
+	// tab, wherever it is across
+	const int16 x = getAbsX();
+	const int16 y = (_alignV == ThemeEngine::kTextAlignVBottom) ? getAbsY() + _h : getAbsY();
+	return Common::Rect(x, y, x + _w, y + _tabHeight);
 }
 
 void TabWidget::draw() {

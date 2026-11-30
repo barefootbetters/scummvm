@@ -689,6 +689,12 @@ bool ListWidget::handleKeyDown(Common::KeyState state) {
 			}
 			// fall through
 		case Common::KEYCODE_DOWN:
+			// At the last item, hand Down on, so that the focus can leave the list
+			if (!(state.flags & Common::KBD_SHIFT) &&
+					(_selectedItem >= (int)_list.size() - 1 || findSelectableItem(_selectedItem + 1, 1) == -1)) {
+				handled = false;
+				break;
+			}
 			// Down: Add next item to selection (Ctrl+Click logic without toggle)
 			if (_selectedItem < (int)_list.size() - 1) {
 				int newItem = _selectedItem + 1;
@@ -770,6 +776,12 @@ bool ListWidget::handleKeyDown(Common::KeyState state) {
 			}
 			// fall through
 		case Common::KEYCODE_UP:
+			// At the first item, hand Up on, so that the focus can leave the list
+			if (!(state.flags & Common::KBD_SHIFT) &&
+					(_selectedItem <= 0 || findSelectableItem(_selectedItem - 1, -1) == -1)) {
+				handled = false;
+				break;
+			}
 			// Up: Add previous item to selection (Ctrl+Click logic without toggle)
 			if (_selectedItem > 0) {
 				int newItem = _selectedItem - 1;
@@ -868,6 +880,20 @@ Common::U32String ListWidget::getSpokenDescription() const {
 		description += Common::U32String(", ") + stripGUIformatting(_list[_selectedItem]);
 
 	return description;
+}
+
+Common::Rect ListWidget::getNavigationRect() const {
+	// The arrow keys leave the list from its selected row, when it is in view
+	Common::Rect r = Widget::getNavigationRect();
+	if (_selectedItem < 0)
+		return r;
+
+	const int lineHeight = kLineHeight + _itemSpacing;
+	const int top = r.top + _topPadding + _selectedItem * lineHeight - (int)_scrollPos;
+	if (top < r.top || top + lineHeight > r.bottom)
+		return r;
+
+	return Common::Rect(r.left, top, r.right, top + lineHeight);
 }
 
 void ListWidget::receivedFocusWidget() {
