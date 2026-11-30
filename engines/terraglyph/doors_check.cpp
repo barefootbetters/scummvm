@@ -341,7 +341,7 @@ void TerraglyphEngine::checkDoors() {
 	}
 
 	// -----------------------------------------------------------------------
-	// The room played through the engine's event path (WP-118): mouse moves,
+	// The room played through the engine's event path (WP-119): mouse moves,
 	// the button down and up, as the run loop takes them.
 	{
 		auto ev = [&](Common::EventType type, const Common::Point &p) {
