@@ -393,6 +393,11 @@ public class PackagesActivity extends Activity {
 			sb.append(String.format(Locale.US, "Free-space OVERRIDE (testing): %.1f MB, from packages/%s\n",
 				override / 1048576.0, _store.freeSpaceOverrideFile().getName()));
 		}
+		long delayMs = _store.extractDelayMs();
+		if (delayMs > 0) {
+			sb.append(String.format(Locale.US, "Extract test delay: %d ms after each file, from packages/%s\n",
+				delayMs, _store.extractDelayFile().getName()));
+		}
 		JSONObject installed = _store.readInstalled();
 		List<String> ids = PackageStore.keys(installed);
 		sb.append("Installed packages: ").append(ids.size()).append('\n');
