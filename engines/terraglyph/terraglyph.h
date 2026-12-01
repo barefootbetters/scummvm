@@ -108,6 +108,7 @@ private:
 	void checkWizardsRule(); // wfr_check.cpp
 	void checkIdles();       // idle_check.cpp
 	void checkDebugTools();  // debug_tools_check.cpp
+	void checkMagnetCore();  // magnet_check.cpp
 	int _checkSprite = -1;   // a sprite a check waits on
 	bool _checking = false;
 	Music *_music = nullptr;

@@ -37,6 +37,7 @@ MODULE_OBJS = \
 	ghost_spot_room.o \
 	gummy_rooms.o \
 	hotel_rooms.o \
+	hotspot_magnet.o \
 	idle_check.o \
 	inventory.o \
 	jail_rooms.o \
@@ -50,6 +51,7 @@ MODULE_OBJS = \
 	maze_rooms.o \
 	maria_check.o \
 	maria_rooms.o \
+	magnet_check.o \
 	menu_rooms.o \
 	office_rooms.o \
 	passage_check.o \
