@@ -71,6 +71,7 @@ TerraglyphEngine::~TerraglyphEngine() {
 	delete _music;
 	delete _sound;
 	_room.free();
+	_hitFrame.free();
 	delete _currentRoom;
 	delete _art;
 }
@@ -150,6 +151,7 @@ Common::Error TerraglyphEngine::run() {
 		checkChases();
 		checkIdles();
 		checkAllMovies();
+		checkDebugTools();
 	}
 	// The characters' idles draw from the game's random source. The checks
 	// above run without them, as they run without the ghost, but the idle
@@ -408,7 +410,10 @@ bool TerraglyphEngine::runTestScript() {
 	// test without the host's mouse: steps separated by ';', each "move x y",
 	// "click x y", "down x y", "up x y", "wait ms", "shot name" (the screen as name.bmp in the
 	// "test_shots" folder), "type word" (its letters as key presses, '_' for
-	// a space), "key code" (one keycode: 8, 13, 27, 127...) or "quit".
+	// a space), "key code" (one keycode: 8, 13, 27, 127...) or "quit". The
+	// debug tools' verbs set state through their operations (debug_tools.cpp):
+	// "room ROOM_name", "game Key value", "give OBJ_name", "take OBJ_name",
+	// "clue SUSPECT" and "hits on|off".
 	if (_testSteps.empty() && !_testLoaded) {
 		_testLoaded = true;
 		if (!ConfMan.hasKey("test_script"))
@@ -434,7 +439,30 @@ bool TerraglyphEngine::runTestScript() {
 		if (sscanf(step.c_str(), "%15s %d %d", verb, &a, &b) < 1)
 			continue;
 		debugC(1, kDebugInput, "test step %u: %s", _testStep, step.c_str());
-		if (!strcmp(verb, "move") || !strcmp(verb, "click")) {
+		// The debug tools' verbs take names: the rest of the step after the verb.
+		Common::String rest(step.c_str() + strlen(verb));
+		rest.trim();
+		Common::String key = rest, value;
+		const Common::String::size_type space = rest.findFirstOf(' ');
+		if (space != Common::String::npos) {
+			key = Common::String(rest.c_str(), space);
+			value = Common::String(rest.c_str() + space + 1);
+			value.trim();
+		}
+		bool refused = false;
+		if (!strcmp(verb, "room")) {
+			refused = !debugGotoRoom(rest);
+		} else if (!strcmp(verb, "game")) {
+			refused = !debugSetGameValue(key, value);
+		} else if (!strcmp(verb, "give")) {
+			refused = !debugAddItem(rest);
+		} else if (!strcmp(verb, "take")) {
+			refused = !debugRemoveItem(rest);
+		} else if (!strcmp(verb, "clue")) {
+			refused = !debugGiveClue(rest);
+		} else if (!strcmp(verb, "hits")) {
+			setHitOverlay(rest != "off");
+		} else if (!strcmp(verb, "move") || !strcmp(verb, "click")) {
 			changed = handleMouse(false, Common::Point(a, b)) || changed;
 			if (!strcmp(verb, "click")) {
 				// A click is the press and the release on one spot.
@@ -480,12 +508,21 @@ bool TerraglyphEngine::runTestScript() {
 		} else if (!strcmp(verb, "quit")) {
 			quitGame();
 		}
+		if (refused)
+			warning("test step %u refused: %s", _testStep, step.c_str());
 	}
 	return changed;
 }
 
 void TerraglyphEngine::drawRoom() {
 	_currentRoom->draw(_room);
+	// The debug tools' hit overlay goes on a copy, so the room's own pixels
+	// are unchanged.
+	if (_hitOverlay) {
+		buildHitOverlay(_room, _hitFrame);
+		_system->copyRectToScreen(_hitFrame.getPixels(), _hitFrame.pitch, 0, 0, _hitFrame.w, _hitFrame.h);
+		return;
+	}
 	// Rooms wider than the screen (1920 pixels) show their left edge until
 	// scrolling exists.
 	_system->copyRectToScreen(_room.getPixels(), _room.pitch, 0, 0, MIN<int>(_room.w, 640), MIN<int>(_room.h, 480));

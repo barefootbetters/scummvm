@@ -107,6 +107,7 @@ private:
 	void checkWizardsBedroom(); // wizards_bedroom_check.cpp
 	void checkWizardsRule(); // wfr_check.cpp
 	void checkIdles();       // idle_check.cpp
+	void checkDebugTools();  // debug_tools_check.cpp
 	int _checkSprite = -1;   // a sprite a check waits on
 	bool _checking = false;
 	Music *_music = nullptr;
@@ -123,6 +124,17 @@ private:
 	bool applyProfile(const Common::INIFile &profile);
 	bool readProfileText(const Common::String &text, Common::INIFile &profile);
 	void drawRoom();
+	// The hit overlay (debug_tools.cpp): drawn on a copy of the room, from
+	// hitTest() at every _hitStep-th point. A full pass (step 1) took 145 ms
+	// in Phantom's town (WP-130), too slow while a room animates; every
+	// second point is a quarter of that.
+	bool _hitOverlay = false;
+	int _hitStep = 2;
+	uint32 _hitOverlayMillis = 0;
+	Common::Array<int16> _hitMap;
+	Graphics::Surface _hitFrame;
+	void buildHitOverlay(const Graphics::Surface &room, Graphics::Surface &out);
+	bool isInventoryObject(const Common::String &name) const;
 	void updateHover(int x, int y);
 	bool handleMouse(bool click, const Common::Point &p);
 	/** One host event, as the run loop takes it: the mouse, the button, the skip keys. Returns true if the screen changed. */
@@ -241,6 +253,33 @@ public:
 	bool isClueFound(const Common::String &clue) const;
 	/** The clue @p suspect gives, once (Showdown's game vtable +0x44, 0x42F990; clues.cpp). */
 	void giveClue(const Common::String &suspect);
+	/** Whether @p name is one of the game's five suspects in its clue table (clues.cpp). */
+	bool isSuspect(const Common::String &name) const;
+
+	/**
+	 * The debug tools (debug_tools.cpp), for the console, the test_script
+	 * driver and a debug panel. Each writes only through the engine's own
+	 * setter, logs a line that starts "Debug:", and returns false, changing
+	 * nothing, if it refuses.
+	 */
+	bool isRoomName(const Common::String &name) const;
+	/** Enter a room as an exit does (showRoom()). */
+	bool debugGotoRoom(const Common::String &name);
+	/** Set a [Game] value: "Yes" or "No" for a flag, digits for a number. */
+	bool debugSetGameValue(const Common::String &key, const Common::String &value);
+	/** The clue a suspect gives (giveClue()); only one of the game's suspects. */
+	bool debugGiveClue(const Common::String &suspect);
+	/** An inventory object into the first free slot, or out of its slot. */
+	bool debugAddItem(const Common::String &name);
+	bool debugRemoveItem(const Common::String &name);
+	/** The hit overlay on or off; the room is drawn again. */
+	void setHitOverlay(bool on);
+	bool getHitOverlay() const { return _hitOverlay; }
+	/** The sprite the overlay last showed at (@p x, @p y), or -1. */
+	int getHitOverlaySprite(int x, int y) const;
+	/** The [Game] section's keys and values. */
+	Common::INIFile::SectionKeyList getGameValues() const { return _profile.getKeys("Game"); }
+	Room *getCurrentRoom() const { return _currentRoom; }
 	/** Every room's class, in the art file's room order, built if need be (the factory, 0x42E0E0). */
 	Common::Array<RoomClass *> getAllRoomClasses();
 	Common::Point getMousePos() const { return _mousePos; }

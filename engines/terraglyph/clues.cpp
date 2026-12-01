@@ -84,6 +84,10 @@ static int suspectIndex(const ClueTables &t, const Common::String &name) {
 	return -1;
 }
 
+bool TerraglyphEngine::isSuspect(const Common::String &name) const {
+	return suspectIndex(getGameId() == "showdown" ? kShowdownClues : kPhantomClues, name) >= 0;
+}
+
 bool TerraglyphEngine::isClueFound(const Common::String &clue) const {
 	// 0x4301A0 (game vtable +0x68): one of CluesFound0-4 (game +0xB0).
 	for (uint i = 0; i < kClueSlots; i++) {
