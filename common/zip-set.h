@@ -37,6 +37,10 @@ namespace Common {
  * These files are put in the SearchSet in a sorted way, thus, the latter
  * packs have higher priority.
  *
+ * Pack files that SearchMan holds (e.g. ones shipped in the Android
+ * assets) are added too, below the packs in packsPath and above the
+ * default file.
+ *
  * Example: gui-icons.dat, gui-icons-20211112.dat, gui-icons-20220602.dat
  *
  * Used by: icons packs and shader packs

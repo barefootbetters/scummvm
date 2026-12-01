@@ -33,6 +33,24 @@ struct ArchiveMemberListBackComparator {
 	}
 };
 
+static bool addPackFiles(SearchSet &searchSet, ArchiveMemberList &packFiles) {
+	bool changed = false;
+
+	sort(packFiles.begin(), packFiles.end(), ArchiveMemberListBackComparator());
+
+	for (auto &pack : packFiles) {
+		Archive *dat = makeZipArchive(pack->createReadStream());
+
+		if (dat) {
+			searchSet.add(pack->getName(), dat);
+			changed = true;
+			debug(2, "generateZipSet: Loaded pack file: %s", pack->getName().c_str());
+		}
+	}
+
+	return changed;
+}
+
 bool generateZipSet(SearchSet &searchSet, const char *defaultFile, const char *packsMask, const char *packsPath) {
 	Archive *dat;
 	bool changed = false;
@@ -42,20 +60,37 @@ bool generateZipSet(SearchSet &searchSet, const char *defaultFile, const char *p
 		ArchiveMemberList iconFiles;
 
 		iconDir->listMatchingMembers(iconFiles, packsMask);
-		sort(iconFiles.begin(), iconFiles.end(), ArchiveMemberListBackComparator());
-
-		for (auto &ic : iconFiles) {
-			dat = makeZipArchive(ic->createReadStream());
-
-			if (dat) {
-				searchSet.add(ic->getName(), dat);
-				changed = true;
-				debug(2, "generateZipSet: Loaded pack file: %s", ic->getName().c_str());
-			}
-		}
+		changed |= addPackFiles(searchSet, iconFiles);
 
 		delete iconDir;
 	}
+
+	// Packs shipped with the application data (e.g. the Android assets),
+	// below the ones in packsPath and above the default file. Only the
+	// first file of each name counts, as SearchMan would open it.
+	ArchiveMemberList dataFiles, dataPacks;
+
+	SearchMan.listMatchingMembers(dataFiles, packsMask);
+
+	for (auto &file : dataFiles) {
+		const String name = file->getName();
+
+		if (name.equalsIgnoreCase(defaultFile) || searchSet.hasArchive(name))
+			continue;
+
+		bool seen = false;
+		for (auto &pack : dataPacks) {
+			if (pack->getName().equalsIgnoreCase(name)) {
+				seen = true;
+				break;
+			}
+		}
+
+		if (!seen)
+			dataPacks.push_back(file);
+	}
+
+	changed |= addPackFiles(searchSet, dataPacks);
 
 	dat = nullptr;
 
