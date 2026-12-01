@@ -432,7 +432,6 @@ void WizardsRuleRoom::tick() {
 	const bool second = (beat >> 2) & 1;   // the phrase's second bar
 	const bool repeat = (beat >> 3) & 1;   // the player's half
 	const int bottle = bottleForBeat(beat);
-	const int danced = _dances[(second ? 4 : 0) + bar];
 
 	// A phrase's first beat: its dances drawn; a phrase missed counts, and
 	// enough of them end the game. Each bar's first beat, the dancers idle.
@@ -451,6 +450,9 @@ void WizardsRuleRoom::tick() {
 		setMode(_wizard, 0);
 		setMode(_scooby, 0);
 	}
+	// The beat's dance, read once a phrase's first beat has drawn them
+	// (0x41C3A0 draws at the top, then reads +0xC0 for the dance).
+	const int danced = _dances[(second ? 4 : 0) + bar];
 
 	bool wizardsBeat = false;
 	if (!second || bar < 2) {

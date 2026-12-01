@@ -443,6 +443,22 @@ void TerraglyphEngine::checkWizardsRule() {
 			debugC(3, kDebugScript, "wizard's rule room check play clean: %s", out.c_str());
 		}
 
+		// A phrase's first beat dances the dance it has just drawn (0x41C3A0
+		// draws them at the top, then reads +0xC0), the room's own random.
+		{
+			WizardsRuleRoom *w = begin(0);
+			w->setRandomForCheck(-1);
+			Common::String out;
+			for (uint32 beat = 0; beat <= 16; beat++) {
+				bool d = true;
+				played(w, beat, players(beat), false, d);
+				if (beat == 0 || beat == 16)
+					out += Common::String::format("%sbeat %u: the wizard to dance %d, the phrase's first %d, same %d", beat ? "; " : "", beat,
+					                              w->getWizard().value, w->getDance(0), w->getWizard().value == w->getDance(0) ? 1 : 0);
+			}
+			debugC(3, kDebugScript, "wizard's rule room check play first dance: %s", out.c_str());
+		}
+
 		// The wrong bottle on beat 8 (GREEN; it wants RED), and a press late
 		// in beat 8 (RED at 0.7): beat 8 not done with, so 9 is missed.
 		for (int pass = 0; pass < 2; pass++) {
