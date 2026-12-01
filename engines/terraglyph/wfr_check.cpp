@@ -23,6 +23,7 @@
 // independent reference written from the trace. Showdown has no such room.
 
 #include "common/debug.h"
+#include "common/events.h"
 
 #include "terraglyph/art_archive.h"
 #include "terraglyph/detection.h"
@@ -324,6 +325,171 @@ void TerraglyphEngine::checkWizardsRule() {
 			       next.empty() ? "-" : next.c_str(), movie);
 			w->setClockForCheck(-2);
 		}
+
+		// -------------------------------------------------------------------
+		// The bottles played through the engine's event path (WP-133): the
+		// mouse moved onto a bottle, the button down and up, as the run loop
+		// takes them. The tick lights the beat's bottle when it's under the
+		// mouse and the button went down (0x41C3A0: its +0x08, input +0x20
+		// bit value 4). The clock is still set as above.
+		auto ev = [&](Common::EventType type, const Common::Point &p) {
+			Common::Event e;
+			e.type = type;
+			e.mouse = p;
+			handleEvent(e);
+		};
+		auto drawn = [&]() { return _currentRoom->getCursorAnim().empty() ? Common::String("-") : _currentRoom->getCursorAnim(); };
+		// A point on @p target: the 3-pixel grid first, then every pixel.
+		auto pointOn = [&](int target) {
+			for (int stepBy = 3; stepBy >= 1; stepBy -= 2)
+				for (int y = 0; y < 480; y += stepBy)
+					for (int x = 0; x < 640; x += stepBy)
+						if (target >= 0 && _currentRoom->hitTest(x, y) == target)
+							return Common::Point(x, y);
+			return Common::Point(-1, -1);
+		};
+		auto press = [&](WizardsRuleRoom *w, int b) {
+			const Common::Point p = pointOn(w->getBottle(b));
+			ev(Common::EVENT_MOUSEMOVE, p);
+			ev(Common::EVENT_LBUTTONDOWN, p);
+			ev(Common::EVENT_LBUTTONUP, p);
+		};
+		// One beat: a press on @p bottle (-1 none), early in the beat (0.2) or
+		// late (0.7), each followed by a tick. Returns the bottles lit early.
+		auto played = [&](WizardsRuleRoom *w, uint32 beat, int bottle, bool late, bool &darkAfter) {
+			w->setClockForCheck(at(beat, 0.2));
+			if (bottle >= 0 && !late)
+				press(w, bottle);
+			tick1();
+			const Common::String l = lit(w);
+			w->setClockForCheck(at(beat, 0.7));
+			if (bottle >= 0 && late)
+				press(w, bottle);
+			tick1();
+			darkAfter = dark(w);
+			return l;
+		};
+		auto lifeHidden = [&](WizardsRuleRoom *w) {
+			int hidden = -1;
+			for (uint i = 0; i < w->getLives().size(); i++) {
+				if (_currentRoom->isHidden(w->getLives()[i]))
+					hidden = i;
+			}
+			return hidden;
+		};
+		auto heardOrNone = [&](WizardsRuleRoom *w) {
+			const Common::String s = heard(w);
+			return s.empty() ? Common::String("-") : s;
+		};
+		// The beat's own bottle on the player's half (-1 on a gap or his half).
+		auto players = [](uint32 beat) {
+			const int b = WizardsRuleRoom::bottleForBeat(beat);
+			return ((beat >> 3) & 1) != 0 && b != WizardsRuleRoom::kGap ? b : -1;
+		};
+
+		// The hover: a point on each bottle (their polygons) and the cursor
+		// there; off them below row 240, the default cursor.
+		{
+			WizardsRuleRoom *w = begin(0);
+			Room &room = *_currentRoom;
+			Common::String out;
+			int onBottle = 0, open = 0;
+			for (int b = 0; b < WizardsRuleRoom::kBottles; b++) {
+				const Common::Point p = pointOn(w->getBottle(b));
+				if (p.x < 0) {
+					out += Common::String::format(" %s none,", kNames[b]);
+					continue;
+				}
+				onBottle++;
+				ev(Common::EVENT_MOUSEMOVE, p);
+				open += drawn() == "ANIM_CURSOROPEN" ? 1 : 0;
+				out += Common::String::format(" %s at %d,%d %s,", kNames[b], p.x, p.y, drawn().c_str());
+			}
+			Common::Point off(-1, -1);
+			for (int y = 470; y > 240 && off.x < 0; y -= 10) {
+				for (int x = 620; x >= 20 && off.x < 0; x -= 10) {
+					const int s = room.hitTest(x, y);
+					bool bottle = false;
+					for (int b = 0; b < WizardsRuleRoom::kBottles; b++)
+						bottle = bottle || (s >= 0 && s == w->getBottle(b));
+					if (!bottle)
+						off = Common::Point(x, y);
+				}
+			}
+			ev(Common::EVENT_MOUSEMOVE, off);
+			const int under = room.hitTest(off.x, off.y);
+			debugC(3, kDebugScript, "wizard's rule room check play hover:%s found %d, open hand %d; off them at %d,%d (%s) %s", out.c_str(), onBottle, open,
+			       off.x, off.y, under >= 0 ? room.getLabel(under).c_str() : "-", drawn().c_str());
+		}
+
+		// A phrase played clean by the mouse: as the direct "clean" line.
+		{
+			WizardsRuleRoom *w = begin(0);
+			Room &room = *_currentRoom;
+			Common::String out = "lit";
+			bool allDark = true;
+			for (uint32 beat = 0; beat <= 16; beat++) {
+				bool d = true;
+				out += " " + played(w, beat, players(beat), false, d);
+				allDark = allDark && d;
+				if (beat == 0 || beat == 8)
+					out += Common::String::format(" (%s %s)", room.getAnim(w->getWizard().sprite).c_str(), room.getAnim(w->getScooby().sprite).c_str());
+				if (beat == 11)
+					out += Common::String::format(" (snacks %u)", _inventory->getSnacks());
+			}
+			out += Common::String::format("; late in each beat dark %d; snacks %u, cels %u %u, missed %d, phrases missed %d; heard %s", allDark ? 1 : 0,
+			                              _inventory->getSnacks(), room.getStep(w->getTens()), room.getStep(w->getOnes()), w->isFailed() ? 1 : 0,
+			                              w->getWrong(), heardOrNone(w).c_str());
+			debugC(3, kDebugScript, "wizard's rule room check play clean: %s", out.c_str());
+		}
+
+		// The wrong bottle on beat 8 (GREEN; it wants RED), and a press late
+		// in beat 8 (RED at 0.7): beat 8 not done with, so 9 is missed.
+		for (int pass = 0; pass < 2; pass++) {
+			WizardsRuleRoom *w = begin(0);
+			Room &room = *_currentRoom;
+			Common::String out;
+			for (uint32 beat = 0; beat <= 11; beat++) {
+				int b = players(beat);
+				bool late = false;
+				if (beat == 8) {
+					b = pass == 0 ? 1 : 0;
+					late = pass == 1;
+					w->clearSounds();
+				}
+				bool d = true;
+				const Common::String l = played(w, beat, b, late, d);
+				if (beat >= 8 && beat <= 10)
+					out += Common::String::format("beat %u lit %s; ", beat, l.c_str());
+				if (beat == 9)
+					out += Common::String::format("(missed %d, life %d of %u hidden, %s) ", w->isFailed() ? 1 : 0, lifeHidden(w), w->getLives().size(),
+					                              room.getAnim(w->getScooby().sprite).c_str());
+			}
+			out += Common::String::format("beat 11 snacks %u; heard from beat 8 %s", _inventory->getSnacks(), heardOrNone(w).c_str());
+			debugC(3, kDebugScript, "wizard's rule room check play %s: %s", pass == 0 ? "wrong bottle" : "late press", out.c_str());
+		}
+
+		// The wizard's beats pressed (RED, RED, BLUE on 0-2), then a gap
+		// pressed (RED on 11, after 8-10 played right).
+		{
+			WizardsRuleRoom *w = begin(0);
+			const int pressOn[3] = { 0, 0, 2 };
+			Common::String out = "beats 0-2 lit";
+			for (uint32 beat = 0; beat <= 2; beat++) {
+				bool d = true;
+				out += " " + played(w, beat, pressOn[beat], false, d);
+			}
+			out += "; heard " + heardOrNone(w);
+			for (uint32 beat = 3; beat <= 11; beat++) {
+				bool d = true;
+				const Common::String l = played(w, beat, beat == 11 ? 0 : players(beat), false, d);
+				if (beat == 11)
+					out += Common::String::format("; gap 11 pressed lit %s, snacks %u, missed %d", l.c_str(), _inventory->getSnacks(), w->isFailed() ? 1 : 0);
+			}
+			debugC(3, kDebugScript, "wizard's rule room check play not the player's: %s", out.c_str());
+			w->setClockForCheck(-2);
+		}
+		ev(Common::EVENT_MOUSEMOVE, Common::Point(320, 240));
 	}
 
 	// The sounds the game plays.
