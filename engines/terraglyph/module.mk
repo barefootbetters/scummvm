@@ -95,6 +95,11 @@ MODULE_OBJS = \
 	metaengine.o \
 	movie.o
 
+ifdef USE_IMGUI
+MODULE_OBJS += \
+	debug_panel.o
+endif
+
 # This module can be built as a plugin
 ifeq ($(ENABLE_TERRAGLYPH), DYNAMIC_PLUGIN)
 PLUGIN := 1

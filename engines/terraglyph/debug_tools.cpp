@@ -26,6 +26,7 @@
 // "Debug:". The hit overlay shows what Room::hitTest() returns at each point
 // of the screen, tinted by the sprite's placement kind.
 
+#include "common/algorithm.h"
 #include "common/debug.h"
 #include "common/system.h"
 
@@ -34,6 +35,7 @@
 #include "terraglyph/detection.h"
 #include "terraglyph/inventory.h"
 #include "terraglyph/room.h"
+#include "terraglyph/sound.h"
 #include "terraglyph/terraglyph.h"
 
 namespace Terraglyph {
@@ -151,6 +153,82 @@ bool TerraglyphEngine::debugRemoveItem(const Common::String &name) {
 	if (!_inventory || !_inventory->removeItem(name))
 		return false;
 	debugC(1, kDebugScript, "Debug: item %s removed", name.c_str());
+	return true;
+}
+
+Common::Array<Common::String> TerraglyphEngine::getInventoryObjectNames() const {
+	Common::Array<Common::String> out;
+	const Common::INIFile::SectionList &sections = _objectIni.getSections();
+	for (Common::INIFile::SectionList::const_iterator it = sections.begin(); it != sections.end(); ++it) {
+		if (isInventoryObject(it->name))
+			out.push_back(it->name);
+	}
+	Common::sort(out.begin(), out.end());
+	return out;
+}
+
+bool TerraglyphEngine::runDebugCommand(const Common::String &line, bool &known) {
+	// The verb, then the rest of the line: one name, or a key and a value.
+	Common::String verb = line, rest, key, value;
+	verb.trim();
+	const Common::String::size_type space = verb.findFirstOf(' ');
+	if (space != Common::String::npos) {
+		rest = Common::String(verb.c_str() + space + 1);
+		verb = Common::String(verb.c_str(), space);
+		rest.trim();
+	}
+	key = rest;
+	const Common::String::size_type split = rest.findFirstOf(' ');
+	if (split != Common::String::npos) {
+		key = Common::String(rest.c_str(), split);
+		value = Common::String(rest.c_str() + split + 1);
+		value.trim();
+	}
+
+	known = true;
+	if (verb == "room")
+		return debugGotoRoom(rest);
+	if (verb == "game")
+		return debugSetGameValue(key, value);
+	if (verb == "give")
+		return debugAddItem(rest);
+	if (verb == "take")
+		return debugRemoveItem(rest);
+	if (verb == "clue")
+		return debugGiveClue(rest);
+	if (verb == "hits") {
+		setHitOverlay(rest != "off");
+		return true;
+	}
+	// Playing, not state: as the console's sound_play, sound_stop and movie.
+	if (verb == "sound")
+		return _sound && _sound->play(rest);
+	if (verb == "sound_stop") {
+		if (_sound)
+			_sound->stop();
+		return true;
+	}
+	if (verb == "movie") {
+		const bool played = !rest.empty() && playMovie(atoi(rest.c_str()));
+		if (_currentRoom && _room.w)
+			drawRoom();
+		return played;
+	}
+	known = false;
+	return false;
+}
+
+bool TerraglyphEngine::runDebugRequests() {
+	if (_debugRequests.empty())
+		return false;
+	// Taken as a batch: a command that queues another runs it next frame.
+	Common::Array<Common::String> requests;
+	requests.swap(_debugRequests);
+	for (uint i = 0; i < requests.size(); i++) {
+		bool known = false;
+		if (!runDebugCommand(requests[i], known))
+			warning("debug panel: %s %s", requests[i].c_str(), known ? "refused" : "is not a command");
+	}
 	return true;
 }
 
