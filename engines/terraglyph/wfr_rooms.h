@@ -81,6 +81,7 @@ public:
 	int getWrong() const { return _wrong; }
 	bool isFailed() const { return _failed; }
 	bool isAllGood() const { return _allGood; }
+	int getDance(int i) const { return i >= 0 && i < 8 ? _dances[i] : -1; }
 	uint32 getLastBeat() const { return _lastBeat; }
 	const Common::String &getSounds() const { return _sounds; }
 	void clearSounds() { _sounds.clear(); }
