@@ -155,6 +155,7 @@ Common::Error TerraglyphEngine::run() {
 		checkIdles();
 		checkAllMovies();
 		checkDebugTools();
+		checkMagnetCore();
 	}
 	// The characters' idles draw from the game's random source. The checks
 	// above run without them, as they run without the ghost, but the idle
