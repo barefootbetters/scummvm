@@ -20,7 +20,6 @@
  */
 
 #include "common/algorithm.h"
-#include "common/textconsole.h"
 #include "common/util.h"
 
 #include "terraglyph/hotspot_magnet.h"
@@ -28,10 +27,6 @@
 namespace HotspotMagnet {
 
 namespace {
-
-// The largest coordinate the score fits a signed 32-bit integer for:
-// major^2 + 4 * minor^2 <= 5 * 16383^2 < 2^31.
-const int16 kMaxCoordinate = 16383;
 
 // The reading-order fallback's row height: a row takes every target whose y
 // is less than its first target's y + this.
@@ -62,8 +57,13 @@ void getAxes(const Common::Point &o, const Common::Point &p, Direction dir, int3
 	}
 }
 
+// The score fits a signed 32-bit integer for coordinates 0-16383:
+// major^2 + 4 * minor^2 <= 5 * 16383^2 < 2^31. Development builds stop on a
+// point outside that; a release build doesn't check.
 void checkPoint(const Common::Point &p) {
-	assert(p.x >= 0 && p.x <= kMaxCoordinate && p.y >= 0 && p.y <= kMaxCoordinate);
+#ifndef RELEASE_BUILD
+	assert(p.x >= 0 && p.x <= 16383 && p.y >= 0 && p.y <= 16383);
+#endif
 	(void)p;
 }
 
@@ -103,9 +103,9 @@ void getGeometricChoices(const Common::Array<Graphics::HotspotInfo> &targets, Co
 	}
 }
 
-// The targets in reading order: rows of kRowBand from the top, each row left
-// to right.
-void getReadingOrder(const Common::Array<Graphics::HotspotInfo> &targets, Common::Array<int> &order) {
+} // End of anonymous namespace
+
+void readingOrder(const Common::Array<Graphics::HotspotInfo> &targets, Common::Array<int> &order) {
 	const uint n = targets.size();
 	order.resize(n);
 	for (uint i = 0; i < n; i++)
@@ -131,8 +131,6 @@ void getReadingOrder(const Common::Array<Graphics::HotspotInfo> &targets, Common
 		first = end;
 	}
 }
-
-} // End of anonymous namespace
 
 int geometricChoice(const Common::Array<Graphics::HotspotInfo> &targets, const Common::Point &from, Direction dir) {
 	checkPoint(from);
@@ -235,10 +233,11 @@ int navigate(const Common::Array<Graphics::HotspotInfo> &targets, int current, c
 	const int n = targets.size();
 	if (n == 0)
 		return -1;
+	assert(current >= -1 && current < n);
 
 	// No selection: direction alone from the cursor, or the nearest target.
 	// This holds even while the reading-order fallback is in force.
-	if (current < 0 || current >= n) {
+	if (current < 0) {
 		const int choice = geometricChoice(targets, from, dir);
 		return choice >= 0 ? choice : nearest(targets, from);
 	}
@@ -247,7 +246,7 @@ int navigate(const Common::Array<Graphics::HotspotInfo> &targets, int current, c
 	// alone would leave a target unreachable.
 	if ((dir == kDirLeft || dir == kDirRight) && !isGeometricConnected(targets)) {
 		Common::Array<int> order;
-		getReadingOrder(targets, order);
+		readingOrder(targets, order);
 		int at = 0;
 		while (order[at] != current)
 			at++;

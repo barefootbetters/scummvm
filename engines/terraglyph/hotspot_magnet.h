@@ -82,6 +82,13 @@ bool isGeometricConnected(const Common::Array<Graphics::HotspotInfo> &targets);
  */
 int geometricChoice(const Common::Array<Graphics::HotspotInfo> &targets, const Common::Point &from, Direction dir);
 
+/**
+ * The targets' indices in reading order, the fallback's cycle: rows of 32
+ * pixels from the top, each row left to right. A row takes every target
+ * whose y is less than its first target's y + 32.
+ */
+void readingOrder(const Common::Array<Graphics::HotspotInfo> &targets, Common::Array<int> &order);
+
 } // End of namespace HotspotMagnet
 
 #endif

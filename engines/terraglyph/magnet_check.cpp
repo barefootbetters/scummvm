@@ -214,21 +214,70 @@ void checkExamples(Tally &tally) {
 			             " (5.1 alone)");
 		}
 	}
-
-	// Only C9 needs the fallback.
-	for (uint l = 0; l < ARRAYSIZE(kLayouts); l++) {
-		const Targets t = makeTargets(kLayouts[l].points, kLayouts[l].count);
-		const bool want = strcmp(kLayouts[l].name, "C9") != 0;
-		tally.expect(HotspotMagnet::isGeometricConnected(t) ? 1 : 0, want ? 1 : 0, kLayouts[l].name, "the list",
-		             "isGeometricConnected", "");
-	}
 }
 
-// A random layout of distinct points on a 640 x 480 screen.
+void expectFlag(Tally &tally, bool got, bool want, const char *what) {
+	tally.checks++;
+	if (got == want)
+		return;
+	tally.failures++;
+	debugC(3, kDebugScript, "magnet core check FAIL: %s: want %s, got %s", what, want ? "true" : "false", got ? "true" : "false");
+}
+
+// Only C9 needs the fallback; and C9 with its stranded target first, where
+// every target is reached from the first and only the backward search finds
+// the trap.
+void checkConnectivity(Tally &tally) {
+	for (uint l = 0; l < ARRAYSIZE(kLayouts); l++) {
+		const Targets targets = makeTargets(kLayouts[l].points, kLayouts[l].count);
+		const bool want = strcmp(kLayouts[l].name, "C9") != 0;
+		const Common::String what = Common::String::format("%s isGeometricConnected", kLayouts[l].name);
+		expectFlag(tally, HotspotMagnet::isGeometricConnected(targets), want, what.c_str());
+	}
+	const Pt c9[] = {kC9[2], kC9[0], kC9[1], kC9[3], kC9[4]};
+	expectFlag(tally, HotspotMagnet::isGeometricConnected(makeTargets(c9, ARRAYSIZE(c9))), false,
+	           "C9 with c first isGeometricConnected");
+}
+
+void expectOrder(Tally &tally, const Pt *points, uint count, const char *want, const char *what) {
+	Common::Array<int> order;
+	HotspotMagnet::readingOrder(makeTargets(points, count), order);
+	Common::String got;
+	for (uint i = 0; i < order.size(); i++)
+		got += letter(order[i]);
+	tally.checks++;
+	if (got == want)
+		return;
+	tally.failures++;
+	debugC(3, kDebugScript, "magnet core check FAIL: %s reading order: want %s, got %s", what, want, got.c_str());
+}
+
+// Cases for the rules the examples leave untested: the tie on major, and the
+// reading order's rows.
+void checkTargeted(Tally &tally) {
+	// Right from a: b and c both score 100; c's major (6) is the smaller.
+	const Pt tie[] = {{100, 100}, {110, 100}, {106, 104}};
+	tally.expect(HotspotMagnet::navigate(makeTargets(tie, ARRAYSIZE(tie)), 0, Common::Point(0, 0), kDirRight, false), 2,
+	             "the major tie", "a", "right", "");
+	// A row ends at its first target's y + 32, exclusive.
+	const Pt band[] = {{100, 0}, {50, 31}, {10, 32}};
+	expectOrder(tally, band, ARRAYSIZE(band), "bac", "the band's edge");
+	// The band is measured from the row's first target, not the previous one.
+	const Pt chain[] = {{100, 0}, {50, 20}, {10, 40}};
+	expectOrder(tally, chain, ARRAYSIZE(chain), "bac", "a chain");
+	// Equal x in a row: the smaller y first.
+	const Pt column[] = {{100, 10}, {100, 0}};
+	expectOrder(tally, column, ARRAYSIZE(column), "ba", "equal x");
+}
+
+// A random layout of distinct points on a 640 x 480 screen. The two draws are
+// separate statements, so every compiler takes them in the same order.
 Targets randomLayout(Common::RandomSource &rng, uint count) {
 	Targets targets;
 	while (targets.size() < count) {
-		const Common::Point p(rng.getRandomNumber(639), rng.getRandomNumber(479));
+		const int16 x = rng.getRandomNumber(639);
+		const int16 y = rng.getRandomNumber(479);
+		const Common::Point p(x, y);
 		bool taken = false;
 		for (uint i = 0; i < targets.size() && !taken; i++)
 			taken = targets[i].position == p;
@@ -341,9 +390,15 @@ bool checkLayout(const Targets &targets, const char *what) {
 } // End of anonymous namespace
 
 void TerraglyphEngine::checkMagnetCore() {
-	Tally tally;
-	checkExamples(tally);
-	debugC(3, kDebugScript, "magnet core check examples: %u checks, %u failed", tally.checks, tally.failures);
+	Tally examples;
+	checkExamples(examples);
+	debugC(3, kDebugScript, "magnet core check examples: %u checks, %u failed", examples.checks, examples.failures);
+	Tally connectivity;
+	checkConnectivity(connectivity);
+	debugC(3, kDebugScript, "magnet core check connectivity: %u checks, %u failed", connectivity.checks, connectivity.failures);
+	Tally targeted;
+	checkTargeted(targeted);
+	debugC(3, kDebugScript, "magnet core check targeted: %u checks, %u failed", targeted.checks, targeted.failures);
 
 	// The property test. Screen many large layouts by direction alone to find
 	// the rare ones that need the fallback, then check those and a spread of
@@ -354,12 +409,29 @@ void TerraglyphEngine::checkMagnetCore() {
 	const uint32 start = g_system->getMillis();
 	const uint screened = 20000;
 	Common::Array<Targets> fallbacks;
+	uint disagreements = 0;
 	for (uint i = 0; i < screened; i++) {
 		Targets targets = randomLayout(rng, 40 + rng.getRandomNumber(24));
-		if (!HotspotMagnet::isGeometricConnected(targets))
+		const bool connected = HotspotMagnet::isGeometricConnected(targets);
+		// An independent answer: the direction-alone graph, searched from
+		// every target.
+		const uint n = targets.size();
+		Common::Array<int> edges(n * 4);
+		for (uint t = 0; t < n; t++) {
+			for (int d = 0; d < 4; d++) {
+				const int choice = HotspotMagnet::geometricChoice(targets, targets[t].position, kOrder[d]);
+				edges[t * 4 + d] = choice >= 0 ? choice : (int)t;
+			}
+		}
+		if (connected != stronglyConnected(edges, n)) {
+			if (disagreements++ == 0)
+				debugC(3, kDebugScript, "magnet core check FAIL: isGeometricConnected says %d for screened layout %u (%u targets)",
+				       connected ? 1 : 0, i, n);
+		}
+		if (!connected)
 			fallbacks.push_back(targets);
 	}
-	const uint others = 150;
+	const uint others = 200;
 	uint passed = 0;
 	for (uint i = 0; i < fallbacks.size(); i++)
 		passed += checkLayout(fallbacks[i], "a fallback layout") ? 1 : 0;
@@ -371,27 +443,33 @@ void TerraglyphEngine::checkMagnetCore() {
 	if (!empty)
 		debugC(3, kDebugScript, "magnet core check FAIL: an empty list doesn't give -1");
 	debugC(3, kDebugScript,
-	       "magnet core check property: seed %u; %u layouts of 40-64 screened, %u need the fallback; %u of %u layouts checked in "
-	       "full passed; empty list %s; %u ms",
-	       seed, screened, fallbacks.size(), passed, fallbacks.size() + others, empty ? "ok" : "FAIL", g_system->getMillis() - start);
+	       "magnet core check property: seed %u; %u layouts of 40-64 screened, %u need the fallback, %u disagree with the "
+	       "independent search; %u of %u layouts checked in full passed; empty list %s; %u ms",
+	       seed, screened, fallbacks.size(), disagreements, passed, fallbacks.size() + others, empty ? "ok" : "FAIL",
+	       g_system->getMillis() - start);
 
 	// The time a press takes at 54 targets: every target and direction, with
-	// a selection, repeated.
+	// a selection, repeated. The slowest single press is timed to the
+	// millisecond, the clock's resolution.
 	const Targets targets = randomLayout(rng, 54);
 	const uint rounds = 10;
 	const uint32 before = g_system->getMillis();
+	uint32 slowest = 0;
 	int sink = 0;
 	for (uint r = 0; r < rounds; r++) {
 		for (int i = 0; i < 54; i++) {
-			for (int d = 0; d < 4; d++)
+			for (int d = 0; d < 4; d++) {
+				const uint32 at = g_system->getMillis();
 				sink += HotspotMagnet::navigate(targets, i, Common::Point(0, 0), kOrder[d], false);
+				slowest = MAX<uint32>(slowest, g_system->getMillis() - at);
+			}
 		}
 	}
 	const uint32 elapsed = g_system->getMillis() - before;
 	const uint calls = rounds * 54 * 4;
 	const uint micros = elapsed * 1000 / calls;
-	debugC(3, kDebugScript, "magnet core check time: %u presses at 54 targets in %u ms, %u us a press%s (sum %d)", calls, elapsed,
-	       micros, micros > 1000 ? ", OVER 1 ms" : "", sink);
+	debugC(3, kDebugScript, "magnet core check time: %u presses at 54 targets in %u ms, %u us a press, the slowest %u ms%s (sum %d)",
+	       calls, elapsed, micros, slowest, slowest > 1 ? ", OVER 1 ms" : "", sink);
 }
 
 } // End of namespace Terraglyph
