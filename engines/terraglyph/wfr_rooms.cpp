@@ -122,14 +122,22 @@ void WizardsRuleRoom::claimPlacement(const Common::String &object, Room::Claim &
 	// by the colour after ANIM_WFR_BOTTLES) are plain sprites under the root
 	// (0x4314C0's parent 0) at depth 10, so in front of the table overlay (the
 	// default path's, at the root at depth 0); stopped, hit by their step
-	// polygon (+4 = 2): the room reads a click on one itself. Scooby, the
-	// wizard, the skulls, the lives and the counter keep the base path, as
-	// WP-083 drew them.
+	// polygon (+4 = 2): the room reads a click on one itself. The two skulls
+	// (ANIM_WFR_SKULLSWIZARD, ...SCOOBY) are plain sprites under the second
+	// layer (game +0x5C; none here, so the root) at depth 100, in front of the
+	// wizard, hit by their cels (0x430D60's 1); enter() stops them. Scooby,
+	// the wizard, the lives and the counter keep the base path, as WP-083
+	// drew them.
 	if (object == "OBJ_WFR_BOTTLES") {
 		claim.build = Room::Claim::kSprite;
 		claim.layer = 10; // past the ten layer slots: the root
 		claim.depth = 10;
 		claim.hitType = 2;
+	} else if (object == "OBJ_WFR_SKULLS") {
+		claim.build = Room::Claim::kSprite;
+		claim.layer = 1;
+		claim.depth = 100;
+		claim.hitType = 1;
 	}
 }
 
