@@ -113,8 +113,8 @@ void TerraglyphEngine::checkMazeInterior() {
 		const Room::Claim shearsHeld = claimOf(rc, "OBJ_INV_RUSTY_SHEARS");
 		_inventory->addItem("OBJ_INV_TOKENS", "ANIM_TOOLBARTOKENS", "ANIM_CURSORTOKENS");
 		const Room::Claim p44Tokens = claimOf(rc, "OBJ_P23_TO_P44");
-		debugC(3, kDebugScript, "maze interior check Maze_Center claims: WATER %s d%d; RUSTY_SHEARS loose %s held %s; TO_P44 none %s tokens %s",
-		       buildName(water.build), water.depth, buildName(shearsLoose.build), buildName(shearsHeld.build),
+		debugC(3, kDebugScript, "maze interior check Maze_Center claims: WATER %s layer %d d%d; RUSTY_SHEARS loose %s held %s; TO_P44 none %s tokens %s",
+		       buildName(water.build), water.layer, water.depth,buildName(shearsLoose.build), buildName(shearsHeld.build),
 		       buildName(p44None.build), buildName(p44Tokens.build));
 
 		// The hedge-maze start flag by the exit's destination, and the Entrances

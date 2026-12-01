@@ -99,10 +99,12 @@ void TerraglyphEngine::checkWizardsRule() {
 	static const char *const kNames[7] = { "RED", "GREEN", "BLUE", "PINK", "YELLOW", "BROWN", "-" };
 	{
 		RoomClass *rc = createRoomClass(*this, kWFR);
-		Room::Claim bottles;
+		Room::Claim bottles, skulls;
 		rc->claimPlacement("OBJ_WFR_BOTTLES", bottles);
-		Common::String out = Common::String::format("OBJ_WFR_BOTTLES %s layer %d depth %d hit %d", wfrBuildName(bottles.build), bottles.layer,
-		                                            bottles.depth, bottles.hitType);
+		rc->claimPlacement("OBJ_WFR_SKULLS", skulls);
+		Common::String out = Common::String::format("OBJ_WFR_BOTTLES %s layer %d depth %d hit %d; OBJ_WFR_SKULLS %s layer %d depth %d hit %d",
+		                                            wfrBuildName(bottles.build), bottles.layer, bottles.depth, bottles.hitType,
+		                                            wfrBuildName(skulls.build), skulls.layer, skulls.depth, skulls.hitType);
 		for (uint p = 0; p < 2; p++) {
 			out += Common::String::format("; phrase %u:", p);
 			for (uint32 b = 0; b < 16; b++)
