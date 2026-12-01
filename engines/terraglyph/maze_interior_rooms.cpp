@@ -114,11 +114,13 @@ bool MazeCenterRoom::leaveBy(const Common::String &exitObject) {
 }
 
 void MazeCenterRoom::claimPlacement(const Common::String &object, Room::Claim &claim) {
-	// 0x42A280: the babbling water is a looping sprite at depth -1500; the rusty
-	// shears a requires object, gone once taken; the way to the fountain is the
-	// default exit while the tokens are not held, and skipped once they are.
+	// 0x42A280: the babbling water is a looping sprite under layer 0 (game
+	// +0x58) at depth -1500, behind the gang and the exits; the rusty shears a
+	// requires object, gone once taken; the way to the fountain is the default
+	// exit while the tokens are not held, and skipped once they are.
 	if (object == "OBJ_P23_MAZE_CENTER_WATER") {
 		claim.build = Room::Claim::kSprite;
+		claim.layer = 0;
 		claim.depth = -1500;
 	} else if (object == "OBJ_INV_RUSTY_SHEARS") {
 		// Gone once taken (the history), a requires object until then.
