@@ -168,6 +168,9 @@ private:
 	bool _loadingSave = false;
 	void setStoryValues();
 	bool runTestScript();
+	// The debug panel's commands, run by the loop (debug_tools.cpp).
+	Common::Array<Common::String> _debugRequests;
+	bool runDebugRequests();
 	Common::Array<Common::String> _testSteps;
 	uint _testStep = 0;
 	uint32 _testNext = 0;
@@ -277,8 +280,30 @@ public:
 	bool getHitOverlay() const { return _hitOverlay; }
 	/** The sprite the overlay last showed at (@p x, @p y), or -1. */
 	int getHitOverlaySprite(int x, int y) const;
-	/** The [Game] section's keys and values. */
-	Common::INIFile::SectionKeyList getGameValues() const { return _profile.getKeys("Game"); }
+	/**
+	 * The [Game] section's keys and values; none before the section exists
+	 * (INIFile::getKeys() reads through a missing section).
+	 */
+	Common::INIFile::SectionKeyList getGameValues() const {
+		return _profile.hasSection("Game") ? _profile.getKeys("Game") : Common::INIFile::SectionKeyList();
+	}
+	/**
+	 * One debug command, in the test_script verbs' form ("room ROOM_name",
+	 * "game Key value", "give", "take", "clue", "hits", "sound",
+	 * "sound_stop", "movie"). @p known is false for any other verb. Returns
+	 * false if the operation refused.
+	 */
+	bool runDebugCommand(const Common::String &line, bool &known);
+	/** A command for the run loop to run before its next tick (the debug panel's way in). */
+	void queueDebugCommand(const Common::String &line) { _debugRequests.push_back(line); }
+	/** object.ini's inventory objects, by name. */
+	Common::Array<Common::String> getInventoryObjectNames() const;
+	/** The game's five suspects, in its clue table's order (clues.cpp). */
+	Common::Array<Common::String> getSuspects() const;
+	/** The profile's StartRoom: the last room that isn't a menu. */
+	const Common::String &getStartRoom() const { return _startRoom; }
+	/** Whether the current room has a class of its own. */
+	bool hasRoomClass() const { return _roomClass != nullptr; }
 	Room *getCurrentRoom() const { return _currentRoom; }
 	/** Every room's class, in the art file's room order, built if need be (the factory, 0x42E0E0). */
 	Common::Array<RoomClass *> getAllRoomClasses();

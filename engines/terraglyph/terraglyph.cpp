@@ -20,6 +20,9 @@
  */
 
 #include "terraglyph/terraglyph.h"
+#ifdef USE_IMGUI
+#include "terraglyph/debug_panel.h"
+#endif
 #include "terraglyph/art_archive.h"
 #include "terraglyph/cel.h"
 #include "terraglyph/console.h"
@@ -208,6 +211,18 @@ Common::Error TerraglyphEngine::run() {
 		drawRoom();
 	}
 
+#ifdef USE_IMGUI
+	// The debug panel (debug_panel.cpp) draws only while the "imgui" debug
+	// channel is on (--debugflags=imgui, or the console's debugflag_enable
+	// imgui); with it off, no render callback is set.
+	ImGuiCallbacks callbacks;
+	bool drawImGui = debugChannelSet(-1, kDebugImGui);
+	callbacks.init = onImGuiInit;
+	callbacks.render = drawImGui ? onImGuiRender : nullptr;
+	callbacks.cleanup = onImGuiCleanup;
+	_system->setImGuiCallbacks(callbacks);
+#endif
+
 	Common::Event e;
 	Graphics::FrameLimiter limiter(g_system, 60);
 	uint32 lastLog = 0;
@@ -230,6 +245,7 @@ Common::Error TerraglyphEngine::run() {
 		}
 
 		bool changed = runTestScript();
+		changed = runDebugRequests() || changed;
 		while (g_system->getEventManager()->pollEvent(e))
 			changed = handleEvent(e) || changed;
 
@@ -306,11 +322,21 @@ Common::Error TerraglyphEngine::run() {
 			debugC(1, kDebugGraphics, "room %s: %u ticks after %u ms", _currentRoom->getName().c_str(), _ticksDone, elapsed);
 		}
 
+#ifdef USE_IMGUI
+		if (debugChannelSet(-1, kDebugImGui) != drawImGui) {
+			drawImGui = !drawImGui;
+			callbacks.render = drawImGui ? onImGuiRender : nullptr;
+			_system->setImGuiCallbacks(callbacks);
+		}
+#endif
 		limiter.delayBeforeSwap();
 		g_system->updateScreen();
 		limiter.startFrame();
 	}
 
+#ifdef USE_IMGUI
+	_system->setImGuiCallbacks(ImGuiCallbacks());
+#endif
 	return Common::kNoError;
 }
 
@@ -411,9 +437,11 @@ bool TerraglyphEngine::runTestScript() {
 	// "click x y", "down x y", "up x y", "wait ms", "shot name" (the screen as name.bmp in the
 	// "test_shots" folder), "type word" (its letters as key presses, '_' for
 	// a space), "key code" (one keycode: 8, 13, 27, 127...) or "quit". The
-	// debug tools' verbs set state through their operations (debug_tools.cpp):
-	// "room ROOM_name", "game Key value", "give OBJ_name", "take OBJ_name",
-	// "clue SUSPECT" and "hits on|off".
+	// debug tools' verbs (runDebugCommand(), debug_tools.cpp) set state
+	// through their operations: "room ROOM_name", "game Key value",
+	// "give OBJ_name", "take OBJ_name", "clue SUSPECT", "hits on|off"; and
+	// "sound Section.Clip", "sound_stop" and "movie id" play as the console's
+	// sound_play, sound_stop and movie do.
 	if (_testSteps.empty() && !_testLoaded) {
 		_testLoaded = true;
 		if (!ConfMan.hasKey("test_script"))
@@ -439,29 +467,13 @@ bool TerraglyphEngine::runTestScript() {
 		if (sscanf(step.c_str(), "%15s %d %d", verb, &a, &b) < 1)
 			continue;
 		debugC(1, kDebugInput, "test step %u: %s", _testStep, step.c_str());
-		// The debug tools' verbs take names: the rest of the step after the verb.
-		Common::String rest(step.c_str() + strlen(verb));
-		rest.trim();
-		Common::String key = rest, value;
-		const Common::String::size_type space = rest.findFirstOf(' ');
-		if (space != Common::String::npos) {
-			key = Common::String(rest.c_str(), space);
-			value = Common::String(rest.c_str() + space + 1);
-			value.trim();
-		}
-		bool refused = false;
-		if (!strcmp(verb, "room")) {
-			refused = !debugGotoRoom(rest);
-		} else if (!strcmp(verb, "game")) {
-			refused = !debugSetGameValue(key, value);
-		} else if (!strcmp(verb, "give")) {
-			refused = !debugAddItem(rest);
-		} else if (!strcmp(verb, "take")) {
-			refused = !debugRemoveItem(rest);
-		} else if (!strcmp(verb, "clue")) {
-			refused = !debugGiveClue(rest);
-		} else if (!strcmp(verb, "hits")) {
-			setHitOverlay(rest != "off");
+		// The debug tools' verbs, as the debug panel sends them too.
+		bool known = false;
+		const bool done = runDebugCommand(step, known);
+		if (known) {
+			if (!done)
+				warning("test step %u refused: %s", _testStep, step.c_str());
+			changed = true;
 		} else if (!strcmp(verb, "move") || !strcmp(verb, "click")) {
 			changed = handleMouse(false, Common::Point(a, b)) || changed;
 			if (!strcmp(verb, "click")) {
@@ -508,8 +520,6 @@ bool TerraglyphEngine::runTestScript() {
 		} else if (!strcmp(verb, "quit")) {
 			quitGame();
 		}
-		if (refused)
-			warning("test step %u refused: %s", _testStep, step.c_str());
 	}
 	return changed;
 }

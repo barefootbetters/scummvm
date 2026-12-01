@@ -84,6 +84,14 @@ static int suspectIndex(const ClueTables &t, const Common::String &name) {
 	return -1;
 }
 
+Common::Array<Common::String> TerraglyphEngine::getSuspects() const {
+	const ClueTables &t = getGameId() == "showdown" ? kShowdownClues : kPhantomClues;
+	Common::Array<Common::String> out;
+	for (uint i = 0; i < ARRAYSIZE(t.suspects); i++)
+		out.push_back(t.suspects[i]);
+	return out;
+}
+
 bool TerraglyphEngine::isSuspect(const Common::String &name) const {
 	return suspectIndex(getGameId() == "showdown" ? kShowdownClues : kPhantomClues, name) >= 0;
 }
