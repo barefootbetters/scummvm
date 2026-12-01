@@ -163,7 +163,6 @@ private:
 	void placeSprite(int sprite, float x, float y);
 	/** The sorted insert of 0x41A970: @p primary kept ascending, @p parallel following. */
 	void insertMarker(float *primary, float *parallel, uint &count, float key, float val);
-	int layer0() const;
 	int drawRandom();
 	bool paused() const { return _pause > 0 || _roundPause > 0; }
 	void playSound(const Common::String &name);

@@ -121,10 +121,13 @@ void WizardsBedroomRoom::tick() {
 }
 
 void WizardsBedroomRoom::claimPlacement(const Common::String &object, Room::Claim &claim) {
-	// 0x42D140: the maze-map scroll is an inventory placement (0x408BD0) the enter
-	// shows or hides.
-	if (object == kMazeMap)
+	// 0x42D140: the maze-map scroll is an inventory placement (0x408BD0 with
+	// -1: layer 0, and 0x4026B0's depth -100) the enter shows or hides.
+	if (object == kMazeMap) {
 		claim.build = Room::Claim::kInventory;
+		claim.layer = 0;
+		claim.depth = -100;
+	}
 }
 
 // ---------------------------------------------------------------------------

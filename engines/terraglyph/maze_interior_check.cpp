@@ -158,10 +158,10 @@ void TerraglyphEngine::checkMazeInterior() {
 		const Room::Claim tokensHeld = claimOf(rc, "OBJ_INV_TOKENS");
 		// The piranha's sequence is set at entry (WP-093): the Fountain piranha
 		// and after lines read it.
-		debugC(3, kDebugScript, "maze interior check Fountain claims: PIRANHA idle %s layer %d d%d, burger used %s layer %d d%d; TOKENS loose %s d%d cursor %s held %s; TO_P23 %s d%d; GRAB %s layer %d d%d hidden %d",
+		debugC(3, kDebugScript, "maze interior check Fountain claims: PIRANHA idle %s layer %d d%d, burger used %s layer %d d%d; TOKENS loose %s d%d cursor %s held %s; TO_P23 %s layer %d d%d; GRAB %s layer %d d%d hidden %d",
 		       buildName(piranhaIdle.build), piranhaIdle.layer, piranhaIdle.depth, buildName(piranhaFull.build), piranhaFull.layer, piranhaFull.depth,
 		       buildName(tokensLoose.build), tokensLoose.depth, tokensLoose.required.c_str(), buildName(tokensHeld.build),
-		       buildName(toP23.build), toP23.depth, buildName(grab.build), grab.layer, grab.depth, grab.hidden ? 1 : 0);
+		       buildName(toP23.build), toP23.layer, toP23.depth, buildName(grab.build), grab.layer, grab.depth, grab.hidden ? 1 : 0);
 		delete rc;
 	}
 
@@ -185,9 +185,9 @@ void TerraglyphEngine::checkMazeInterior() {
 		const Room::Claim p21Wet = claimOf(rc, "OBJ_P22_TO_P21");
 		const Room::Claim ropeWet = claimOf(rc, "OBJ_P22_WELL_ROPE");
 		const Room::Claim wellWet = claimOf(rc, "OBJ_P22_WELL");
-		debugC(3, kDebugScript, "maze interior check Well claims: BALL_YELLOW fresh %s used %s; TO_P21 dry %s rope-used %s; WELL_ROPE dry %s rope-used %s d%d; WELL dry %s rope-used %s",
+		debugC(3, kDebugScript, "maze interior check Well claims: BALL_YELLOW fresh %s used %s; TO_P21 dry %s rope-used %s; WELL_ROPE dry %s rope-used %s layer %d d%d; WELL dry %s rope-used %s",
 		       buildName(ballFresh.build), buildName(ballUsed.build), buildName(p21Dry.build), buildName(p21Wet.build),
-		       buildName(ropeDry.build), buildName(ropeWet.build), ropeWet.depth, buildName(wellDry.build), buildName(wellWet.build));
+		       buildName(ropeDry.build), buildName(ropeWet.build), ropeWet.layer, ropeWet.depth, buildName(wellDry.build), buildName(wellWet.build));
 		debugC(3, kDebugScript, "maze interior check Well movies: ball first %d again %d; well+rope %d; return gallery %d other %d; links %s",
 		       (int)WellInMazeRoom::kMovieBallFirst, (int)WellInMazeRoom::kMovieBallAgain, (int)WellInMazeRoom::kMovieWellRope,
 		       (int)WellInMazeRoom::kMovieReturnGallery, (int)WellInMazeRoom::kMovieReturnOther, WellInMazeRoom::kGallery);

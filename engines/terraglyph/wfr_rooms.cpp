@@ -125,10 +125,23 @@ void WizardsRuleRoom::claimPlacement(const Common::String &object, Room::Claim &
 	// polygon (+4 = 2): the room reads a click on one itself. The two skulls
 	// (ANIM_WFR_SKULLSWIZARD, ...SCOOBY) are plain sprites under the second
 	// layer (game +0x5C; none here, so the root) at depth 100, in front of the
-	// wizard, hit by their cels (0x430D60's 1); enter() stops them. Scooby,
-	// the wizard, the lives and the counter keep the base path, as WP-083
-	// drew them.
-	if (object == "OBJ_WFR_BOTTLES") {
+	// wizard, hit by their cels (0x430D60's 1); enter() stops them. Scooby and
+	// the wizard are the room's dancers (0x41BAC0), each a looping sprite under
+	// the root at depth -10, so behind the table overlay, hit by its cels. The
+	// counter's numbers (ANIM_WFR_COUNTERNUMBERS) are looping sprites under the
+	// root at depth 100, hit by their cels. The lives (under the root at depth
+	// 0) and the counter's box keep the base path, which puts them there too.
+	if (object == "OBJ_WFR_SCOOBY" || object == "OBJ_WFR_WIZARD") {
+		claim.build = Room::Claim::kSprite;
+		claim.layer = 10; // past the ten layer slots: the root
+		claim.depth = -10;
+		claim.hitType = 1;
+	} else if (object == "OBJ_WFR_COUNTER" && claim.placedAnim == "ANIM_WFR_COUNTERNUMBERS") {
+		claim.build = Room::Claim::kSprite;
+		claim.layer = 10;
+		claim.depth = 100;
+		claim.hitType = 1;
+	} else if (object == "OBJ_WFR_BOTTLES") {
 		claim.build = Room::Claim::kSprite;
 		claim.layer = 10; // past the ten layer slots: the root
 		claim.depth = 10;

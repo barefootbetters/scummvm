@@ -307,15 +307,20 @@ void MagicMirrorRoom::event(const Common::String &object, bool success) {
 }
 
 void MagicMirrorRoom::claimPlacement(const Common::String &object, Room::Claim &claim) {
-	// 0x415060: the fifth hotspot a looping sprite; the way to the wizard's
-	// skull a looping sprite at depth -500; both never hit (+0x04 = 0). The
-	// four cameras exits at depth 1.
+	// 0x415060: the fifth hotspot a looping sprite under layer 0 (the game
+	// object's +0x58) at depth 0; the way to the wizard's skull a looping
+	// sprite under layer 0 at depth -500; both never hit (+0x04 = 0). Both
+	// are simpleobjects, so left at -1 the layer would be the default path's
+	// empty layer 1, the root. The four cameras exits (0x408D20 under layer
+	// 0) at depth 1.
 	if (object == "OBJ_P08_MAGIC_MIRROR_ROOM_HOTSPOT5") {
 		claim.build = Room::Claim::kSprite;
+		claim.layer = 0;
 		claim.depth = 0;
 		claim.hitType = 0;
 	} else if (object == "OBJ_P08_TO_WIZARDS_SKULL") {
 		claim.build = Room::Claim::kSprite;
+		claim.layer = 0;
 		claim.depth = -500;
 		claim.hitType = 0;
 	} else if (object == "OBJ_P08_MAGIC_MIRROR_CAM1" || object == "OBJ_P08_MAGIC_MIRROR_CAM2" ||

@@ -250,9 +250,10 @@ void FountainCloseupRoom::claimPlacement(const Common::String &object, Room::Cla
 	// 0x429CC0. The piranha a requires object (0x402D90: requiredanim=, the
 	// burger) under layer 0 at depth -1, hit by its step polygon; its sequence
 	// is set at entry. The tokens a requires object answering the burger at
-	// depth -100 until taken. The way back to the centre an exit at depth 100.
-	// Shaggy's grab a sprite under the second layer (game +0x5C; none here, so
-	// the root) at depth 100, hidden and stopped.
+	// depth -100 until taken. The way back to the centre an exit (0x408D20)
+	// under the second layer (game +0x5C; none here, so the root) at depth
+	// 100. Shaggy's grab a sprite under the second layer at depth 100, hidden
+	// and stopped.
 	if (object == "OBJ_PIRANHA") {
 		claim.build = Room::Claim::kRequires;
 		claim.layer = 0;
@@ -267,6 +268,7 @@ void FountainCloseupRoom::claimPlacement(const Common::String &object, Room::Cla
 		}
 	} else if (object == "OBJ_P44_TO_P23") {
 		claim.build = Room::Claim::kExit;
+		claim.layer = 1;
 		claim.depth = 100;
 	} else if (object == "OBJ_SHAGGY_P44_GRAB_TOKENS") {
 		claim.build = Room::Claim::kSprite;
@@ -427,8 +429,11 @@ void WellInMazeRoom::claimPlacement(const Common::String &object, Room::Claim &c
 		if (!ropeUsed)
 			claim.build = Room::Claim::kSkip; // no way out until the rope is used
 	} else if (object == "OBJ_P22_WELL_ROPE") {
+		// 0x4314C0 under layer 0 (game +0x58) at depth 0. A simpleobject: left
+		// at -1, the layer would be the default path's empty layer 1, the root.
 		if (ropeUsed) {
 			claim.build = Room::Claim::kSprite;
+			claim.layer = 0;
 			claim.depth = 0;
 		} else {
 			claim.build = Room::Claim::kSkip;

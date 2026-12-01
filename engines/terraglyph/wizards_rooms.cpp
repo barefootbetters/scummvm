@@ -105,14 +105,16 @@ void WizardsSkullRoom::reset() {
 }
 
 void WizardsSkullRoom::claimPlacement(const Common::String &object, Room::Claim &claim) {
-	// 0x42DBF0: the four skulls are clickables (0x408DC0), each started
-	// stopped on the face its saved rotation names (ANIM_SKULL{n} + 'A' +
-	// state) and given that state (0x401780). The hand and the exit are
+	// 0x42DBF0: the four skulls are clickables (0x408DC0 with 0, -1: under
+	// layer 0, at the depth priority= gives, -1 as they have none), each
+	// started stopped on the face its saved rotation names (ANIM_SKULL{n} +
+	// 'A' + state) and given that state (0x401780). The hand and the exit are
 	// claimed and not built: the claim keeps the hand's position and the
 	// exit's names, and the entry builds them.
 	for (int i = 0; i < 4; i++) {
 		if (object == Common::String::format("OBJ_SKULL%d", i + 1)) {
 			claim.build = Room::Claim::kClickable;
+			claim.depth = -1;
 			claim.anim = skullFace(i, _state[i]);
 			return;
 		}
