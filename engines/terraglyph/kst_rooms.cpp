@@ -57,10 +57,11 @@ static const float kShaggyStep = 10.0f;
 // The cursor shows over the top 100 rows (0x45EDAC).
 static const float kCursorRows = 100.0f;
 
-int KstRoom::layer0() const {
-	const int l = _engine.getRoom()->getLayerSprite(0);
-	return l >= 0 ? l : 0;
-}
+// Shaggy (0x4192F0), the knights and their arms (0x418CA0), the full mugs
+// (0x418710) and the empty ones (0x4189B0) all go under the root (0x4314C0's
+// parent 0), with the three table overlays the claim builds there: their
+// depths, each a bench row's y off, interleave them as siblings.
+static const int kRoot = -1;
 
 int KstRoom::drawRandom() {
 	// The CRT's rand(), 0 to 0x7FFF.
@@ -118,8 +119,10 @@ void KstRoom::claimPlacement(const Common::String &object, Room::Claim &claim) {
 		insertMarker(_knightY, _knightX, _knightCount, y, x - kKnightXOffset);
 		claim.build = Room::Claim::kSkip;
 	} else if (object == "OBJ_KST_OVERLAY1" || object == "OBJ_KST_OVERLAY2" || object == "OBJ_KST_OVERLAY3") {
+		// 0x4314C0's parent 0, the root, at depth 0: in front of the whole
+		// layer-0 subtree, the knights and the gang with it.
 		claim.build = Room::Claim::kSprite;
-		claim.layer = 0;
+		claim.layer = 10; // past the ten layer slots: the root
 		claim.depth = 0;
 	} else if (object == "OBJ_KST_MUG") {
 		if (anim == "ANIM_KST_MUGEMPTY")
@@ -214,7 +217,7 @@ void KstRoom::enter(const Common::String &from) {
 	_grab = false;
 	_fillBench = 0;
 	if (_hasShaggy) {
-		_shaggy = room.addEngineSprite(layer0(), "OBJ_KST_SHAGGY", "ANIM_KST_SHAGGYIDLE", 0, 0, 0, 0, "kst Shaggy");
+		_shaggy = room.addEngineSprite(kRoot, "OBJ_KST_SHAGGY", "ANIM_KST_SHAGGYIDLE", 0, 0, 0, 0, "kst Shaggy");
 		room.startAnim(_shaggy, "ANIM_KST_SHAGGYIDLE", kOnce, 0, 3);
 		placeSprite(_shaggy, _sx, _sy);
 		room.setActor(_shaggy, this);
@@ -318,9 +321,9 @@ void KstRoom::createKnight(uint slot) {
 	k = Knight();
 	k.bench = slot % 3;
 	const uint b = k.bench;
-	k.sprite = room.addEngineSprite(layer0(), "OBJ_KST_KNIGHT1", "ANIM_KST_KNIGHT1WALKS", (int)(_benchEndY[b] - 5.0f), 0, 0, 0, "kst knight");
+	k.sprite = room.addEngineSprite(kRoot, "OBJ_KST_KNIGHT1", "ANIM_KST_KNIGHT1WALKS", (int)(_benchEndY[b] - 5.0f), 0, 0, 0, "kst knight");
 	room.startAnim(k.sprite, "ANIM_KST_KNIGHT1WALKS", kOnce, b & 1, 9);
-	k.arm = room.addEngineSprite(layer0(), "OBJ_KST_KNIGHT1", "ANIM_KST_KNIGHT1ARMWALKS", (int)_benchEndY[b] + 0x20, 0, 0, 0, "kst knight arm");
+	k.arm = room.addEngineSprite(kRoot, "OBJ_KST_KNIGHT1", "ANIM_KST_KNIGHT1ARMWALKS", (int)_benchEndY[b] + 0x20, 0, 0, 0, "kst knight arm");
 	room.startAnim(k.arm, "ANIM_KST_KNIGHT1ARMWALKS", kOnce, b & 1, 9);
 	k.reach = (float)(((double)_benchEndX[b] - _knightX[b]) * (double)kReachScale);
 	setKnightState(k, 4);
@@ -456,7 +459,7 @@ void KstRoom::slideMug(uint bench) {
 	m.x = _drinkX[bench];
 	m.y = _benchEndY[bench];
 	m.speed = (float)(((double)_benchEndX[bench] - _benchStartX[bench]) * (double)kSlideScale);
-	m.sprite = room.addEngineSprite(layer0(), "OBJ_KST_MUG", "ANIM_KST_MUGFULL", (int)m.y, 0, 0, 0, "kst full mug");
+	m.sprite = room.addEngineSprite(kRoot, "OBJ_KST_MUG", "ANIM_KST_MUGFULL", (int)m.y, 0, 0, 0, "kst full mug");
 	room.startAnim(m.sprite, "ANIM_KST_MUGFULL", kOnce, 0, 3);
 	placeSprite(m.sprite, m.x, m.y);
 	room.setActor(m.sprite, this);
@@ -476,7 +479,7 @@ void KstRoom::dropEmpty(float x, uint bench) {
 	m.y = _benchEndY[bench];
 	m.speed = (float)(((double)_benchEndX[bench] - _benchStartX[bench]) * (double)kSlideScale);
 	m.fall = (float)(((double)_benchFloorY[bench] - _benchEndY[bench]) * (double)kFallScale);
-	m.sprite = room.addEngineSprite(layer0(), "OBJ_KST_MUG", "ANIM_KST_MUGEMPTY", (int)_benchEndY[bench] + 0x1F, 0, 0, 0, "kst empty mug");
+	m.sprite = room.addEngineSprite(kRoot, "OBJ_KST_MUG", "ANIM_KST_MUGEMPTY", (int)_benchEndY[bench] + 0x1F, 0, 0, 0, "kst empty mug");
 	room.startAnim(m.sprite, "ANIM_KST_MUGEMPTY", kOnce, 0, 3);
 	placeSprite(m.sprite, m.x, m.y);
 	room.setActor(m.sprite, this);

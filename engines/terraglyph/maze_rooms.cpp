@@ -391,11 +391,17 @@ const MazeMapRoom::Marker MazeMapRoom::kMarkers[4] = {
 const char *MazeMapRoom::kMusic = "1";
 
 void MazeMapRoom::claimPlacement(const Common::String &object, Room::Claim &claim) {
-	// 0x42A850: each of the four location markers is a clickable (handler
-	// 0x42A9A0) that jumps straight to its maze room.
-	for (int i = 0; i < 4; i++)
-		if (object == kMarkers[i].object)
+	// 0x42A850: each of the four location markers is a button (0x437980,
+	// handler 0x42A9A0) that jumps straight to its maze room, built stopped
+	// under the root (0x4314C0's parent 0) at depth 0. The port builds it as
+	// a clickable there.
+	for (int i = 0; i < 4; i++) {
+		if (object == kMarkers[i].object) {
 			claim.build = Room::Claim::kClickable;
+			claim.layer = 10; // past the ten layer slots: the root
+			claim.depth = 0;
+		}
+	}
 }
 
 bool MazeMapRoom::click(int sprite) {
