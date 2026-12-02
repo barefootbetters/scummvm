@@ -177,7 +177,7 @@ void GridItemWidget::drawWidget() {
 		}
 		// Display text in alternate color if the path is unreachable
 		// Should be ok using kStateDisabled, but the list widget uses FontColorAlternate so let's stick to that
-		GUI::ThemeEngine::FontColor color = validEntry ? GUI::ThemeEngine::kFontColorNormal : GUI::ThemeEngine::kFontColorAlternate;
+		GUI::ThemeEngine::FontColor color = validEntry ? GUI::ThemeEngine::kFontColorGridItem : GUI::ThemeEngine::kFontColorAlternate;
 		// While the grid has the focus, the selected entry's title shows it
 		// as a focused list's selected row does
 		const GUI::ThemeEngine::TextInversionState inversion = (isSelected && _grid->_hasFocus) ?
@@ -490,6 +490,9 @@ Common::SharedPtr<Graphics::ManagedSurface> scaleGfx(Common::SharedPtr<Graphics:
 
 GridWidget::GridWidget(GuiObject *boss, const Common::String &name)
 	: ContainerWidget(boss, name), CommandSender(boss) {
+
+	// The theme's grid background if it has one, else the list frame
+	setBackgroundType(ThemeEngine::kGridBackground);
 
 	_thumbnailHeight = 0;
 	_thumbnailWidth = 0;
