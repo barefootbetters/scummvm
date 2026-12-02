@@ -89,12 +89,26 @@ void GridItemWidget::drawWidget() {
 	const int kMarginX = _grid->_gridXSpacing / 3;
 	const int kMarginY = _grid->_gridYSpacing / 3;
 
+	// The cover's rectangle, margin included. It is the slot unless the
+	// theme asks for covers at the bottom of their slot, centred: then it is
+	// the cover's own size, and the highlight, background, icons and the
+	// darkening follow it
+	const int margin = _grid->_thumbnailMargin;
+	Common::Rect cover(_x, _y, _x + thumbWidth, _y + thumbHeight);
+	if (_grid->_thumbnailsBottomAligned && _thumbGfx) {
+		const int coverWidth = MIN<int>(_thumbGfx->w + 2 * margin, thumbWidth);
+		const int coverHeight = MIN<int>(_thumbGfx->h + 2 * margin, thumbHeight);
+		cover.left = _x + (thumbWidth - coverWidth) / 2;
+		cover.right = cover.left + coverWidth;
+		cover.top = _y + thumbHeight - coverHeight;
+	}
+
 	// Check if this entry is in the selected entries list
 	bool isSelected = _grid->_selectedItems[_activeEntry->entryID];
 
 	// Draw selection highlight if this entry is selected or hovered (not while dragging)
 	if (isSelected || (_isHighlighted && !_grid->_isMouseDown)) {
-		Common::Rect r(_x - kMarginX, _y - kMarginY,
+		Common::Rect r(_x - kMarginX, cover.top - kMarginY,
 					   _x + _w + kMarginX, _y + _h + kMarginY);
 		// Draw a highlighted BG on hover
 		g_gui.theme()->drawWidgetBackground(r, ThemeEngine::kGridItemHighlight);
@@ -110,8 +124,7 @@ void GridItemWidget::drawWidget() {
 	}
 
 	// Draw Thumbnail Background
-	g_gui.theme()->drawWidgetBackground(Common::Rect(_x, _y, _x + thumbWidth, _y + thumbHeight),
-										ThemeEngine::kThumbnailBackground);
+	g_gui.theme()->drawWidgetBackground(cover, ThemeEngine::kThumbnailBackground);
 
 	// Draw Thumbnail
 	if (!_thumbGfx) {
@@ -127,7 +140,7 @@ void GridItemWidget::drawWidget() {
 			r.translate(0, kLineHeight);
 		}
 	} else {
-		g_gui.theme()->drawManagedSurface(Common::Point(_x + _grid->_thumbnailMargin, _y + _grid->_thumbnailMargin), *_thumbGfx, _thumbAlpha);
+		g_gui.theme()->drawManagedSurface(Common::Point(cover.left + margin, cover.top + margin), *_thumbGfx, _thumbAlpha);
 	}
 
 	Graphics::AlphaType alphaType;
@@ -135,23 +148,23 @@ void GridItemWidget::drawWidget() {
 	// Draw Platform Icon
 	Common::SharedPtr<Graphics::ManagedSurface> platGfx = _grid->platformToSurface(_activeEntry->platform, alphaType);
 	if (platGfx) {
-		Common::Point p(_x + thumbWidth - platGfx->w, _y + thumbHeight - platGfx->h);
+		Common::Point p(cover.right - platGfx->w, cover.bottom - platGfx->h);
 		g_gui.theme()->drawManagedSurface(p, *platGfx, alphaType);
 	}
 
 	// Draw Flag
 	Common::SharedPtr<Graphics::ManagedSurface> flagGfx = _grid->languageToSurface(_activeEntry->language, alphaType);
 	if (flagGfx) {
-		// SVG and PNG can resize differently so it's better to use thumbWidth as reference to
+		// SVG and PNG can resize differently so it's better to use the cover's width as reference to
 		// ensure all flags are aligned
-		Common::Point p(_x + thumbWidth - (thumbWidth / 5), _y + 5);
+		Common::Point p(cover.right - (cover.width() / 5), cover.top + 5);
 		g_gui.theme()->drawManagedSurface(p, *flagGfx, alphaType);
 	}
 
 	// Draw Demo Overlay
 	Common::SharedPtr<Graphics::ManagedSurface> demoGfx = _grid->demoToSurface(_activeEntry->extra, alphaType);
 	if (demoGfx) {
-		Common::Point p(_x, _y);
+		Common::Point p(cover.left, cover.top);
 		g_gui.theme()->drawManagedSurface(p, *demoGfx, alphaType);
 	}
 
@@ -161,8 +174,10 @@ void GridItemWidget::drawWidget() {
 	if (!validEntry) {
 		Common::SharedPtr<Graphics::ManagedSurface> darkenGfx = _grid->disabledThumbnail();
 		if (darkenGfx) {
-			Common::Point p(_x, _y);
-			g_gui.theme()->drawManagedSurface(p, *darkenGfx, Graphics::ALPHA_FULL);
+			// The overlay is the slot's size; darken only the cover
+			Graphics::ManagedSurface darkenCover(*darkenGfx, Common::Rect(0, 0,
+				MIN<int>(cover.width(), darkenGfx->w), MIN<int>(cover.height(), darkenGfx->h)));
+			g_gui.theme()->drawManagedSurface(Common::Point(cover.left, cover.top), darkenCover, Graphics::ALPHA_FULL);
 		}
 	}
 
@@ -508,6 +523,7 @@ GridWidget::GridWidget(GuiObject *boss, const Common::String &name)
 	_isTitlesVisible = 0;
 	_scrollBarWidth = 0;
 	_thumbnailMargin = 0;
+	_thumbnailsBottomAligned = false;
 
 	_scrollWindowPaddingX = 0;
 	_scrollWindowPaddingY = 0;
@@ -1266,12 +1282,21 @@ void GridWidget::reflowLayout() {
 		_itemsPerRow = MAX((availableWidth / (_thumbnailWidth + _minGridXSpacing)), 1);
 	}
 
-	_thumbnailHeight = _thumbnailWidth;
+	// Slots are square unless the theme sets their height as a percentage of
+	// their width (140 gives the 5:7 of a box front)
+	_thumbnailsBottomAligned = g_gui.xmlEval()->hasVar("Globals.Grid.ThumbnailHeightPercent");
+	if (_thumbnailsBottomAligned) {
+		const int heightPercent = MAX(g_gui.xmlEval()->getVar("Globals.Grid.ThumbnailHeightPercent"), 1);
+		_thumbnailHeight = _thumbnailWidth * heightPercent / 100;
+	} else {
+		_thumbnailHeight = _thumbnailWidth;
+	}
 	_flagIconWidth = _thumbnailWidth / 4;
 	_flagIconHeight = _flagIconWidth / 2;
 	_platformIconHeight = _platformIconWidth = _thumbnailWidth / 6;
+	// The demo overlay is drawn on the cover, so it stays square
 	_extraIconWidth = _thumbnailWidth;
-	_extraIconHeight = _thumbnailHeight;
+	_extraIconHeight = _thumbnailWidth;
 
 	if ((oldThumbnailHeight != _thumbnailHeight) ||
 		(oldThumbnailWidth != _thumbnailWidth) ||
