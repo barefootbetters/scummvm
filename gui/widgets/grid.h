@@ -193,6 +193,10 @@ public:
 	// (Globals.Grid.ThumbnailHeightPercent): each cover then sits at the
 	// bottom of its slot, centred, and what is drawn on a cover follows it
 	bool			_thumbnailsBottomAligned;
+	// Set when the theme also asks for a play band (Globals.Grid.PlayBand):
+	// covers then sit at the top of their slot, and below a cover shorter
+	// than the slot a band reads "Play"
+	bool			_playBand;
 
 	bool			_isTitlesVisible;
 
