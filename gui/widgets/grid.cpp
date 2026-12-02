@@ -95,7 +95,19 @@ void GridItemWidget::drawWidget() {
 	// darkening follow it
 	const int margin = _grid->_thumbnailMargin;
 	Common::Rect cover(_x, _y, _x + thumbWidth, _y + thumbHeight);
-	if (_grid->_thumbnailsBottomAligned && _thumbGfx) {
+	// With a play band (Globals.Grid.PlayBand) the cover sits at the top of
+	// its slot instead, and a cover shorter than the slot leaves a band below
+	// it that reads "Play". A missing cover takes a square, as a cover would
+	Common::Rect band;
+	if (_grid->_thumbnailsBottomAligned && _grid->_playBand) {
+		const int coverWidth = _thumbGfx ? MIN<int>(_thumbGfx->w + 2 * margin, thumbWidth) : thumbWidth;
+		const int coverHeight = _thumbGfx ? MIN<int>(_thumbGfx->h + 2 * margin, thumbHeight) : MIN(thumbWidth, thumbHeight);
+		cover.left = _x + (thumbWidth - coverWidth) / 2;
+		cover.right = cover.left + coverWidth;
+		cover.bottom = _y + coverHeight;
+		if (thumbHeight - coverHeight >= kLineHeight + margin)
+			band = Common::Rect(_x, cover.bottom, _x + thumbWidth, _y + thumbHeight);
+	} else if (_grid->_thumbnailsBottomAligned && _thumbGfx) {
 		const int coverWidth = MIN<int>(_thumbGfx->w + 2 * margin, thumbWidth);
 		const int coverHeight = MIN<int>(_thumbGfx->h + 2 * margin, thumbHeight);
 		cover.left = _x + (thumbWidth - coverWidth) / 2;
@@ -123,15 +135,16 @@ void GridItemWidget::drawWidget() {
 		g_gui.theme()->drawWidgetBackground(r, ThemeEngine::kGridItemBackground);
 	}
 
-	// Draw Thumbnail Background
-	g_gui.theme()->drawWidgetBackground(cover, ThemeEngine::kThumbnailBackground);
+	// Draw Thumbnail Background, under the band too: cover and band are one card
+	g_gui.theme()->drawWidgetBackground(band.isEmpty() ? cover : Common::Rect(_x, cover.top, _x + thumbWidth, band.bottom),
+										ThemeEngine::kThumbnailBackground);
 
 	// Draw Thumbnail
 	if (!_thumbGfx) {
 		// Draw Title when thumbnail is missing
-		int linesInThumb = MIN(thumbHeight / kLineHeight, (int)titleLines.size());
-		Common::Rect r(_x, _y + (thumbHeight - linesInThumb * kLineHeight) / 2,
-					   _x + thumbWidth, _y + (thumbHeight - linesInThumb * kLineHeight) / 2 + kLineHeight);
+		int linesInThumb = MIN(cover.height() / kLineHeight, (int)titleLines.size());
+		Common::Rect r(cover.left, cover.top + (cover.height() - linesInThumb * kLineHeight) / 2,
+					   cover.right, cover.top + (cover.height() - linesInThumb * kLineHeight) / 2 + kLineHeight);
 		for (int i = 0; i < linesInThumb; ++i) {
 			g_gui.theme()->drawText(r, titleLines[i], ThemeEngine::kStateEnabled,
 									Graphics::kTextAlignCenter, ThemeEngine::kTextInversionNone,
@@ -179,6 +192,21 @@ void GridItemWidget::drawWidget() {
 				MIN<int>(cover.width(), darkenGfx->w), MIN<int>(cover.height(), darkenGfx->h)));
 			g_gui.theme()->drawManagedSurface(Common::Point(cover.left, cover.top), darkenCover, Graphics::ALPHA_FULL);
 		}
+	}
+
+	// Draw the play band. While the grid has the focus, the selected entry's
+	// band shows it as its title does
+	if (!band.isEmpty()) {
+		const Common::Rect button(band.left + margin, band.top + margin, band.right - margin, band.bottom - margin);
+		if (isSelected && _grid->_hasFocus)
+			g_gui.theme()->drawText(button, _("Play"), GUI::ThemeEngine::kStateEnabled, Graphics::kTextAlignCenter,
+									GUI::ThemeEngine::kTextInversionFocus, 0, true, ThemeEngine::kFontStyleBold,
+									GUI::ThemeEngine::kFontColorGridItem);
+		else
+			g_gui.theme()->drawText(button, _("Play"),
+									validEntry ? GUI::ThemeEngine::kStateEnabled : GUI::ThemeEngine::kStateDisabled,
+									Graphics::kTextAlignCenter, GUI::ThemeEngine::kTextInversionNone, 0, true,
+									ThemeEngine::kFontStyleBold, GUI::ThemeEngine::kFontColorNormal, false);
 	}
 
 	// Draw Title
@@ -524,6 +552,7 @@ GridWidget::GridWidget(GuiObject *boss, const Common::String &name)
 	_scrollBarWidth = 0;
 	_thumbnailMargin = 0;
 	_thumbnailsBottomAligned = false;
+	_playBand = false;
 
 	_scrollWindowPaddingX = 0;
 	_scrollWindowPaddingY = 0;
@@ -1288,7 +1317,9 @@ void GridWidget::reflowLayout() {
 	if (_thumbnailsBottomAligned) {
 		const int heightPercent = MAX(g_gui.xmlEval()->getVar("Globals.Grid.ThumbnailHeightPercent"), 1);
 		_thumbnailHeight = _thumbnailWidth * heightPercent / 100;
+		_playBand = g_gui.xmlEval()->getVar("Globals.Grid.PlayBand", 0) != 0;
 	} else {
+		_playBand = false;
 		_thumbnailHeight = _thumbnailWidth;
 	}
 	_flagIconWidth = _thumbnailWidth / 4;
