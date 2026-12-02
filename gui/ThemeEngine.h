@@ -70,6 +70,8 @@ enum DrawData {
 	kDDThumbnailBackground,
 	kDDGridItemIdle,
 	kDDGridItemHover,
+	kDDGridBackground,
+	kDDGridItemTitleFocus,
 	kDDWidgetBackgroundDefault,
 	kDDWidgetBackgroundSmall,
 	kDDWidgetBackgroundEditText,
@@ -171,6 +173,8 @@ enum TextColor {
 	kTextColorButton,
 	kTextColorButtonHover,
 	kTextColorButtonDisabled,
+	kTextColorGridItem,
+	kTextColorGridItemInverted,
 	kTextColorMAX
 };
 
@@ -232,7 +236,8 @@ public:
 		kWidgetBackgroundSlider,        ///< Background used for sliders
 		kThumbnailBackground,			///< Background used for thumbnails
 		kGridItemBackground,			///< Default Background used for grid items
-		kGridItemHighlight				///< Highlight Background used for grid items
+		kGridItemHighlight,				///< Highlight Background used for grid items
+		kGridBackground					///< Background of a grid, if the theme has one; else as kWidgetBackgroundBorder
 	};
 
 	/// Dialog background type
@@ -290,6 +295,7 @@ public:
 		kFontColorNormal = 0,       ///< The default color of the theme
 		kFontColorAlternate = 1,    ///< Alternative font color
 		kFontColorOverride = 2,     ///< Color of overwritten text
+		kFontColorGridItem = 3,     ///< Grid item titles, if the theme has colors for them; else as kFontColorNormal
 		kFontColorMax
 	};
 

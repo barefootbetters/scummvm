@@ -124,6 +124,8 @@ static const DrawDataInfo kDrawDataDefaults[] = {
 	{kDDThumbnailBackground,    	  "thumb_bg",   		  kDrawLayerForeground,   kDDNone},
 	{kDDGridItemIdle,    	  	 	  "griditem_bg",   		  kDrawLayerForeground,   kDDNone},
 	{kDDGridItemHover,    	  	  	  "griditem_hover_bg",	  kDrawLayerForeground,   kDDNone},
+	{kDDGridBackground,               "grid_bg",              kDrawLayerBackground,   kDDNone},
+	{kDDGridItemTitleFocus,           "griditem_title_focus", kDrawLayerForeground,   kDDNone},
 
 	{kDDWidgetBackgroundDefault,    "widget_default",   kDrawLayerBackground,   kDDNone},
 	{kDDWidgetBackgroundSmall,      "widget_small",     kDrawLayerBackground,   kDDNone},
@@ -760,6 +762,9 @@ void ThemeEngine::loadTheme(const Common::String &themeId) {
 
 	for (int i = 0; i < kDrawDataMAX; ++i) {
 		if (_widgets[i] == nullptr) {
+			// Optional: the grid falls back to the list and selection draw data
+			if (i == kDDGridBackground || i == kDDGridItemTitleFocus)
+				continue;
 			warning("Missing data asset: '%s' in theme '%s", kDrawDataDefaults[i].name, themeId.c_str());
 		} else {
 			_widgets[i]->calcBackgroundOffset();
@@ -1371,6 +1376,10 @@ void ThemeEngine::drawWidgetBackground(const Common::Rect &r, WidgetBackground b
 		drawDD(kDDGridItemHover, r);
 		break;
 
+	case kGridBackground:
+		drawDD(_widgets[kDDGridBackground] ? kDDGridBackground : kDDWidgetBackgroundDefault, r);
+		break;
+
 	default:
 		drawDD(kDDWidgetBackgroundDefault, r);
 		break;
@@ -1473,6 +1482,18 @@ void ThemeEngine::drawText(const Common::Rect &r, const Common::U32String &str, 
 		}
 		break;
 
+	case kFontColorGridItem:
+		// The theme's grid item colors if it has them, else the normal ones
+		if (inverted)
+			colorId = _textColors[kTextColorGridItemInverted] ? kTextColorGridItemInverted : kTextColorNormalInverted;
+		else if (state == kStateDisabled)
+			colorId = kTextColorNormalDisabled;
+		else if (state == kStateHighlight)
+			colorId = kTextColorNormalHover;
+		else
+			colorId = _textColors[kTextColorGridItem] ? kTextColorGridItem : kTextColorNormal;
+		break;
+
 	case kFontColorAlternate:
 		if (inverted) {
 			colorId = kTextColorAlternativeInverted;
@@ -1534,7 +1555,10 @@ void ThemeEngine::drawText(const Common::Rect &r, const Common::U32String &str, 
 		break;
 
 	case kTextInversionFocus:
-		drawDD(kDDTextSelectionFocusBackground, r);
+		if (color == kFontColorGridItem && _widgets[kDDGridItemTitleFocus])
+			drawDD(kDDGridItemTitleFocus, r);
+		else
+			drawDD(kDDTextSelectionFocusBackground, r);
 		restore = false;
 		break;
 
