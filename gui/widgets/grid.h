@@ -189,6 +189,10 @@ public:
 	int				_gridXSpacing;
 	int				_gridYSpacing;
 	int				_thumbnailMargin;
+	// Set when the theme gives the slot its own height
+	// (Globals.Grid.ThumbnailHeightPercent): each cover then sits at the
+	// bottom of its slot, centred, and what is drawn on a cover follows it
+	bool			_thumbnailsBottomAligned;
 
 	bool			_isTitlesVisible;
 
