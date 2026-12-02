@@ -52,8 +52,9 @@ class Sound;
 
 /** A Hotspot Magnet target's identity (its plan's 4.3, 4.4). */
 struct MagnetTarget {
-	enum Source { kRoom, kRoomClass } source;
-	int index;  // a sprite, or the class's own target number
+	enum Source { kRoom, kRoomClass };
+	Source source = kRoom;
+	int index = -1;  // a sprite, or the class's own target number
 	bool operator==(const MagnetTarget &o) const { return source == o.source && index == o.index; }
 };
 
@@ -128,7 +129,7 @@ private:
 	};
 	Common::HashMap<int, MagnetPoint> _magnetPoints;
 	uint32 _magnetRoomEntries = 0;        // showRoom() calls, for hotspotDirty()
-	mutable uint32 _magnetSignature = 0;  // what hotspotDirty() last saw
+	uint32 _magnetSignature = 0;          // what getHotspotPositions() last listed
 	/**
 	 * listTargets(), with each eligible target that got no point though its
 	 * box reaches the screen (a sprite covered, or too thin for the grid).
@@ -137,7 +138,8 @@ private:
 	                        Common::Array<MagnetTarget> *unpointed);
 	/** The first point of @p sprite's box, centre then 4 px rings, on screen, hitting it, and not in @p used. */
 	bool findMagnetPoint(int sprite, const Common::Array<Common::Point> &used, Common::Point &point);
-	uint32 getMagnetSignature() const;
+	/** What the list depends on, hashed; without the room entries for a check. */
+	uint32 getMagnetSignature(bool withEntries) const;
 	bool _checking = false;
 	Music *_music = nullptr;
 	/** One game tick as run() does it; true if it asks for another room. */
@@ -421,7 +423,10 @@ public:
 	 */
 	void listTargets(Common::Array<Graphics::HotspotInfo> &targets, Common::Array<MagnetTarget> &ids);
 	void getHotspotPositions(Common::Array<Graphics::HotspotInfo> &hotspots) override;
-	/** True only after a room change, a sprite's step, place or visibility, or the click gate changed (6.5). */
+	/**
+	 * True only after a room change, or a sprite's step, place or visibility,
+	 * or the click gate, changed since getHotspotPositions() last listed (6.5).
+	 */
 	bool hotspotDirty() const override;
 	/** The target under @p p (5.5's hover row): its index in @p ids, or -1. */
 	int targetAt(const Common::Array<MagnetTarget> &ids, const Common::Point &p);

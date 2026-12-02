@@ -184,9 +184,32 @@ void TerraglyphEngine::checkMagnetRooms() {
 					idle++;
 				}
 			}
+			if (t >= kSettleTicks)
+				debugC(3, kDebugScript, "magnet room %s: input still held after %u ticks", name.c_str(), t);
 			return t;
 		}
 	} settler = { *this };
+
+	// Entering a room is a change in itself (6.5), even one that leaves
+	// every sprite as it was: showRoom() counts the entries, and the count
+	// alone reads dirty. Two loads of a room differ in their sprites anyway,
+	// so the count is moved here by hand.
+	{
+		newGameForCheck();
+		showRoom(base);
+		Targets shown;
+		getHotspotPositions(shown);
+		const uint32 entries = _magnetRoomEntries;
+		const bool clean = !hotspotDirty();
+		_magnetRoomEntries++;
+		const bool dirty = hotspotDirty();
+		_magnetRoomEntries = entries;
+		dirtyChecks++;
+		if (!clean || !dirty) {
+			dirtyFailed++;
+			check.fail(base, "entry", Common::String::format("hotspotDirty() %d before an entry and %d after", !clean, dirty));
+		}
+	}
 
 	for (uint r = 0; r < _art->getRoomCount(); r++) {
 		const Common::String name = _art->getRoomName(r);
@@ -228,22 +251,31 @@ void TerraglyphEngine::checkMagnetRooms() {
 			if (open) {
 				// The toolbar opens as a click on the van opens it, where the
 				// room shows the toolbar at all (5.8).
-				if (!redirect.empty() || isToolbarHidden(name) || _inventory->getState() != Inventory::kStateParked)
+				if (!redirect.empty() || isToolbarHidden(name))
 					break;
+				if (_inventory->getState() != Inventory::kStateParked) {
+					check.fail(name, state, Common::String::format("the toolbar isn't parked to open (state %d)", (int)_inventory->getState()));
+					break;
+				}
 				_inventory->click(_inventory->getVanSprite());
 				uint w = 0;
-				while (w < kToolbarTicks && _inventory->getState() != Inventory::kStateOpen) {
+				while (redirect.empty() && w < kToolbarTicks && _inventory->getState() != Inventory::kStateOpen) {
 					next.clear();
 					if (tickOnce(next, movie))
-						break;
+						redirect = next.empty() ? Common::String("a load") : next;
 					w++;
 				}
 				// The tick the van stops on still shows the moving toolbar's hit
 				// blocker in front (updateToolbar() returns before it hides it);
 				// the next one hides it.
-				for (int k = 0; k < 2; k++) {
+				for (int k = 0; k < 2 && redirect.empty(); k++) {
 					next.clear();
-					tickOnce(next, movie);
+					if (tickOnce(next, movie))
+						redirect = next.empty() ? Common::String("a load") : next;
+				}
+				if (!redirect.empty()) {
+					debugC(3, kDebugScript, "magnet room %s open: left for %s while the van drove in", name.c_str(), redirect.c_str());
+					break;
 				}
 				if (_inventory->getState() != Inventory::kStateOpen) {
 					check.fail(name, state, Common::String::format("the toolbar didn't open in %u ticks", w));
@@ -273,6 +305,34 @@ void TerraglyphEngine::checkMagnetRooms() {
 			uint fromClass = 0;
 			for (uint i = 0; i < n; i++)
 				fromClass += ids[i].source == MagnetTarget::kRoomClass;
+
+			// Every valid class target is listed (H11, H13), as its own or
+			// merged with its sprite's (H22), or reported with no point, while
+			// the click gate is open.
+			if (_roomClass && !_script->isBusy() && !_inventory->isInputBlocked() && !_roomClass->isBusy()) {
+				Common::Array<RoomClass::NavTarget> nav;
+				_roomClass->addNavTargets(nav);
+				for (uint c = 0; c < nav.size(); c++) {
+					if (!_roomClass->isNavTargetValid(c))
+						continue;
+					bool found = false;
+					for (uint i = 0; i < ids.size() && !found; i++)
+						found = (ids[i].source == MagnetTarget::kRoomClass && ids[i].index == (int)c) ||
+						        (ids[i].source == MagnetTarget::kRoom && ids[i].index == nav[c].sprite);
+					for (uint i = 0; i < unpointed.size() && !found; i++)
+						found = (unpointed[i].source == MagnetTarget::kRoomClass && unpointed[i].index == (int)c) ||
+						        (unpointed[i].source == MagnetTarget::kRoom && unpointed[i].index == nav[c].sprite);
+					if (!found)
+						check.fail(name, state, Common::String::format("class target %u (%s) isn't listed", c, nav[c].label.c_str()));
+				}
+			}
+			// The menus have buttons to list (H13).
+			static const char *const kButtonRooms[] = { "ROOM_Main_Menu", "ROOM_Difficulty", "ROOM_Quit", "ROOM_Sign_In",
+			                                            "ROOM_Suspect_Chooser" };
+			for (uint b = 0; b < ARRAYSIZE(kButtonRooms); b++) {
+				if (name == kButtonRooms[b] && n == 0)
+					check.fail(name, state, "no button listed");
+			}
 
 			// Empty: why (4.6 rule 4, a redirect, or nothing eligible).
 			if (n == 0) {
@@ -317,7 +377,7 @@ void TerraglyphEngine::checkMagnetRooms() {
 
 			// What fails a list: a point off screen or missing its target, two
 			// targets on one point, two toolbar targets on one index (H22).
-			int perIndex[9] = {};
+			int perIndex[Inventory::kToolbarIndexes] = {};
 			for (uint i = 0; i < n; i++) {
 				const Common::Point &p = targets[i].position;
 				if (!kScreen.contains(p))
@@ -332,12 +392,14 @@ void TerraglyphEngine::checkMagnetRooms() {
 						check.fail(name, state, Common::String::format("targets %u and %u share a point", j, i));
 				}
 				const int index = ids[i].source == MagnetTarget::kRoom ? _inventory->getToolbarIndex(ids[i].index) : -1;
-				if (index >= 0 && index < 9 && ++perIndex[index] > 1)
+				if (index >= 0 && index < Inventory::kToolbarIndexes && ++perIndex[index] > 1)
 					check.fail(name, state, Common::String::format("toolbar index %d has two targets", index));
 			}
 			if (name == kWFR && !open && fromClass != 6)
 				check.fail(name, state, Common::String::format("%u bottles listed, not 6", fromClass));
 
+			// The room changed since the display last listed (6.5).
+			const bool entered = open || hotspotDirty();
 			// The show-all display's list is the same list.
 			Targets shown;
 			getHotspotPositions(shown);
@@ -347,12 +409,13 @@ void TerraglyphEngine::checkMagnetRooms() {
 			if (!same)
 				check.fail(name, state, "getHotspotPositions() differs from listTargets()");
 
-			// hotspotDirty(): true after the room's entry, false with no
-			// change, true after a hide or show and after a step (6.5).
+			// hotspotDirty(), against what getHotspotPositions() just listed:
+			// true after the room's entry (above), false with no change, true
+			// while a target is hidden or on another step, and false again once
+			// it's back (6.5). A read changes nothing, so it reads the same twice.
 			if (!open) {
-				const bool entered = hotspotDirty();
-				const bool again = hotspotDirty();
-				bool hidden = true, shownAgain = true, stepped = true, settled = false;
+				const bool again = hotspotDirty() || hotspotDirty();
+				bool hidden = true, shownAgain = false, stepped = true, settled = false;
 				int s = -1;
 				for (uint i = 0; i < n && s < 0; i++) {
 					if (ids[i].source == MagnetTarget::kRoom)
@@ -363,23 +426,24 @@ void TerraglyphEngine::checkMagnetRooms() {
 					hidden = hotspotDirty();
 					_currentRoom->setHidden(s, false);
 					shownAgain = hotspotDirty();
+					// The step alone changes, and goes back as it was: a step
+					// past the last too, and the player's speed untouched.
 					const uint32 step = _currentRoom->getStep(s);
-					const int mode = _currentRoom->getMode(s);
 					if (_currentRoom->getStepCount(s) > 1) {
-						_currentRoom->setStep(s, step == 0 ? 1 : 0);
+						_currentRoom->setStepPast(s, step == 0 ? 1 : 0);
 						stepped = hotspotDirty();
-						_currentRoom->setPlayer(s, mode, step);
-						hotspotDirty();
+						_currentRoom->setStepPast(s, step);
 					}
 					settled = !hotspotDirty();
 				} else {
 					settled = true;
 				}
 				dirtyChecks++;
-				if (!entered || again || !hidden || !shownAgain || !stepped || !settled) {
+				if (!entered || again || !hidden || shownAgain || !stepped || !settled) {
 					dirtyFailed++;
-					check.fail(name, state, Common::String::format("hotspotDirty() entered %d again %d hidden %d shown %d stepped %d settled %d",
-					                                               entered, again, hidden, shownAgain, stepped, !settled));
+					check.fail(name, state, Common::String::format("hotspotDirty() entered %d, unchanged %d, hidden %d, shown again %d, "
+					                                               "stepped %d, restored %d", entered, again, hidden, shownAgain, stepped,
+					                                               settled));
 				}
 				// The restored sprite must list as before.
 				Targets after;
@@ -409,10 +473,12 @@ void TerraglyphEngine::checkMagnetRooms() {
 					currentFailed++;
 					check.fail(name, state, Common::String::format("current: target %u within %d px gives %d", i, kMagnetPointSlack, got));
 				}
+				// One pixel past the slack drops the selection (what's under the
+				// cursor then is the hover case's, checked below).
 				const Common::Point off(p.x + kMagnetPointSlack + 1, p.y);
 				got = magnetCurrent(targets, ids, &ids[i], off, p, dropped);
 				currentChecks++;
-				if (!dropped || got != targetAt(ids, off)) {
+				if (!dropped) {
 					currentFailed++;
 					check.fail(name, state, Common::String::format("current: target %u, cursor %d px off, gives %d, dropped %d", i,
 					                                               kMagnetPointSlack + 1, got, dropped));
@@ -431,20 +497,30 @@ void TerraglyphEngine::checkMagnetRooms() {
 				}
 				classHovers += ids[i].source == MagnetTarget::kRoomClass;
 			}
-			// A point over no target, if the room has one on the 40 px grid.
+			// A point over nothing at all, if the room has one on the 40 px grid:
+			// no sprite there, and no class target. Hovering it selects nothing,
+			// and a selection the cursor moved there drops.
 			for (int y = 20; y < 480; y += 40) {
 				int x = 20;
 				for (; x < 640; x += 40) {
-					if (targetAt(ids, Common::Point(x, y)) < 0)
+					if (_currentRoom->hitTest(x, y) < 0 && !(_roomClass && _roomClass->navTargetAt(Common::Point(x, y)) >= 0))
 						break;
 				}
 				if (x < 640) {
+					const Common::Point nothing(x, y);
 					bool dropped;
-					const int got = magnetCurrent(targets, ids, &ids[0], Common::Point(x, y), targets[0].position, dropped);
+					int got = magnetCurrent(targets, ids, nullptr, nothing, nothing, dropped);
+					currentChecks++;
+					if (got != -1 || dropped) {
+						currentFailed++;
+						check.fail(name, state, Common::String::format("current: hover over nothing at %d,%d gives %d", x, y, got));
+					}
+					got = magnetCurrent(targets, ids, &ids[0], nothing, targets[0].position, dropped);
 					currentChecks++;
 					if (got != -1 || !dropped) {
 						currentFailed++;
-						check.fail(name, state, Common::String::format("current: over nothing at %d,%d gives %d", x, y, got));
+						check.fail(name, state, Common::String::format("current: target 0 selected, cursor over nothing at %d,%d, gives %d",
+						                                               x, y, got));
 					}
 					break;
 				}

@@ -147,6 +147,7 @@ public:
 	 * any other sprite, the hit blockers included.
 	 */
 	int getToolbarIndex(int sprite) const;
+	static const int kToolbarIndexes = 9;
 	/** The van's sprite, and the sprite showing a slot's item (-1 if none). */
 	int getVanSprite() const { return _van; }
 	int getItemSprite(uint slot) const { return _slots[slot].item; }

@@ -97,7 +97,7 @@ public:
 		/** Where the cursor goes, or (-1, -1) for the provider to search the sprite's (4.5). */
 		Common::Point point;
 		Common::String label;
-		int sprite;   // -1 if the target isn't a sprite
+		int sprite = -1;  // -1 if the target isn't a sprite
 	};
 	/** The class's targets now, in a fixed order; a target's number is its index. */
 	virtual void addNavTargets(Common::Array<NavTarget> &targets) {}

@@ -38,8 +38,6 @@ namespace {
 const Common::Rect kScreen(640, 480);
 // The point search's grid (4.5).
 const int kGridStep = 4;
-// Toolbar click indexes run 0-8 (Inventory::getToolbarIndex()).
-const int kToolbarIndexes = 9;
 
 bool isUsed(const Common::Array<Common::Point> &used, const Common::Point &p) {
 	for (uint i = 0; i < used.size(); i++) {
@@ -117,7 +115,7 @@ void TerraglyphEngine::buildMagnetTargets(Common::Array<Graphics::HotspotInfo> &
 	const Common::Array<uint> &order = room.getDrawOrder();
 	// The points taken so far: a later target never takes one (H22).
 	Common::Array<Common::Point> used;
-	// The room sprites the room's own pass looked at, listed or not.
+	// The room sprites the room's own pass took as targets, pointed or not.
 	Common::HashMap<int, bool> seen;
 
 	struct Adder {
@@ -146,10 +144,12 @@ void TerraglyphEngine::buildMagnetTargets(Common::Array<Graphics::HotspotInfo> &
 		const bool exit = !room.getDestination(s).empty();
 		if (!exit && !room.isClickable(s) && !room.isRequiresObject(s) && !room.isInventoryObject(s))
 			continue;
-		seen[s] = true;
-		// With an item in hand, exits and clickables answer nothing (E34).
+		// With an item in hand, exits and clickables answer nothing (E34). A
+		// class that takes such a sprite's click with any cursor may still
+		// list it as its own, below.
 		if (!arrow && (exit || room.isClickable(s)))
 			continue;
+		seen[s] = true;
 		Common::Point p;
 		if (findMagnetPoint(s, used, p)) {
 			adder.add(MagnetTarget::kRoom, s, p, room.getLabel(s), exit ? Graphics::kHotspotExit : Graphics::kHotspotObject);
@@ -173,7 +173,7 @@ void TerraglyphEngine::buildMagnetTargets(Common::Array<Graphics::HotspotInfo> &
 			if (s >= 0 && (room.isHidden(s) || room.isDetached(s) || room.getHitType(s) == 0))
 				continue;
 			Common::Point p = nav[i].point;
-			bool pointed = p.x >= 0 && kScreen.contains(p) && !isUsed(used, p) && (s < 0 || room.hitTest(p.x, p.y) == s);
+			bool pointed = kScreen.contains(p) && !isUsed(used, p) && (s < 0 || room.hitTest(p.x, p.y) == s);
 			if (!pointed && s >= 0)
 				pointed = findMagnetPoint(s, used, p);
 			if (pointed) {
@@ -189,14 +189,14 @@ void TerraglyphEngine::buildMagnetTargets(Common::Array<Graphics::HotspotInfo> &
 
 	// The toolbar, front to back: the sprites that click one index are one
 	// target (H22), the front one that has a point.
-	bool done[kToolbarIndexes] = {};
-	int missed[kToolbarIndexes];
-	for (int t = 0; t < kToolbarIndexes; t++)
+	bool done[Inventory::kToolbarIndexes] = {};
+	int missed[Inventory::kToolbarIndexes];
+	for (int t = 0; t < Inventory::kToolbarIndexes; t++)
 		missed[t] = -1;
 	for (uint i = 0; i < order.size(); i++) {
 		const int s = order[i];
 		const int t = _inventory->getToolbarIndex(s);
-		if (t < 0 || t >= kToolbarIndexes || done[t])
+		if (t < 0 || t >= Inventory::kToolbarIndexes || done[t])
 			continue;
 		if (room.isHidden(s) || room.isDetached(s) || room.getHitType(s) == 0)
 			continue;
@@ -208,7 +208,7 @@ void TerraglyphEngine::buildMagnetTargets(Common::Array<Graphics::HotspotInfo> &
 			missed[t] = s;
 		}
 	}
-	for (int t = 0; unpointed && t < kToolbarIndexes; t++) {
+	for (int t = 0; unpointed && t < Inventory::kToolbarIndexes; t++) {
 		if (!done[t] && missed[t] >= 0) {
 			MagnetTarget id;
 			id.source = MagnetTarget::kRoom;
@@ -225,14 +225,16 @@ void TerraglyphEngine::listTargets(Common::Array<Graphics::HotspotInfo> &targets
 void TerraglyphEngine::getHotspotPositions(Common::Array<Graphics::HotspotInfo> &hotspots) {
 	Common::Array<MagnetTarget> ids;
 	listTargets(hotspots, ids);
+	// What the show-all display now shows; hotspotDirty() compares with it.
+	_magnetSignature = getMagnetSignature(true);
 }
 
-uint32 TerraglyphEngine::getMagnetSignature() const {
+uint32 TerraglyphEngine::getMagnetSignature(bool withEntries) const {
 	// FNV-1a over what the list depends on: the room entered, the click gate,
 	// the cursor, and each sprite's visibility, hit type, step and place.
 	uint32 h = 2166136261u;
 	const uint32 values[] = {
-		_magnetRoomEntries,
+		withEntries ? _magnetRoomEntries : 0,
 		(uint32)(_script && _script->isBusy()),
 		(uint32)(_inventory && _inventory->isInputBlocked()),
 		(uint32)(_roomClass && _roomClass->isBusy()),
@@ -257,10 +259,9 @@ uint32 TerraglyphEngine::getMagnetSignature() const {
 }
 
 bool TerraglyphEngine::hotspotDirty() const {
-	const uint32 signature = getMagnetSignature();
-	const bool dirty = signature != _magnetSignature;
-	_magnetSignature = signature;
-	return dirty;
+	// A read changes nothing, so any number of callers see the same answer
+	// until the display lists again.
+	return getMagnetSignature(true) != _magnetSignature;
 }
 
 int TerraglyphEngine::targetAt(const Common::Array<MagnetTarget> &ids, const Common::Point &p) {
