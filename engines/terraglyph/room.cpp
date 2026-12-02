@@ -255,6 +255,43 @@ bool Room::getFrameRect(uint sprite, int &x, int &y, int &width, int &height) {
 	return true;
 }
 
+Common::Rect Room::getHitBox(uint sprite) {
+	Sprite &s = _sprites[sprite];
+	if (!s.block)
+		return Common::Rect();
+	// A polygon hit tests the step's box first (hitPolygon()); its offsets
+	// are from the sprite's place.
+	if (s.hitType == 2) {
+		const uint32 polygon = getPolygon(s);
+		if (!polygon)
+			return Common::Rect();
+		const byte *poly = &s.block->data[polygon];
+		const int bx = s.x + (int16)READ_LE_UINT16(poly + 8);
+		const int by = s.y + (int16)READ_LE_UINT16(poly + 10);
+		return Common::Rect(bx, by, bx + READ_LE_UINT16(poly + 12), by + READ_LE_UINT16(poly + 14));
+	}
+	// A cel hit tests every cel of the frame (hitCels()), not only the first.
+	const uint32 frame = getFrame(s);
+	if (!frame)
+		return Common::Rect();
+	Common::Rect box;
+	const uint n = READ_LE_UINT16(&s.block->data[frame + 4]);
+	for (uint k = 0; k < n; k++) {
+		const byte *entry = &s.block->data[frame + kFrameHeaderSize + kFrameEntrySize * k];
+		const Cel *cel = getCel(*s.block, READ_LE_UINT32(entry + 4));
+		if (!cel)
+			continue;
+		const int cx = s.x + (int16)READ_LE_UINT16(entry);
+		const int cy = s.y + (int16)READ_LE_UINT16(entry + 2);
+		const Common::Rect r(cx, cy, cx + cel->getWidth(), cy + cel->getHeight());
+		if (box.isEmpty())
+			box = r;
+		else
+			box.extend(r);
+	}
+	return box;
+}
+
 int Room::getStepCelWidth(uint sprite, uint step) {
 	Sprite &s = _sprites[sprite];
 	if (!s.animated || !s.block)

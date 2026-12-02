@@ -27,6 +27,7 @@
 #include "common/hash-str.h"
 #include "common/hashmap.h"
 #include "common/ptr.h"
+#include "common/rect.h"
 #include "common/str.h"
 
 namespace Graphics {
@@ -281,6 +282,14 @@ public:
 	bool hitsPoint(uint sprite, int x, int y);
 	/** The current frame's first cel: its place on the surface and its size. False with no frame. */
 	bool getFrameRect(uint sprite, int &x, int &y, int &width, int &height);
+	/**
+	 * Where a hit can land, on the room's surface: the current step's polygon
+	 * box for a polygon-hit sprite, else the union of the current frame's cels.
+	 * Empty with neither. For Hotspot Magnet's point search.
+	 */
+	Common::Rect getHitBox(uint sprite);
+	/** The sprites hitTest() walks, front to back. */
+	const Common::Array<uint> &getDrawOrder() const { return _drawList; }
 	/** The width of the first cel of @p step's frame in the sprite's sequence, or 0. */
 	int getStepCelWidth(uint sprite, uint step);
 

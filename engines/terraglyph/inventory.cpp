@@ -428,6 +428,22 @@ bool Inventory::handles(int sprite) const {
 	return sprite >= 0 && _roles.contains(sprite);
 }
 
+int Inventory::getToolbarIndex(int sprite) const {
+	if (!handles(sprite))
+		return -1;
+	switch (_roles.getVal(sprite)) {
+	case kRoleVan:
+	case kRoleFingerprint:
+	case kRoleItem:
+	case kRoleButton:
+	case kRoleSnackBox:
+	case kRoleScrappy:
+		return _indexes.getVal(sprite);
+	default:
+		return -1;
+	}
+}
+
 Common::String Inventory::getRollover(int sprite) const {
 	// Every rollover here is the open hand for the arrow and nothing for an
 	// item in use: 0x407F80 (the toolbar's, but not over a fingerprint),

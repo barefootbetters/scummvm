@@ -31,6 +31,7 @@
 #include "common/hashmap.h"
 #include "common/rect.h"
 #include "engines/engine.h"
+#include "graphics/hotspot_renderer.h"
 #include "graphics/surface.h"
 
 #include "terraglyph/detection.h"
@@ -48,6 +49,14 @@ class RoomClass;
 class Room;
 class RoomScript;
 class Sound;
+
+/** A Hotspot Magnet target's identity (its plan's 4.3, 4.4). */
+struct MagnetTarget {
+	enum Source { kRoom, kRoomClass };
+	Source source = kRoom;
+	int index = -1;  // a sprite, or the class's own target number
+	bool operator==(const MagnetTarget &o) const { return source == o.source && index == o.index; }
+};
 
 class TerraglyphEngine : public Engine {
 private:
@@ -109,7 +118,28 @@ private:
 	void checkIdles();       // idle_check.cpp
 	void checkDebugTools();  // debug_tools_check.cpp
 	void checkMagnetCore();  // magnet_check.cpp
+	void checkMagnetRooms(); // magnet_room_check.cpp
 	int _checkSprite = -1;   // a sprite a check waits on
+
+	// Hotspot Magnet's provider (magnet_provider.cpp): each sprite's point,
+	// by the step it was found on (4.5).
+	struct MagnetPoint {
+		uint32 step;
+		Common::Point point;
+	};
+	Common::HashMap<int, MagnetPoint> _magnetPoints;
+	uint32 _magnetRoomEntries = 0;        // showRoom() calls, for hotspotDirty()
+	uint32 _magnetSignature = 0;          // what getHotspotPositions() last listed
+	/**
+	 * listTargets(), with each eligible target that got no point though its
+	 * box reaches the screen (a sprite covered, or too thin for the grid).
+	 */
+	void buildMagnetTargets(Common::Array<Graphics::HotspotInfo> &targets, Common::Array<MagnetTarget> &ids,
+	                        Common::Array<MagnetTarget> *unpointed);
+	/** The first point of @p sprite's box, centre then 4 px rings, on screen, hitting it, and not in @p used. */
+	bool findMagnetPoint(int sprite, const Common::Array<Common::Point> &used, Common::Point &point);
+	/** What the list depends on, hashed; without the room entries for a check. */
+	uint32 getMagnetSignature(bool withEntries) const;
 	bool _checking = false;
 	Music *_music = nullptr;
 	/** One game tick as run() does it; true if it asks for another room. */
@@ -385,6 +415,31 @@ public:
 	uint32 getRandomNumber(uint maxNum) {
 		return _randomSource.getRandomNumber(maxNum);
 	}
+
+	/**
+	 * Hotspot Magnet's provider (magnet_provider.cpp; its plan's 4.3-4.6,
+	 * 5.5). Every target now (4.6), one per interaction (H22), each with its
+	 * point; the same list serves ScummVM's show-all display.
+	 */
+	void listTargets(Common::Array<Graphics::HotspotInfo> &targets, Common::Array<MagnetTarget> &ids);
+	void getHotspotPositions(Common::Array<Graphics::HotspotInfo> &hotspots) override;
+	/**
+	 * True only after a room change, or a sprite's step, place or visibility,
+	 * or the click gate, changed since getHotspotPositions() last listed (6.5).
+	 */
+	bool hotspotDirty() const override;
+	/** The target under @p p (5.5's hover row): its index in @p ids, or -1. */
+	int targetAt(const Common::Array<MagnetTarget> &ids, const Common::Point &p);
+	/** How far the cursor may be from where Magnet put it and still be at the selection's point (5.5). */
+	static const int kMagnetPointSlack = 2;
+	/**
+	 * 5.5's `current`: the selection (null for none) while the cursor is
+	 * within kMagnetPointSlack of @p warp, the point the cursor was last moved
+	 * to and still the selection's point; else the target under the cursor;
+	 * else -1. @p dropped is set when a selection was given and didn't hold.
+	 */
+	int magnetCurrent(const Common::Array<Graphics::HotspotInfo> &targets, const Common::Array<MagnetTarget> &ids,
+	                  const MagnetTarget *selection, const Common::Point &cursor, const Common::Point &warp, bool &dropped);
 
 	bool hasFeature(EngineFeature f) const override {
 		return f == kSupportsReturnToLauncher || f == kSupportsLoadingDuringRuntime || f == kSupportsSavingDuringRuntime;

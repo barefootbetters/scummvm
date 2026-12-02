@@ -381,6 +381,34 @@ bool WizardsRuleRoom::click(int sprite) {
 	return false;
 }
 
+void WizardsRuleRoom::addNavTargets(Common::Array<NavTarget> &targets) {
+	const Room &room = *_engine.getRoom();
+	for (int b = 0; b < kBottles; b++) {
+		NavTarget t;
+		t.point = Common::Point(-1, -1);
+		t.label = _bottle[b] >= 0 ? room.getLabel(_bottle[b]) : Common::String(kColourStem[b]);
+		t.sprite = _bottle[b];
+		targets.push_back(t);
+	}
+}
+
+bool WizardsRuleRoom::isNavTargetValid(int index) const {
+	if (index < 0 || index >= kBottles || _bottle[index] < 0)
+		return false;
+	const Room &room = *_engine.getRoom();
+	const int s = _bottle[index];
+	return !room.isHidden(s) && !room.isDetached(s) && room.getHitType(s) != 0;
+}
+
+int WizardsRuleRoom::navTargetAt(const Common::Point &p) const {
+	const int s = _engine.getRoom()->hitTest(p.x, p.y);
+	for (int b = 0; b < kBottles; b++) {
+		if (s >= 0 && s == _bottle[b])
+			return isNavTargetValid(b) ? b : -1;
+	}
+	return -1;
+}
+
 void WizardsRuleRoom::tick() {
 	// 0x41C3A0, after the base tick.
 	Room &room = *_engine.getRoom();

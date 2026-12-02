@@ -61,6 +61,10 @@ public:
 	void tick() override;                                                            // 0x41C3A0
 	void claimPlacement(const Common::String &object, Room::Claim &claim) override;  // 0x41CF50
 	bool click(int sprite) override;
+	// Hotspot Magnet's targets: the six bottles, plain sprites (its plan's E45).
+	void addNavTargets(Common::Array<NavTarget> &targets) override;
+	bool isNavTargetValid(int index) const override;
+	int navTargetAt(const Common::Point &p) const override;
 	void exitMovie(const Common::String &destination, int &movie) override;         // 0x41BF30
 
 	enum { kBottles = 6, kGap = 6, kTableSize = 304 };

@@ -204,6 +204,36 @@ bool DrawbridgeRoom::click(int sprite) {
 	return false;
 }
 
+void DrawbridgeRoom::addNavTargets(Common::Array<NavTarget> &targets) {
+	const Room &room = *_engine.getRoom();
+	for (uint i = 0; i < kFlags; i++) {
+		NavTarget t;
+		t.point = Common::Point(-1, -1);
+		t.label = _flags[i].sprite >= 0 ? room.getLabel(_flags[i].sprite) : Common::String::format("flag %u", i + 1);
+		t.sprite = _flags[i].sprite;
+		targets.push_back(t);
+	}
+}
+
+bool DrawbridgeRoom::isNavTargetValid(int index) const {
+	if (index < 0 || index >= (int)kFlags)
+		return false;
+	// A flag answers the arrow while the puzzle isn't done (actorUpdate()).
+	const Flag &f = _flags[index];
+	const Room &room = *_engine.getRoom();
+	return f.sprite >= 0 && f.enabled && _engine.getInventory()->isDefaultCursor() && !room.isHidden(f.sprite) &&
+	       !room.isDetached(f.sprite) && room.getHitType(f.sprite) != 0;
+}
+
+int DrawbridgeRoom::navTargetAt(const Common::Point &p) const {
+	const int s = _engine.getRoom()->hitTest(p.x, p.y);
+	for (uint i = 0; i < kFlags; i++) {
+		if (s >= 0 && s == _flags[i].sprite)
+			return isNavTargetValid(i) ? i : -1;
+	}
+	return -1;
+}
+
 void DrawbridgeRoom::actorUpdate(uint sprite) {
 	// 0x427430, after the flag's player: clicked with the arrow while it is
 	// clickable, or its sequence over, it goes on to its next state.

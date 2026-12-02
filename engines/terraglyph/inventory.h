@@ -141,6 +141,13 @@ public:
 	bool hasItem(const Common::String &name) const;
 	const Common::String &getSlot(uint slot) const { return _slots[slot].name; }
 
+	/**
+	 * The index a click on a toolbar sprite gives 0x406A70 (+0x5C): a slot
+	 * 0-3, the van 4, Scrappy 5, quit 6, the glass 7, the snack box 8. -1 for
+	 * any other sprite, the hit blockers included.
+	 */
+	int getToolbarIndex(int sprite) const;
+	static const int kToolbarIndexes = 9;
 	/** The van's sprite, and the sprite showing a slot's item (-1 if none). */
 	int getVanSprite() const { return _van; }
 	int getItemSprite(uint slot) const { return _slots[slot].item; }

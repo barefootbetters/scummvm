@@ -124,6 +124,30 @@ bool ButtonRoom::click(int sprite) {
 	return true;
 }
 
+void ButtonRoom::addNavTargets(Common::Array<NavTarget> &targets) {
+	const Room &room = *_engine.getRoom();
+	for (uint i = 0; i < _buttons.size(); i++) {
+		NavTarget t;
+		t.point = Common::Point(-1, -1);
+		t.label = room.getLabel(_buttons[i].sprite);
+		t.sprite = _buttons[i].sprite;
+		targets.push_back(t);
+	}
+}
+
+bool ButtonRoom::isNavTargetValid(int index) const {
+	if (index < 0 || index >= (int)_buttons.size())
+		return false;
+	const Room &room = *_engine.getRoom();
+	const int s = _buttons[index].sprite;
+	return s >= 0 && !room.isHidden(s) && !room.isDetached(s) && room.getHitType(s) != 0;
+}
+
+int ButtonRoom::navTargetAt(const Common::Point &p) const {
+	const int b = findButton(_engine.getRoom()->hitTest(p.x, p.y));
+	return isNavTargetValid(b) ? b : -1;
+}
+
 void ButtonRoom::tick() {
 	// 0x436D70, each button's update.
 	Room &room = *_engine.getRoom();
