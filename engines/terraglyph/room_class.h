@@ -24,6 +24,7 @@
 
 #include "common/array.h"
 #include "common/formats/ini-file.h"
+#include "common/rect.h"
 #include "common/str.h"
 
 #include "terraglyph/room.h"
@@ -87,6 +88,24 @@ public:
 	 */
 	virtual bool setsCursor() const { return false; }
 
+	/**
+	 * Hotspot Magnet's room-class targets (its plan's 4.3, 4.6; H11, H13):
+	 * objects the class takes clicks on that aren't of a kind the provider
+	 * lists itself.
+	 */
+	struct NavTarget {
+		/** Where the cursor goes, or (-1, -1) for the provider to search the sprite's (4.5). */
+		Common::Point point;
+		Common::String label;
+		int sprite;   // -1 if the target isn't a sprite
+	};
+	/** The class's targets now, in a fixed order; a target's number is its index. */
+	virtual void addNavTargets(Common::Array<NavTarget> &targets) {}
+	/** Whether target @p index is still one to select and click. */
+	virtual bool isNavTargetValid(int index) const { return false; }
+	/** The class target under @p p, or -1: 5.5's hover row (H17). */
+	virtual int navTargetAt(const Common::Point &p) const { return -1; }
+
 protected:
 	TerraglyphEngine &_engine;
 };
@@ -106,6 +125,10 @@ public:
 
 	void tick() override;
 	bool click(int sprite) override;
+	/** Each button, visible or not (H13); the visible ones are valid. */
+	void addNavTargets(Common::Array<NavTarget> &targets) override;
+	bool isNavTargetValid(int index) const override;
+	int navTargetAt(const Common::Point &p) const override;
 	uint getButtonCount() const { return _buttons.size(); }
 	int getButtonSprite(uint button) const { return _buttons[button].sprite; }
 

@@ -52,6 +52,8 @@ MODULE_OBJS = \
 	maria_check.o \
 	maria_rooms.o \
 	magnet_check.o \
+	magnet_provider.o \
+	magnet_room_check.o \
 	menu_rooms.o \
 	office_rooms.o \
 	passage_check.o \

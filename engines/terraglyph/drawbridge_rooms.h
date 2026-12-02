@@ -40,6 +40,10 @@ public:
 	void enter(const Common::String &from) override;                               // 0x426840
 	void tick() override;                                                          // 0x4268D0
 	bool click(int sprite) override;                                               // game +0x20 bit 4, read by the flags
+	// Hotspot Magnet's targets: the four flags, plain sprites the puzzle reads.
+	void addNavTargets(Common::Array<NavTarget> &targets) override;
+	bool isNavTargetValid(int index) const override;
+	int navTargetAt(const Common::Point &p) const override;
 	void event(const Common::String &object, bool success) override;              // 0x427270
 	bool leaveBy(const Common::String &exitObject) override;                       // 0x426EA0
 	void claimPlacement(const Common::String &object, Room::Claim &claim) override; // 0x426A80

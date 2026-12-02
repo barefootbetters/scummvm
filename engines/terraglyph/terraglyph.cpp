@@ -156,6 +156,7 @@ Common::Error TerraglyphEngine::run() {
 		checkAllMovies();
 		checkDebugTools();
 		checkMagnetCore();
+		checkMagnetRooms();
 	}
 	// The characters' idles draw from the game's random source. The checks
 	// above run without them, as they run without the ghost, but the idle
@@ -1628,6 +1629,9 @@ bool TerraglyphEngine::showRoom(const Common::String &name) {
 	_currentRoom->setPlacementHook(roomClass);
 	const bool loaded = _currentRoom->load(name);
 	_currentRoom->setPlacementHook(nullptr);
+	// Hotspot Magnet's points belong to the room's sprites.
+	_magnetPoints.clear();
+	_magnetRoomEntries++;
 	if (!loaded)
 		return false;
 	// 0x40B920 (game +0x48): the profile's StartRoom is the last room that
