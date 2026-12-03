@@ -148,6 +148,10 @@ public:
 	void open();
 	void close();
 
+	void mouseDown(Common::Point &pos);
+	void mouseMove(Common::Point &pos);
+	void mouseUp(Common::Point &pos);
+
 	bool checkTextChanged();
 	void drawText();
 
@@ -165,6 +169,7 @@ protected:
 	uint _currPage, _picturePage, _mapPage, _pageCount;
 	Common::Array<Common::Array<CSTimeBookLine> > _pages;
 	bool _textChanged;
+	bool _overControl;
 
 	Feature *_bookFeature;
 	Feature *_textFeature;
@@ -181,6 +186,7 @@ protected:
 	void removeCaseFeatures();
 	void removeFeature(Feature *&feature);
 	void turnToPage(uint page);
+	int getControlAt(const Common::Point &pos);
 
 	const Graphics::Font &getFont(CSTimeBookTextStyle style) const;
 };

@@ -1283,6 +1283,24 @@ bool CSTimeInventoryDisplay::isItemDisplayed(uint16 id) {
 	return false;
 }
 
+// Rects are left, top, right, bottom, in screen coordinates.
+
+// The open Chronopedia.
+static const int16 kBookRect[4] = { 25, 6, 610, 442 };
+// Clicking the left or right half of the book turns the page, except in the tab strip.
+static const int16 kBookPrevRect[4] = { 25, 6, 305, 442 };
+static const int16 kBookNextRect[4] = { 345, 6, 610, 442 };
+static const int16 kBookTabStripRect[4] = { 80, 380, 565, 442 };
+
+// The tabs for cases 1 to 20. There is no case 2, so its tab shares case 1's.
+static const int16 kBookTabRects[NUM_BOOK_TABS][4] = {
+	{  87, 393, 132, 403 }, {  87, 393, 132, 403 }, { 113, 405, 148, 425 }, { 144, 393, 169, 403 },
+	{ 167, 415, 193, 425 }, { 191, 393, 216, 403 }, { 214, 415, 239, 425 }, { 238, 393, 262, 403 },
+	{ 262, 415, 288, 425 }, { 285, 393, 310, 403 }, { 309, 415, 335, 425 }, { 332, 393, 357, 403 },
+	{ 356, 415, 381, 425 }, { 379, 393, 404, 403 }, { 403, 415, 428, 425 }, { 426, 393, 451, 403 },
+	{ 452, 415, 477, 425 }, { 472, 393, 498, 403 }, { 499, 415, 524, 425 }, { 509, 393, 557, 403 }
+};
+
 // Where each case's marker goes on the map.
 static const int16 kBookMapMarkerPos[NUM_BOOK_TABS][2] = {
 	{ 405, 238 }, { 405, 238 }, { 395, 226 }, { 350, 218 }, { 474, 232 },
@@ -1290,6 +1308,10 @@ static const int16 kBookMapMarkerPos[NUM_BOOK_TABS][2] = {
 	{ 381, 230 }, { 393, 226 }, { 322, 247 }, { 384, 215 }, { 334, 230 },
 	{ 310, 224 }, { 397, 222 }, { 339, 225 }, { 411, 215 }, { 308, 230 }
 };
+
+static bool bookRectContains(const int16 rect[4], const Common::Point &pos) {
+	return Common::Rect(rect[0], rect[1], rect[2], rect[3]).contains(pos);
+}
 
 // The text of both pages is laid out on two 230x345 pages, side by side.
 #define BOOK_TEXT_LEFT 75
@@ -1307,6 +1329,13 @@ static const int16 kBookMapMarkerPos[NUM_BOOK_TABS][2] = {
 #define BOOK_NUM_STRINGS 9
 #define BOOK_PAGE_BREAK '\x11'
 
+enum {
+	kBookControlNone = -1,
+	kBookControlPrev = -2,
+	kBookControlNext = -3
+	// Values from 0 are tabs.
+};
+
 CSTimeBook::CSTimeBook(MohawkEngine_CSTime *vm) : _vm(vm) {
 	_state = 0;
 	_smallBookFeature = nullptr;
@@ -1320,6 +1349,7 @@ CSTimeBook::CSTimeBook(MohawkEngine_CSTime *vm) : _vm(vm) {
 	_mapPage = 0;
 	_pageCount = 0;
 	_textChanged = false;
+	_overControl = false;
 
 	_bookFeature = nullptr;
 	_textFeature = nullptr;
@@ -1411,6 +1441,11 @@ void CSTimeBook::open() {
 
 	setupCase();
 	_state = 2;
+
+	// Replace the wait cursor with the one for where the mouse is.
+	_overControl = true;
+	Common::Point pos = _vm->getEventManager()->getMousePos();
+	mouseMove(pos);
 }
 
 void CSTimeBook::close() {
@@ -1577,6 +1612,64 @@ void CSTimeBook::turnToPage(uint page) {
 	updatePageFeatures();
 	_bookFeature->resetFeature(false, nullptr, 0);
 	_textChanged = true;
+}
+
+int CSTimeBook::getControlAt(const Common::Point &pos) {
+	bool inTabStrip = bookRectContains(kBookTabStripRect, pos);
+	if (bookRectContains(kBookPrevRect, pos) && !inTabStrip) {
+		if (_currPage != 0)
+			return kBookControlPrev;
+	} else if (bookRectContains(kBookNextRect, pos) && !inTabStrip) {
+		if (_currPage + 2 < _pageCount)
+			return kBookControlNext;
+	} else {
+		for (uint i = 0; i < NUM_BOOK_TABS; i++)
+			if (bookRectContains(kBookTabRects[i], pos) && i + 1 <= _maxCase)
+				return i;
+	}
+
+	return kBookControlNone;
+}
+
+void CSTimeBook::mouseDown(Common::Point &pos) {
+	_vm->getInterface()->cursorSetShape(getControlAt(pos) != kBookControlNone ? 5 : 4);
+}
+
+void CSTimeBook::mouseMove(Common::Point &pos) {
+	bool overControl = getControlAt(pos) != kBookControlNone;
+	bool mouseIsDown = _vm->getEventManager()->getButtonState() & 1;
+
+	if (_overControl && !overControl) {
+		_vm->getInterface()->cursorSetShape(mouseIsDown ? 4 : 1);
+		_overControl = false;
+	}
+
+	if (overControl) {
+		_vm->getInterface()->cursorSetShape(mouseIsDown ? 5 : 2);
+		_overControl = true;
+	}
+}
+
+void CSTimeBook::mouseUp(Common::Point &pos) {
+	_vm->getInterface()->cursorChangeShape(1);
+
+	if (!bookRectContains(kBookRect, pos)) {
+		close();
+		return;
+	}
+
+	int control = getControlAt(pos);
+	if (control == kBookControlPrev) {
+		turnToPage(_currPage - 2);
+	} else if (control == kBookControlNext) {
+		turnToPage(_currPage + 2);
+	} else if (control >= 0) {
+		_currCase = control + 1;
+		setupCase();
+		_bookFeature->resetFeature(false, nullptr, 0);
+	}
+
+	mouseMove(pos);
 }
 
 bool CSTimeBook::checkTextChanged() {
