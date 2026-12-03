@@ -54,8 +54,10 @@ static const float kFallScale = 0.1f;
 static const double kTakeReach = 5.0;
 // Shaggy steps at most 10 a tick toward his bench (0x45EDDC, 0x45EDE0).
 static const float kShaggyStep = 10.0f;
-// The cursor shows over the top 100 rows (0x45EDAC).
-static const float kCursorRows = 100.0f;
+// The original shows the cursor only over the top 100 rows (0x45EDAC) and
+// hides it over the play area below. The port shows it over the whole room,
+// so the player sees where Shaggy is steered and where a click lands: Jeff's
+// decision in WP-140 (2026-12-02), a deliberate change from the original.
 
 // Shaggy (0x4192F0), the knights and their arms (0x418CA0), the full mugs
 // (0x418710) and the empty ones (0x4189B0) all go under the root (0x4314C0's
@@ -738,7 +740,8 @@ bool KstRoom::actorPlays(uint sprite) {
 }
 
 bool KstRoom::hidesCursor() const {
-	return (float)_engine.getMousePos().y > kCursorRows;
+	// Never: the original's row-100 rule is dropped (WP-140, see the top).
+	return false;
 }
 
 void KstRoom::tick() {
