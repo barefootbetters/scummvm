@@ -433,6 +433,17 @@ void WizardsRuleRoom::tick() {
 	}
 	const double beatf = millis / 1000.0 * kBeatsPerSecond;
 	const uint32 beat = (uint32)(int64)beatf;
+	// Each click the tick reads: where in the beat it fell, and what came of it.
+	auto noteClick = [&](const Common::String &what) {
+		if (clicked < 0)
+			return;
+		const char *colour = "?";
+		for (int b = 0; b < kBottles; b++) {
+			if (clicked == _bottle[b])
+				colour = kColourStem[b];
+		}
+		debugC(2, kDebugScript, "wfr: a click on the %s bottle at beat %.2f (%d ms): %s", colour, beatf, millis, what.c_str());
+	};
 	if (--_lightTimer == 0)
 		allBottles(false);
 	// Late in a beat: the bottles dark, once.
@@ -441,6 +452,7 @@ void WizardsRuleRoom::tick() {
 			allBottles(false);
 			_off = true;
 		}
+		noteClick("late in the beat, lost");
 		return;
 	}
 	// A new beat: was the last one done with?
@@ -453,10 +465,13 @@ void WizardsRuleRoom::tick() {
 		debugC(2, kDebugScript, "wfr: beat %u at %d ms, %s, bottle %d", beat, millis, ((beat >> 3) & 1) ? "the player's" : "the wizard's",
 		       bottleForBeat(beat));
 	}
-	if (_handled)
+	if (_handled) {
+		noteClick(!((beat >> 3) & 1) ? "the wizard's beat, lost"
+		          : bottleForBeat(beat) == kGap ? "a gap, lost" : "the beat already played, lost");
 		return;
+	}
 
-	const uint32 bar = beat & 3;           // the beat in its bar
+	const uint32 bar = beat & 3;          // the beat in its bar
 	const bool second = (beat >> 2) & 1;   // the phrase's second bar
 	const bool repeat = (beat >> 3) & 1;   // the player's half
 	const int bottle = bottleForBeat(beat);
@@ -527,10 +542,16 @@ void WizardsRuleRoom::tick() {
 			_handled = true;
 			if (_canScore && !_failed)
 				snack();
+			noteClick("a gap, lost");
 			return;
 		}
-		if (clicked < 0 || clicked != _bottle[bottle])
+		if (clicked < 0)
 			return;
+		if (clicked != _bottle[bottle]) {
+			noteClick(Common::String::format("not the beat's bottle (%s), lost", kColourStem[bottle]));
+			return;
+		}
+		noteClick("counted");
 		_handled = true;
 		_lightTimer = kLightTicks;
 		lightBottle(bottle, true);
@@ -556,6 +577,7 @@ void WizardsRuleRoom::tick() {
 		_lightTimer = kLightTicks;
 		lightBottle(bottle, true);
 	}
+	noteClick("the wizard's beat, lost");
 	_handled = true;
 }
 
