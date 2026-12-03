@@ -98,6 +98,8 @@ public:
 		Common::Point point;
 		Common::String label;
 		int sprite = -1;  // -1 if the target isn't a sprite
+		/** An item's cursor the target also answers, for the check to hold; empty if the arrow only. */
+		Common::String cursor;
 	};
 	/** The class's targets now, in a fixed order; a target's number is its index. */
 	virtual void addNavTargets(Common::Array<NavTarget> &targets) {}
@@ -105,6 +107,18 @@ public:
 	virtual bool isNavTargetValid(int index) const { return false; }
 	/** The class target under @p p, or -1: 5.5's hover row (H17). */
 	virtual int navTargetAt(const Common::Point &p) const { return -1; }
+
+	/**
+	 * For the hooks of a class that answers a click on a character (WP-107's
+	 * audit, Jeff's call of 2026-12-02): @p name as a target, its point
+	 * searched, with the item's @p cursor it also answers, if any.
+	 */
+	static void addCharacterTarget(TerraglyphEngine &engine, Common::Array<NavTarget> &targets, const char *name,
+	                               const char *cursor = "");
+	/** @p name's sprite while it's shown and takes hits, else -1. */
+	static int getTargetCharacterSprite(TerraglyphEngine &engine, const char *name);
+	/** The index in @p names of the character whose sprite is under @p p, or -1. */
+	static int characterAt(TerraglyphEngine &engine, const Common::Point &p, const char *const *names, uint count);
 
 protected:
 	TerraglyphEngine &_engine;

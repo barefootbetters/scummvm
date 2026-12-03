@@ -254,6 +254,21 @@ bool Arena2Room::click(int sprite) {
 	return false;
 }
 
+void Arena2Room::addNavTargets(Common::Array<NavTarget> &targets) {
+	addCharacterTarget(_engine, targets, "BRAD", "ANIM_CURSORSHIELD");
+}
+
+bool Arena2Room::isNavTargetValid(int index) const {
+	// As click() and the tick answer it.
+	return index == 0 && getTargetCharacterSprite(_engine, "BRAD") >= 0 && _engine.getInventory()->getCursor() == "ANIM_CURSORSHIELD";
+}
+
+int Arena2Room::navTargetAt(const Common::Point &p) const {
+	static const char *const kNames[] = { "BRAD" };
+	const int i = characterAt(_engine, p, kNames, ARRAYSIZE(kNames));
+	return isNavTargetValid(i) ? i : -1;
+}
+
 void Arena2Room::rise() {
 	// Brad rises from the pile: RISE (state 0xF), shown, Arena2.Brad_H.Rise.
 	// 0x437540 restarts the tick clock, which the fork doesn't keep.

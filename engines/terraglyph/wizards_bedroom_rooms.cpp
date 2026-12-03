@@ -100,6 +100,21 @@ bool WizardsBedroomRoom::click(int sprite) {
 	return true;
 }
 
+void WizardsBedroomRoom::addNavTargets(Common::Array<NavTarget> &targets) {
+	addCharacterTarget(_engine, targets, kWizard);
+}
+
+bool WizardsBedroomRoom::isNavTargetValid(int index) const {
+	// As click() and the tick answer it.
+	return index == 0 && getTargetCharacterSprite(_engine, kWizard) >= 0 && _engine.getInventory()->isDefaultCursor();
+}
+
+int WizardsBedroomRoom::navTargetAt(const Common::Point &p) const {
+	static const char *const kNames[] = { kWizard };
+	const int i = characterAt(_engine, p, kNames, ARRAYSIZE(kNames));
+	return isNavTargetValid(i) ? i : -1;
+}
+
 void WizardsBedroomRoom::tick() {
 	// 0x42CF70, after the base tick (the wizard's click is click()). The
 	// accusation armed: once the wizard is idle, the exit handler (room vtable

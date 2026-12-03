@@ -153,6 +153,31 @@ bool RailroadStationRoom::click(int sprite) {
 	return false;
 }
 
+void RailroadStationRoom::addNavTargets(Common::Array<NavTarget> &targets) {
+	addCharacterTarget(_engine, targets, "GUMMY", "ANIM_CURSORDENTURES");
+	addCharacterTarget(_engine, targets, "DONKEY");
+}
+
+bool RailroadStationRoom::isNavTargetValid(int index) const {
+	// As click() and the tick answer it.
+	switch (index) {
+	case 0:
+		return getTargetCharacterSprite(_engine, "GUMMY") >= 0 &&
+		       (_engine.getInventory()->isDefaultCursor() ||
+		        (_engine.getInventory()->getCursor() == "ANIM_CURSORDENTURES" && _engine.getGameFlag("GummyPuzzle")));
+	case 1:
+		return getTargetCharacterSprite(_engine, "DONKEY") >= 0 && _engine.getInventory()->isDefaultCursor();
+	default:
+		return false;
+	}
+}
+
+int RailroadStationRoom::navTargetAt(const Common::Point &p) const {
+	static const char *const kNames[] = { "GUMMY", "DONKEY" };
+	const int i = characterAt(_engine, p, kNames, ARRAYSIZE(kNames));
+	return isNavTargetValid(i) ? i : -1;
+}
+
 void RailroadStationRoom::event(const Common::String &object, bool success) {
 	// 0x421070: hotspot 2 moved on to its B, HOTSPOT2A_; to its C,
 	// HOTSPOT2B_. Held.

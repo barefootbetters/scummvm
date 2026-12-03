@@ -40,6 +40,10 @@ public:
 	void enter(const Common::String &from) override;                               // 0x417B20
 	void tick() override;                                                          // 0x417E80
 	bool click(int sprite) override;
+	/** Hotspot Magnet: Jane, with the duster (WP-107's audit). */
+	void addNavTargets(Common::Array<NavTarget> &targets) override;
+	bool isNavTargetValid(int index) const override;
+	int navTargetAt(const Common::Point &p) const override;
 	void event(const Common::String &object, bool success) override;              // 0x417FB0
 	void claimPlacement(const Common::String &object, Room::Claim &claim) override; // 0x417C10
 	void saveKeys(Common::INIFile &profile) override;                              // 0x418030

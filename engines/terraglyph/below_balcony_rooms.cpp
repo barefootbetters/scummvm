@@ -280,4 +280,18 @@ RoomClass *createBelowBalconyRoom(TerraglyphEngine &engine, const Common::String
 	return nullptr;
 }
 
+void BelowBalconyDoorRoom::addNavTargets(Common::Array<NavTarget> &targets) {
+	addCharacterTarget(_engine, targets, "JESTER");
+}
+
+bool BelowBalconyDoorRoom::isNavTargetValid(int index) const {
+	return index == 0 && _jester.isTarget(_engine);
+}
+
+int BelowBalconyDoorRoom::navTargetAt(const Common::Point &p) const {
+	static const char *const kNames[] = { "JESTER" };
+	const int i = characterAt(_engine, p, kNames, ARRAYSIZE(kNames));
+	return isNavTargetValid(i) ? i : -1;
+}
+
 } // End of namespace Terraglyph

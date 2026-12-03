@@ -79,6 +79,10 @@ public:
 	void tick() override;                                                          // 0x42AF60
 	void roomLeft() override;                                                      // 0x42AF10
 	bool click(int sprite) override;                                               // 0x42AF60, the Sheriff
+	/** Hotspot Magnet: the Sheriff, with the arrow or, while he waits for it, the sign (WP-107's audit). */
+	void addNavTargets(Common::Array<NavTarget> &targets) override;
+	bool isNavTargetValid(int index) const override;
+	int navTargetAt(const Common::Point &p) const override;
 	bool isBusy() const override { return _giving || _pumping || _takeKey; }        // game +0x24
 	void claimPlacement(const Common::String &object, Room::Claim &claim) override; // 0x42BD10
 	void event(const Common::String &object, bool success) override;              // 0x42C120

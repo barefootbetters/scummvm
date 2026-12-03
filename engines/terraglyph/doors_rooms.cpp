@@ -112,6 +112,10 @@ void JesterControl::say(TerraglyphEngine &engine) {
 	startScene(engine, kLines[engine.getRandomNumber(4)], nullptr);
 }
 
+bool JesterControl::isTarget(TerraglyphEngine &engine) const {
+	return _jester && RoomClass::getTargetCharacterSprite(engine, "JESTER") >= 0 && engine.getInventory()->isDefaultCursor();
+}
+
 void JesterControl::tick(TerraglyphEngine &engine) {
 	// 0x4122E0.
 	if (!_jester)
@@ -320,6 +324,20 @@ void RoomOfDoorsRoom::roomLeft() {
 bool RoomOfDoorsRoom::click(int sprite) {
 	_jester.click(sprite);
 	return false;
+}
+
+void RoomOfDoorsRoom::addNavTargets(Common::Array<NavTarget> &targets) {
+	addCharacterTarget(_engine, targets, "JESTER");
+}
+
+bool RoomOfDoorsRoom::isNavTargetValid(int index) const {
+	return index == 0 && _jester.isTarget(_engine);
+}
+
+int RoomOfDoorsRoom::navTargetAt(const Common::Point &p) const {
+	static const char *const kNames[] = { "JESTER" };
+	const int i = characterAt(_engine, p, kNames, ARRAYSIZE(kNames));
+	return isNavTargetValid(i) ? i : -1;
 }
 
 void RoomOfDoorsRoom::tick() {

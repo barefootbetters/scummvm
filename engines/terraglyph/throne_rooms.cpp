@@ -149,6 +149,21 @@ bool ThroneRoomRoom::click(int sprite) {
 	return false;
 }
 
+void ThroneRoomRoom::addNavTargets(Common::Array<NavTarget> &targets) {
+	addCharacterTarget(_engine, targets, "JANE", "ANIM_CURSORDUSTER");
+}
+
+bool ThroneRoomRoom::isNavTargetValid(int index) const {
+	// As click() and the tick answer it.
+	return index == 0 && getTargetCharacterSprite(_engine, "JANE") >= 0 && _engine.getInventory()->getCursor() == "ANIM_CURSORDUSTER";
+}
+
+int ThroneRoomRoom::navTargetAt(const Common::Point &p) const {
+	static const char *const kNames[] = { "JANE" };
+	const int i = characterAt(_engine, p, kNames, ARRAYSIZE(kNames));
+	return isNavTargetValid(i) ? i : -1;
+}
+
 void ThroneRoomRoom::tick() {
 	// 0x417E80, after the base tick. Jane clicked with the duster: it
 	// leaves the toolbar, the cursor is the arrow again, and

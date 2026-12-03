@@ -154,6 +154,21 @@ bool KitchenRoom::click(int sprite) {
 	return false;
 }
 
+void KitchenRoom::addNavTargets(Common::Array<NavTarget> &targets) {
+	addCharacterTarget(_engine, targets, "EWAN");
+}
+
+bool KitchenRoom::isNavTargetValid(int index) const {
+	// As click() and the tick answer it.
+	return index == 0 && getTargetCharacterSprite(_engine, "EWAN") >= 0 && _engine.getInventory()->isDefaultCursor();
+}
+
+int KitchenRoom::navTargetAt(const Common::Point &p) const {
+	static const char *const kNames[] = { "EWAN" };
+	const int i = characterAt(_engine, p, kNames, ARRAYSIZE(kNames));
+	return isNavTargetValid(i) ? i : -1;
+}
+
 void KitchenRoom::event(const Common::String &object, bool success) {
 	// 0x4136C0. The grease with the empty bottle: Fred fills it (+0xC4);
 	// with the arrow, Kitchen.190C_, blocking. Hotspot 3 scares Daphne.

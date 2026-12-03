@@ -311,6 +311,29 @@ bool SaloonRoom::click(int sprite) {
 	return false;
 }
 
+void SaloonRoom::addNavTargets(Common::Array<NavTarget> &targets) {
+	addCharacterTarget(_engine, targets, "ARTIE");
+	addCharacterTarget(_engine, targets, "SHAGGY", kNickelCursor);
+}
+
+bool SaloonRoom::isNavTargetValid(int index) const {
+	// As click() and the tick answer it.
+	switch (index) {
+	case 0:
+		return getTargetCharacterSprite(_engine, "ARTIE") >= 0 && _engine.getInventory()->isDefaultCursor();
+	case 1:
+		return getTargetCharacterSprite(_engine, "SHAGGY") >= 0 && _engine.getInventory()->getCursor() == kNickelCursor;
+	default:
+		return false;
+	}
+}
+
+int SaloonRoom::navTargetAt(const Common::Point &p) const {
+	static const char *const kNames[] = { "ARTIE", "SHAGGY" };
+	const int i = characterAt(_engine, p, kNames, ARRAYSIZE(kNames));
+	return isNavTargetValid(i) ? i : -1;
+}
+
 void SaloonRoom::leave(const char *destination, const char *sceneName) {
 	// The room's exit handler (+0x24, 0x415C30) with these keys; for the
 	// rooms it builds them for, it never keeps the gang here.

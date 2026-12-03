@@ -26,6 +26,7 @@
 #include "terraglyph/below_balcony_rooms.h"
 #include "terraglyph/armory_rooms.h"
 #include "terraglyph/brad_rooms.h"
+#include "terraglyph/character.h"
 #include "terraglyph/detection.h"
 #include "terraglyph/passage_rooms.h"
 #include "terraglyph/dining_rooms.h"
@@ -122,6 +123,36 @@ bool ButtonRoom::click(int sprite) {
 	_engine.getRoom()->setPlayer(sprite, 0, 2);
 	onClick(b);
 	return true;
+}
+
+void RoomClass::addCharacterTarget(TerraglyphEngine &engine, Common::Array<NavTarget> &targets, const char *name,
+                                   const char *cursor) {
+	Character *c = engine.getScript()->getCharacter(name);
+	NavTarget t;
+	t.point = Common::Point(-1, -1);
+	t.sprite = c ? c->getSprite() : -1;
+	t.label = t.sprite >= 0 ? engine.getRoom()->getLabel(t.sprite) : Common::String(name);
+	t.cursor = cursor;
+	targets.push_back(t);
+}
+
+int RoomClass::getTargetCharacterSprite(TerraglyphEngine &engine, const char *name) {
+	Character *c = engine.getScript()->getCharacter(name);
+	const int s = c ? c->getSprite() : -1;
+	const Room &room = *engine.getRoom();
+	if (s < 0 || room.isHidden(s) || room.isDetached(s) || room.getHitType(s) == 0)
+		return -1;
+	return s;
+}
+
+int RoomClass::characterAt(TerraglyphEngine &engine, const Common::Point &p, const char *const *names, uint count) {
+	const int s = engine.getRoom()->hitTest(p.x, p.y);
+	for (uint i = 0; s >= 0 && i < count; i++) {
+		Character *c = engine.getScript()->getCharacter(names[i]);
+		if (c && c->getSprite() == s)
+			return i;
+	}
+	return -1;
 }
 
 void ButtonRoom::addNavTargets(Common::Array<NavTarget> &targets) {

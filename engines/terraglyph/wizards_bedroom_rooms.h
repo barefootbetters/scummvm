@@ -54,6 +54,10 @@ public:
 	void reset() override;                                                            // 0x42CD50
 	void claimPlacement(const Common::String &object, Room::Claim &claim) override;  // 0x42D140
 	bool click(int sprite) override;                                                 // 0x42CF70's first part
+	/** Hotspot Magnet: the wizard, with the arrow (WP-107's audit). */
+	void addNavTargets(Common::Array<NavTarget> &targets) override;
+	bool isNavTargetValid(int index) const override;
+	int navTargetAt(const Common::Point &p) const override;
 	// The clue given: input held and the cursor hidden (game +0x24, 0x435E80)
 	// until the exit to the suspects takes over.
 	bool isBusy() const override { return _armed; }

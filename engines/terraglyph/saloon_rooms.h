@@ -46,6 +46,10 @@ public:
 	void roomLeft() override;                                                       // 0x414820
 	void tick() override;                                                           // 0x414910
 	bool click(int sprite) override;                                                // 0x414910, Artie and Shaggy clicked
+	/** Hotspot Magnet: Artie with the arrow; Shaggy with the nickel (WP-107's audit). */
+	void addNavTargets(Common::Array<NavTarget> &targets) override;
+	bool isNavTargetValid(int index) const override;
+	int navTargetAt(const Common::Point &p) const override;
 	void event(const Common::String &object, bool success) override;                // 0x415660
 	void idle() override;                                                           // 0x4148D0
 	bool leaveBy(const Common::String &exitObject) override;                        // 0x415C30
