@@ -517,7 +517,9 @@ void CSTimeModule::rolloverTextMoveProc(Feature *feature) {
 }
 
 void CSTimeModule::rolloverTextDrawProc(Feature *feature) {
-	// TODO: if timeBook->getState() is 2, return
+	if (_vm->getInterface()->getBook()->getState() == 2)
+		return;
+
 	const Common::String &text = _vm->getInterface()->getRolloverText();
 	if (!text.empty()) {
 		Common::Rect &rect = feature->_data.bounds;
