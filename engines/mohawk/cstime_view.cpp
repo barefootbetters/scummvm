@@ -517,7 +517,9 @@ void CSTimeModule::rolloverTextMoveProc(Feature *feature) {
 }
 
 void CSTimeModule::rolloverTextDrawProc(Feature *feature) {
-	// TODO: if timeBook->getState() is 2, return
+	if (_vm->getInterface()->getBook()->getState() == 2)
+		return;
+
 	const Common::String &text = _vm->getInterface()->getRolloverText();
 	if (!text.empty()) {
 		Common::Rect &rect = feature->_data.bounds;
@@ -567,6 +569,15 @@ void CSTimeModule::bubbleTextDrawProc(Feature *feature) {
 	for (uint i = 0; i < lines.size(); i++)
 		font.drawString(screen, lines[i], bounds.left, bounds.top + i*height, bounds.width(), 32, Graphics::kTextAlignCenter);
 	_vm->_system->unlockScreen();
+}
+
+void CSTimeModule::bookTextMoveProc(Feature *feature) {
+	if (_vm->getInterface()->getBook()->checkTextChanged())
+		feature->_dirty = true;
+}
+
+void CSTimeModule::bookTextDrawProc(Feature *feature) {
+	_vm->getInterface()->getBook()->drawText();
 }
 
 } // End of namespace Mohawk

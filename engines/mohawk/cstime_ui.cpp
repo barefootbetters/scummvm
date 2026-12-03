@@ -269,7 +269,7 @@ void CSTimeInterface::mouseDown(Common::Point pos) {
 	}
 
 	if (_book->getState() == 2) {
-		// TODO: _book->mouseDown(pos);
+		_book->mouseDown(pos);
 		return;
 	}
 
@@ -329,7 +329,7 @@ void CSTimeInterface::mouseMove(Common::Point pos) {
 	}
 
 	if (_book->getState() == 2) {
-		// TODO: _book->mouseMove(pos);
+		_book->mouseMove(pos);
 		return;
 	}
 
@@ -454,7 +454,9 @@ void CSTimeInterface::mouseUp(Common::Point pos) {
 	}
 
 	if (_book->getState() == 2) {
-		// TODO: _book->mouseUp(pos);
+		_book->mouseUp(pos);
+		if (_book->getState() != 2)
+			mouseMove(pos);
 		return;
 	}
 
@@ -487,7 +489,7 @@ void CSTimeInterface::mouseUp(Common::Point pos) {
 
 	if (_bookRect.contains(pos)) {
 		// TODO: handle flashing cuffs
-		// TODO: _book->open();
+		_book->open();
 		return;
 	}
 
@@ -1283,9 +1285,82 @@ bool CSTimeInventoryDisplay::isItemDisplayed(uint16 id) {
 	return false;
 }
 
+// Rects are left, top, right, bottom, in screen coordinates.
+
+// The open Chronopedia.
+static const int16 kBookRect[4] = { 25, 6, 610, 442 };
+// Clicking the left or right half of the book turns the page, except in the tab strip.
+static const int16 kBookPrevRect[4] = { 25, 6, 305, 442 };
+static const int16 kBookNextRect[4] = { 345, 6, 610, 442 };
+static const int16 kBookTabStripRect[4] = { 80, 380, 565, 442 };
+
+// The tabs for cases 1 to 20. There is no case 2, so its tab shares case 1's.
+static const int16 kBookTabRects[NUM_BOOK_TABS][4] = {
+	{  87, 393, 132, 403 }, {  87, 393, 132, 403 }, { 113, 405, 148, 425 }, { 144, 393, 169, 403 },
+	{ 167, 415, 193, 425 }, { 191, 393, 216, 403 }, { 214, 415, 239, 425 }, { 238, 393, 262, 403 },
+	{ 262, 415, 288, 425 }, { 285, 393, 310, 403 }, { 309, 415, 335, 425 }, { 332, 393, 357, 403 },
+	{ 356, 415, 381, 425 }, { 379, 393, 404, 403 }, { 403, 415, 428, 425 }, { 426, 393, 451, 403 },
+	{ 452, 415, 477, 425 }, { 472, 393, 498, 403 }, { 499, 415, 524, 425 }, { 509, 393, 557, 403 }
+};
+
+// Where each case's marker goes on the map.
+static const int16 kBookMapMarkerPos[NUM_BOOK_TABS][2] = {
+	{ 405, 238 }, { 405, 238 }, { 395, 226 }, { 350, 218 }, { 474, 232 },
+	{ 384, 216 }, { 469, 216 }, { 380, 250 }, { 389, 222 }, { 339, 272 },
+	{ 381, 230 }, { 393, 226 }, { 322, 247 }, { 384, 215 }, { 334, 230 },
+	{ 310, 224 }, { 397, 222 }, { 339, 225 }, { 411, 215 }, { 308, 230 }
+};
+
+static bool bookRectContains(const int16 rect[4], const Common::Point &pos) {
+	return Common::Rect(rect[0], rect[1], rect[2], rect[3]).contains(pos);
+}
+
+// The text of both pages is laid out on two 230x345 pages, side by side.
+#define BOOK_TEXT_LEFT 75
+#define BOOK_TEXT_TOP 25
+#define BOOK_RIGHT_PAGE_LEFT 345
+#define BOOK_PAGE_WIDTH 230
+#define BOOK_PAGE_HEIGHT 345
+// The first page leaves room for the case picture; the others for the page number.
+#define BOOK_FIRST_PAGE_TOP 130
+#define BOOK_PAGE_TOP 20
+// A new section doesn't start on a page with less room than this left.
+#define BOOK_MIN_SECTION_SPACE 32
+#define BOOK_TEXT_COLOR 241
+
+#define BOOK_NUM_STRINGS 9
+#define BOOK_PAGE_BREAK '\x11'
+
+enum {
+	kBookControlNone = -1,
+	kBookControlPrev = -2,
+	kBookControlNext = -3
+	// Values from 0 are tabs.
+};
+
 CSTimeBook::CSTimeBook(MohawkEngine_CSTime *vm) : _vm(vm) {
 	_state = 0;
 	_smallBookFeature = nullptr;
+
+	_resourcesLoaded = false;
+	_baseId = 300;
+	_currCase = 1;
+	_maxCase = 1;
+	_currPage = 0;
+	_picturePage = 0;
+	_mapPage = 0;
+	_pageCount = 0;
+	_textChanged = false;
+	_overControl = false;
+
+	_bookFeature = nullptr;
+	_textFeature = nullptr;
+	_extraFeature = nullptr;
+	for (uint i = 0; i < NUM_BOOK_TABS; i++)
+		_tabFeatures[i] = nullptr;
+	_pictureFeatures[0] = _pictureFeatures[1] = nullptr;
+	_mapFeature = nullptr;
+	_markerFeature = nullptr;
 }
 
 CSTimeBook::~CSTimeBook() {
@@ -1297,6 +1372,341 @@ void CSTimeBook::drawSmallBook() {
 	} else {
 		_smallBookFeature->resetFeature(false, nullptr, 0);
 	}
+}
+
+void CSTimeBook::loadResources() {
+	if (_resourcesLoaded)
+		return;
+
+	_vm->loadResourceFile("data/history");
+
+	// The demo uses hardcoded system fonts
+	if (!(_vm->getFeatures() & GF_DEMO)) {
+		if (!_quoteFont.loadFromFON("Int1010.fon"))
+			error("failed to load Chronopedia quote font");
+		if (!_headingFont.loadFromFON("IntBld12.fon"))
+			error("failed to load Chronopedia heading font");
+	}
+
+	_resourcesLoaded = true;
+}
+
+const Graphics::Font &CSTimeBook::getFont(CSTimeBookTextStyle style) const {
+	if (style == kCSTimeBookTextBody)
+		return _vm->getInterface()->getDialogFont();
+
+	// HACK: Use a ScummVM GUI font in place of a system one for the demo
+	if (_vm->getFeatures() & GF_DEMO)
+		return *FontMan.getFontByUsage(Graphics::FontManager::kGUIFont);
+
+	if (style == kCSTimeBookTextQuote)
+		return _quoteFont;
+	return _headingFont;
+}
+
+void CSTimeBook::open() {
+	CSTimeConversation *conv = _vm->getCase()->getCurrConversation();
+	if (conv->getState() != (uint)~0)
+		conv->end(false);
+	CSTimeHelp *help = _vm->getInterface()->getHelp();
+	if (help->getState() != (uint)~0)
+		help->end();
+	// TODO: kill symbols too
+
+	_vm->getInterface()->cursorSetShape(3);
+
+	loadResources();
+
+	// Without saved progress, the current case is the furthest the player has got.
+	_currCase = _vm->getCase()->getId();
+	_maxCase = _currCase;
+	_baseId = (_currCase == 20) ? 600 : 300;
+	_vm->getView()->installGroup(_baseId, 88, 0, true, _baseId);
+
+	if (_smallBookFeature) {
+		_vm->getView()->removeFeature(_smallBookFeature, true);
+		_smallBookFeature = nullptr;
+	}
+
+	uint32 flags = kFeatureSortStatic | kFeatureNewNoLoop;
+	_bookFeature = _vm->getView()->installViewFeature(_baseId, flags, nullptr);
+
+	_textFeature = _vm->getView()->installViewFeature(0, 0, nullptr);
+	_textFeature->_data.bounds = Common::Rect(BOOK_TEXT_LEFT, BOOK_TEXT_TOP, BOOK_RIGHT_PAGE_LEFT + BOOK_PAGE_WIDTH, BOOK_TEXT_TOP + BOOK_PAGE_HEIGHT);
+	_textFeature->_data.bitmapIds[0] = 0;
+	_textFeature->_moveProc = (Module::FeatureProc)&CSTimeModule::bookTextMoveProc;
+	_textFeature->_drawProc = (Module::FeatureProc)&CSTimeModule::bookTextDrawProc;
+	_textFeature->_timeProc = nullptr;
+	_textFeature->_flags = kFeatureOldSortForeground; // FIXME: not in original
+
+	_extraFeature = _vm->getView()->installViewFeature(_baseId + 5, flags, nullptr);
+
+	setupCase();
+	_state = 2;
+
+	// Replace the wait cursor with the one for where the mouse is.
+	_overControl = true;
+	Common::Point pos = _vm->getEventManager()->getMousePos();
+	mouseMove(pos);
+}
+
+void CSTimeBook::close() {
+	removeCaseFeatures();
+	removeFeature(_extraFeature);
+	removeFeature(_textFeature);
+	removeFeature(_bookFeature);
+	_pages.clear();
+
+	_vm->getView()->removeGroup(_baseId);
+	drawSmallBook();
+	_state = 0;
+}
+
+void CSTimeBook::removeFeature(Feature *&feature) {
+	if (!feature)
+		return;
+	_vm->getView()->removeFeature(feature, true);
+	feature = nullptr;
+}
+
+void CSTimeBook::removeCaseFeatures() {
+	for (uint i = 0; i < NUM_BOOK_TABS; i++)
+		removeFeature(_tabFeatures[i]);
+	removeFeature(_pictureFeatures[0]);
+	removeFeature(_pictureFeatures[1]);
+	removeFeature(_mapFeature);
+	removeFeature(_markerFeature);
+}
+
+void CSTimeBook::setupCase() {
+	removeCaseFeatures();
+
+	layoutText();
+	_currPage = 0;
+
+	uint32 flags = kFeatureSortStatic | kFeatureNewNoLoop;
+	for (uint i = 0; i < NUM_BOOK_TABS; i++) {
+		if (i >= _maxCase || i == (uint)_currCase - 1)
+			continue;
+		_tabFeatures[i] = _vm->getView()->installViewFeature(_baseId + 6 + i, flags, nullptr);
+	}
+	_tabFeatures[_currCase - 1] = _vm->getView()->installViewFeature(_baseId + 25 + _currCase, flags, nullptr);
+
+	updatePageFeatures();
+	_textChanged = true;
+}
+
+void CSTimeBook::layoutText() {
+	_pages.clear();
+	_pages.resize(1);
+
+	uint page = 0;
+	uint y = BOOK_FIRST_PAGE_TOP;
+
+	for (uint i = 0; i < BOOK_NUM_STRINGS; i++) {
+		CSTimeBookTextStyle style;
+		if (i == 0)
+			style = kCSTimeBookTextQuote;
+		else if (i % 2)
+			style = kCSTimeBookTextHeading;
+		else
+			style = kCSTimeBookTextBody;
+		const Graphics::Font &font = getFont(style);
+		uint height = font.getFontHeight();
+
+		Common::SeekableReadStream *stream = _vm->getResource(ID_STRI, 1000 + _currCase * 100 + i);
+		Common::String text = readString(stream);
+		delete stream;
+
+		// A page break ends the section's page.
+		bool pageBreak = false;
+		size_t breakPos = text.findFirstOf(BOOK_PAGE_BREAK);
+		if (breakPos != Common::String::npos) {
+			text = Common::String(text.c_str(), breakPos);
+			pageBreak = true;
+		}
+
+		// Each line break ends a line, and a final one doesn't start another.
+		Common::Array<Common::String> lines;
+		Common::String paragraph;
+		for (uint j = 0; j <= text.size(); j++) {
+			if (j < text.size() && text[j] == '\r')
+				continue;
+			if (j < text.size() && text[j] != '\n') {
+				paragraph += text[j];
+				continue;
+			}
+			if (j == text.size() && paragraph.empty())
+				break;
+			if (paragraph.empty())
+				lines.push_back(paragraph);
+			else
+				font.wordWrapText(paragraph, BOOK_PAGE_WIDTH, lines);
+			paragraph.clear();
+		}
+
+		for (uint j = 0; j < lines.size(); j++) {
+			if (y + height > BOOK_PAGE_HEIGHT) {
+				page++;
+				_pages.resize(page + 1);
+				y = BOOK_PAGE_TOP;
+			}
+			CSTimeBookLine line;
+			line.text = lines[j];
+			line.y = y;
+			line.style = style;
+			_pages[page].push_back(line);
+			y += height;
+		}
+
+		if (pageBreak)
+			y = BOOK_PAGE_HEIGHT;
+		if (i + 1 < BOOK_NUM_STRINGS && BOOK_PAGE_HEIGHT - y < BOOK_MIN_SECTION_SPACE) {
+			page++;
+			_pages.resize(page + 1);
+			y = BOOK_PAGE_TOP;
+		}
+	}
+
+	// Drop a page started for text that never came.
+	if (_pages.size() > 1 && _pages.back().empty())
+		_pages.pop_back();
+
+	// The second picture takes the left page of the next spread, and the map its right page.
+	uint lastTextPage = _pages.size() - 1;
+	_picturePage = ((lastTextPage + 2) / 2) * 2;
+	_mapPage = _picturePage + 1;
+	_pageCount = _mapPage + 1;
+}
+
+void CSTimeBook::updatePageFeatures() {
+	uint32 flags = kFeatureSortStatic | kFeatureNewNoLoop;
+
+	if (_currPage == 0) {
+		if (!_pictureFeatures[0])
+			_pictureFeatures[0] = _vm->getView()->installViewFeature(_baseId + 44 + _currCase * 2, flags, nullptr);
+	} else {
+		removeFeature(_pictureFeatures[0]);
+	}
+
+	if (_currPage == _picturePage && _currCase != 20) {
+		if (!_pictureFeatures[1])
+			_pictureFeatures[1] = _vm->getView()->installViewFeature(_baseId + 45 + _currCase * 2, flags, nullptr);
+	} else {
+		removeFeature(_pictureFeatures[1]);
+	}
+
+	if (_currPage + 1 == _mapPage) {
+		if (!_mapFeature)
+			_mapFeature = _vm->getView()->installViewFeature(_baseId + 86, flags, nullptr);
+		if (!_markerFeature) {
+			Common::Point pos(kBookMapMarkerPos[_currCase - 1][0], kBookMapMarkerPos[_currCase - 1][1]);
+			_markerFeature = _vm->getView()->installViewFeature(_baseId + 87, flags, &pos);
+		}
+	} else {
+		removeFeature(_mapFeature);
+		removeFeature(_markerFeature);
+	}
+}
+
+void CSTimeBook::turnToPage(uint page) {
+	_currPage = page;
+	updatePageFeatures();
+	_bookFeature->resetFeature(false, nullptr, 0);
+	_textChanged = true;
+}
+
+int CSTimeBook::getControlAt(const Common::Point &pos) {
+	bool inTabStrip = bookRectContains(kBookTabStripRect, pos);
+	if (bookRectContains(kBookPrevRect, pos) && !inTabStrip) {
+		if (_currPage != 0)
+			return kBookControlPrev;
+	} else if (bookRectContains(kBookNextRect, pos) && !inTabStrip) {
+		if (_currPage + 2 < _pageCount)
+			return kBookControlNext;
+	} else {
+		for (uint i = 0; i < NUM_BOOK_TABS; i++)
+			if (bookRectContains(kBookTabRects[i], pos) && i + 1 <= _maxCase)
+				return i;
+	}
+
+	return kBookControlNone;
+}
+
+void CSTimeBook::mouseDown(Common::Point &pos) {
+	_vm->getInterface()->cursorSetShape(getControlAt(pos) != kBookControlNone ? 5 : 4);
+}
+
+void CSTimeBook::mouseMove(Common::Point &pos) {
+	bool overControl = getControlAt(pos) != kBookControlNone;
+	bool mouseIsDown = _vm->getEventManager()->getButtonState() & 1;
+
+	if (_overControl && !overControl) {
+		_vm->getInterface()->cursorSetShape(mouseIsDown ? 4 : 1);
+		_overControl = false;
+	}
+
+	if (overControl) {
+		_vm->getInterface()->cursorSetShape(mouseIsDown ? 5 : 2);
+		_overControl = true;
+	}
+}
+
+void CSTimeBook::mouseUp(Common::Point &pos) {
+	_vm->getInterface()->cursorChangeShape(1);
+
+	if (!bookRectContains(kBookRect, pos)) {
+		close();
+		return;
+	}
+
+	int control = getControlAt(pos);
+	if (control == kBookControlPrev) {
+		turnToPage(_currPage - 2);
+	} else if (control == kBookControlNext) {
+		turnToPage(_currPage + 2);
+	} else if (control >= 0) {
+		_currCase = control + 1;
+		setupCase();
+		_bookFeature->resetFeature(false, nullptr, 0);
+	}
+
+	mouseMove(pos);
+}
+
+bool CSTimeBook::checkTextChanged() {
+	bool changed = _textChanged;
+	_textChanged = false;
+	return changed;
+}
+
+void CSTimeBook::drawText() {
+	Graphics::Surface *screen = _vm->_system->lockScreen();
+
+	for (uint side = 0; side < 2; side++) {
+		uint page = _currPage + side;
+		if (page >= _pages.size())
+			continue;
+
+		int x = side ? BOOK_RIGHT_PAGE_LEFT : BOOK_TEXT_LEFT;
+		for (uint i = 0; i < _pages[page].size(); i++) {
+			const CSTimeBookLine &line = _pages[page][i];
+			Graphics::TextAlign align = (line.style == kCSTimeBookTextBody) ? Graphics::kTextAlignLeft : Graphics::kTextAlignCenter;
+			getFont(line.style).drawString(screen, line.text, x, BOOK_TEXT_TOP + line.y, BOOK_PAGE_WIDTH, BOOK_TEXT_COLOR, align);
+		}
+	}
+
+	// Page numbers, at the top of both pages (except the first).
+	const Graphics::Font &font = getFont(kCSTimeBookTextQuote);
+	int width = BOOK_RIGHT_PAGE_LEFT + BOOK_PAGE_WIDTH - BOOK_TEXT_LEFT;
+	if (_currPage != 0) {
+		Common::String text = Common::String::format("%d of %d", _currPage + 1, _pageCount);
+		font.drawString(screen, text, BOOK_TEXT_LEFT, BOOK_TEXT_TOP, width, BOOK_TEXT_COLOR, Graphics::kTextAlignLeft);
+	}
+	Common::String text = Common::String::format("%d of %d", _currPage + 2, _pageCount);
+	font.drawString(screen, text, BOOK_TEXT_LEFT, BOOK_TEXT_TOP, width, BOOK_TEXT_COLOR, Graphics::kTextAlignRight);
+
+	_vm->_system->unlockScreen();
 }
 
 CSTimeCarmenNote::CSTimeCarmenNote(MohawkEngine_CSTime *vm) : _vm(vm) {
