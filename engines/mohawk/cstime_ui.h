@@ -122,6 +122,19 @@ protected:
 	uint16 _displayedItems[MAX_DISPLAYED_ITEMS];
 };
 
+enum CSTimeBookTextStyle {
+	kCSTimeBookTextQuote,
+	kCSTimeBookTextHeading,
+	kCSTimeBookTextBody
+};
+
+struct CSTimeBookLine {
+	Common::String text;
+	uint16 y;
+	CSTimeBookTextStyle style;
+};
+
+#define NUM_BOOK_TABS 20
 class CSTimeBook {
 public:
 	CSTimeBook(MohawkEngine_CSTime *vm);
@@ -132,11 +145,44 @@ public:
 
 	void drawSmallBook();
 
+	void open();
+	void close();
+
+	bool checkTextChanged();
+	void drawText();
+
 protected:
 	MohawkEngine_CSTime *_vm;
 
 	uint _state;
 	Feature *_smallBookFeature;
+
+	bool _resourcesLoaded;
+	Graphics::WinFont _quoteFont, _headingFont;
+
+	uint16 _baseId;
+	uint16 _currCase, _maxCase;
+	uint _currPage, _picturePage, _mapPage, _pageCount;
+	Common::Array<Common::Array<CSTimeBookLine> > _pages;
+	bool _textChanged;
+
+	Feature *_bookFeature;
+	Feature *_textFeature;
+	Feature *_extraFeature;
+	Feature *_tabFeatures[NUM_BOOK_TABS];
+	Feature *_pictureFeatures[2];
+	Feature *_mapFeature;
+	Feature *_markerFeature;
+
+	void loadResources();
+	void setupCase();
+	void layoutText();
+	void updatePageFeatures();
+	void removeCaseFeatures();
+	void removeFeature(Feature *&feature);
+	void turnToPage(uint page);
+
+	const Graphics::Font &getFont(CSTimeBookTextStyle style) const;
 };
 
 #define NUM_NOTE_PIECES 3

@@ -569,4 +569,13 @@ void CSTimeModule::bubbleTextDrawProc(Feature *feature) {
 	_vm->_system->unlockScreen();
 }
 
+void CSTimeModule::bookTextMoveProc(Feature *feature) {
+	if (_vm->getInterface()->getBook()->checkTextChanged())
+		feature->_dirty = true;
+}
+
+void CSTimeModule::bookTextDrawProc(Feature *feature) {
+	_vm->getInterface()->getBook()->drawText();
+}
+
 } // End of namespace Mohawk
