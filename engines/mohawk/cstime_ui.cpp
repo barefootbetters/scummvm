@@ -1351,6 +1351,7 @@ CSTimeBook::CSTimeBook(MohawkEngine_CSTime *vm) : _vm(vm) {
 	_mapPage = 0;
 	_pageCount = 0;
 	_textChanged = false;
+	_overControl = false;
 
 	_bookFeature = nullptr;
 	_textFeature = nullptr;
@@ -1444,6 +1445,7 @@ void CSTimeBook::open() {
 	_state = 2;
 
 	// Replace the wait cursor with the one for where the mouse is.
+	_overControl = true;
 	Common::Point pos = _vm->getEventManager()->getMousePos();
 	mouseMove(pos);
 }
@@ -1639,13 +1641,15 @@ void CSTimeBook::mouseMove(Common::Point &pos) {
 	bool overControl = getControlAt(pos) != kBookControlNone;
 	bool mouseIsDown = _vm->getEventManager()->getButtonState() & 1;
 
-	// Set the cursor on every move, not only when it crosses a control: when
-	// the event queue empties, the engine sets the cursor from the scene's
-	// hotspots under the book before calling this.
-	if (overControl)
-		_vm->getInterface()->cursorSetShape(mouseIsDown ? 5 : 2);
-	else
+	if (_overControl && !overControl) {
 		_vm->getInterface()->cursorSetShape(mouseIsDown ? 4 : 1);
+		_overControl = false;
+	}
+
+	if (overControl) {
+		_vm->getInterface()->cursorSetShape(mouseIsDown ? 5 : 2);
+		_overControl = true;
+	}
 }
 
 void CSTimeBook::mouseUp(Common::Point &pos) {
