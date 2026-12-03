@@ -420,6 +420,21 @@ bool CloseupRoom::click(int sprite) {
 	return true;
 }
 
+void CloseupRoom::addNavTargets(Common::Array<NavTarget> &targets) {
+	addCharacterTarget(_engine, targets, kIcDouble);
+}
+
+bool CloseupRoom::isNavTargetValid(int index) const {
+	// As click() and the tick answer it.
+	return index == 0 && getTargetCharacterSprite(_engine, kIcDouble) >= 0 && _engine.getInventory()->isDefaultCursor();
+}
+
+int CloseupRoom::navTargetAt(const Common::Point &p) const {
+	static const char *const kNames[] = { kIcDouble };
+	const int i = characterAt(_engine, p, kNames, ARRAYSIZE(kNames));
+	return isNavTargetValid(i) ? i : -1;
+}
+
 void CloseupRoom::event(const Common::String &object, bool success) {
 	// 0x411FC0: the combination clicked with the arrow: its scene. 0x40B400
 	// is told to hold input, but the room's tick lets go of it that same

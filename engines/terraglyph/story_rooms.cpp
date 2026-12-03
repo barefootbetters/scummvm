@@ -403,6 +403,24 @@ bool Street1Room::click(int sprite) {
 	return true;
 }
 
+void Street1Room::addNavTargets(Common::Array<NavTarget> &targets) {
+	addCharacterTarget(_engine, targets, "SHERIFF", "ANIM_CURSORPOP_SIGN");
+}
+
+bool Street1Room::isNavTargetValid(int index) const {
+	// As click() and the tick answer it.
+	const Inventory &inventory = *_engine.getInventory();
+	return index == 0 && getTargetCharacterSprite(_engine, "SHERIFF") >= 0 &&
+	       (inventory.isDefaultCursor() || (inventory.getCursor() == "ANIM_CURSORPOP_SIGN" && _engine.getGameFlag("SheriffPuzzle") &&
+	                                        _engine.getGameFlag("SheriffWaiting")));
+}
+
+int Street1Room::navTargetAt(const Common::Point &p) const {
+	static const char *const kNames[] = { "SHERIFF" };
+	const int i = characterAt(_engine, p, kNames, ARRAYSIZE(kNames));
+	return isNavTargetValid(i) ? i : -1;
+}
+
 void Street1Room::tick() {
 	// 0x42AF60, after the base tick.
 	Room &room = *_engine.getRoom();

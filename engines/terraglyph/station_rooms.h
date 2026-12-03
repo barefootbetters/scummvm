@@ -43,6 +43,10 @@ public:
 	void enter(const Common::String &from) override;                                // 0x4210F0
 	void tick() override;                                                           // 0x420840
 	bool click(int sprite) override;                                                // 0x420840, Gummy and the donkey clicked
+	/** Hotspot Magnet: Gummy, with the arrow or, his puzzle solved, the dentures; the donkey, with the arrow (WP-107's audit). */
+	void addNavTargets(Common::Array<NavTarget> &targets) override;
+	bool isNavTargetValid(int index) const override;
+	int navTargetAt(const Common::Point &p) const override;
 	void event(const Common::String &object, bool success) override;                // 0x421070
 	void claimPlacement(const Common::String &object, Room::Claim &claim) override; // 0x4213C0
 	bool isBusy() const override { return _thanks; }                                // game +0x24

@@ -104,6 +104,10 @@ public:
 	void roomLeft() override;                                                       // 0x411A70
 	void tick() override;                                                           // 0x411AC0
 	bool click(int sprite) override;                                                // 0x411AC0's click
+	/** Hotspot Magnet: ICDouble, with the arrow (WP-107's audit). */
+	void addNavTargets(Common::Array<NavTarget> &targets) override;
+	bool isNavTargetValid(int index) const override;
+	int navTargetAt(const Common::Point &p) const override;
 	bool isBusy() const override { return _held; }                                  // game +0x24
 	void claimPlacement(const Common::String &object, Room::Claim &claim) override; // 0x412300
 	void event(const Common::String &object, bool success) override;               // 0x411FC0

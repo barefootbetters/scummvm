@@ -142,6 +142,21 @@ bool StageRoom::click(int sprite) {
 	return false;
 }
 
+void StageRoom::addNavTargets(Common::Array<NavTarget> &targets) {
+	addCharacterTarget(_engine, targets, "JENNY");
+}
+
+bool StageRoom::isNavTargetValid(int index) const {
+	// As click() and the tick answer it.
+	return index == 0 && getTargetCharacterSprite(_engine, "JENNY") >= 0 && _engine.getInventory()->isDefaultCursor();
+}
+
+int StageRoom::navTargetAt(const Common::Point &p) const {
+	static const char *const kNames[] = { "JENNY" };
+	const int i = characterAt(_engine, p, kNames, ARRAYSIZE(kNames));
+	return isNavTargetValid(i) ? i : -1;
+}
+
 void StageRoom::tick() {
 	// 0x417CD0, after the base tick.
 	Room &room = *_engine.getRoom();

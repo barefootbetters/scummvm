@@ -151,6 +151,20 @@ bool RoyalGalleryRoom::click(int sprite) {
 	return false;
 }
 
+void RoyalGalleryRoom::addNavTargets(Common::Array<NavTarget> &targets) {
+	addCharacterTarget(_engine, targets, "JESTER");
+}
+
+bool RoyalGalleryRoom::isNavTargetValid(int index) const {
+	return index == 0 && _jester.isTarget(_engine);
+}
+
+int RoyalGalleryRoom::navTargetAt(const Common::Point &p) const {
+	static const char *const kNames[] = { "JESTER" };
+	const int i = characterAt(_engine, p, kNames, ARRAYSIZE(kNames));
+	return isNavTargetValid(i) ? i : -1;
+}
+
 void RoyalGalleryRoom::event(const Common::String &object, bool success) {
 	// 0x416500: the red ball shown goes to the Jester, who is found
 	// (RedBallFound), and the gallery is re-entered through movie 3; the

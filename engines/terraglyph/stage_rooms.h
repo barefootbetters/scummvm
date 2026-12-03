@@ -41,6 +41,10 @@ public:
 	void enter(const Common::String &from) override;                                // 0x417F10
 	void tick() override;                                                           // 0x417CD0
 	bool click(int sprite) override;                                                // 0x417CD0, Jenny clicked
+	/** Hotspot Magnet: Jenny, with the arrow (WP-107's audit). */
+	void addNavTargets(Common::Array<NavTarget> &targets) override;
+	bool isNavTargetValid(int index) const override;
+	int navTargetAt(const Common::Point &p) const override;
 	bool isBusy() const override { return _thanks; }                                // game +0x24
 	void claimPlacement(const Common::String &object, Room::Claim &claim) override; // 0x4181B0
 

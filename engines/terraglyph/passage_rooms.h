@@ -105,6 +105,10 @@ public:
 
 	void tick() override;           // 0x418340
 	bool click(int sprite) override;
+	/** Hotspot Magnet: the Princess, with the arrow (WP-107's audit). */
+	void addNavTargets(Common::Array<NavTarget> &targets) override;
+	bool isNavTargetValid(int index) const override;
+	int navTargetAt(const Common::Point &p) const override;
 
 private:
 	int _clicked = -1;

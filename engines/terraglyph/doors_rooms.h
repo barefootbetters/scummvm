@@ -44,6 +44,8 @@ public:
 	void click(int sprite) { _clicked = sprite; }
 	/** Input held and the cursor hidden for the clue and the thanks. */
 	bool isHolding() const { return _giving || _thanks; }
+	/** Hotspot Magnet: he's a target while he's here, shown, and the arrow is up (tick()). */
+	bool isTarget(TerraglyphEngine &engine) const;
 
 	bool introDone = true; // [0], the room's JesterIntro
 	bool isTalking() const { return _talk; }
@@ -86,6 +88,10 @@ public:
 	void tick() override;                                                          // 0x415AB0
 	void idle() override;                                                          // 0x4159D0
 	bool click(int sprite) override;
+	/** Hotspot Magnet: the Jester, with the arrow (WP-107's audit). */
+	void addNavTargets(Common::Array<NavTarget> &targets) override;
+	bool isNavTargetValid(int index) const override;
+	int navTargetAt(const Common::Point &p) const override;
 	bool isBusy() const override { return _locked || _jester.isHolding(); }      // game +0x24
 	bool leaveBy(const Common::String &exitObject) override;                       // 0x415C00
 	void leaving(const Common::String &destination, Common::String &scene) override; // 0x415C00

@@ -112,6 +112,10 @@ public:
 	void claimPlacement(const Common::String &object, Room::Claim &claim) override;  // 0x4108C0
 	bool isBusy() const override { return _jester.isHolding(); }
 	bool click(int sprite) override { _jester.click(sprite); return false; }
+	/** Hotspot Magnet: the Jester, with the arrow (WP-107's audit). */
+	void addNavTargets(Common::Array<NavTarget> &targets) override;
+	bool isNavTargetValid(int index) const override;
+	int navTargetAt(const Common::Point &p) const override;
 
 	enum {
 		kMovieBlueFirst = 2,       // the blue ball, first time (YellowBallFound clear)
