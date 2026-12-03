@@ -269,7 +269,7 @@ void CSTimeInterface::mouseDown(Common::Point pos) {
 	}
 
 	if (_book->getState() == 2) {
-		// TODO: _book->mouseDown(pos);
+		_book->mouseDown(pos);
 		return;
 	}
 
@@ -329,7 +329,7 @@ void CSTimeInterface::mouseMove(Common::Point pos) {
 	}
 
 	if (_book->getState() == 2) {
-		// TODO: _book->mouseMove(pos);
+		_book->mouseMove(pos);
 		return;
 	}
 
@@ -454,7 +454,9 @@ void CSTimeInterface::mouseUp(Common::Point pos) {
 	}
 
 	if (_book->getState() == 2) {
-		// TODO: _book->mouseUp(pos);
+		_book->mouseUp(pos);
+		if (_book->getState() != 2)
+			mouseMove(pos);
 		return;
 	}
 
@@ -487,7 +489,7 @@ void CSTimeInterface::mouseUp(Common::Point pos) {
 
 	if (_bookRect.contains(pos)) {
 		// TODO: handle flashing cuffs
-		// TODO: _book->open();
+		_book->open();
 		return;
 	}
 
