@@ -534,9 +534,11 @@ void TerraglyphEngine::checkWizardsRule() {
 
 		// The turn judged by order: the first phrase's turn wants RED, GREEN,
 		// BLUE, each at any time in beats 8-15. Played off the beat (Jeff's own
-		// live clicks, 2026-12-03); the wrong bottle first; not played out; a
-		// press before the turn. Two ticks a beat as above, each press with a
-		// tick of its own; the phrase's end at beat 16.
+		// live clicks, 2026-12-03); the wrong bottle first; not played out; the
+		// first bottle late in beat 7, held for the turn (Jeff's live check 2);
+		// the wrong one held; a press in beat 7's first part, lost. Two ticks a
+		// beat as above, each press with a tick of its own; the phrase's end at
+		// beat 16.
 		{
 			struct Press {
 				double at;
@@ -547,14 +549,16 @@ void TerraglyphEngine::checkWizardsRule() {
 				Press presses[4];
 				int count;
 			};
-			static const OrderCase kCases[4] = {
+			static const OrderCase kCases[6] = {
 				{ "off the beat", { { 8.91, 0 }, { 10.67, 1 }, { 12.29, 2 } }, 3 },
 				{ "wrong first", { { 8.30, 1 } }, 1 },
 				{ "not played out", { { 8.50, 0 }, { 9.50, 1 } }, 2 },
-				{ "before the turn", { { 7.85, 0 }, { 8.20, 0 }, { 9.20, 1 }, { 10.20, 2 } }, 4 },
+				{ "held for the turn", { { 7.85, 0 }, { 9.20, 1 }, { 10.20, 2 } }, 3 },
+				{ "the wrong one held", { { 7.85, 1 } }, 1 },
+				{ "too early", { { 7.30, 0 }, { 8.20, 0 }, { 9.20, 1 }, { 10.20, 2 } }, 4 },
 			};
 			Common::String out;
-			for (int c = 0; c < 4; c++) {
+			for (int c = 0; c < 6; c++) {
 				const OrderCase &k = kCases[c];
 				WizardsRuleRoom *w = begin(0);
 				int pressed = 0;

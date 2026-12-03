@@ -135,6 +135,7 @@ private:
 	int _turnPos = 0;                           // how many of them clicked right so far
 	bool _turnOver = true;                      // the turn played out, or missed
 	bool _turnClean = false;                    // played out, its snack due on the next beat
+	int _heldClick = -1;                        // a click late in beat 7, the turn's first
 	int _lostBottle = -1;                       // the bottle a lost click lit
 	int _lostTimer = 0;                         // ticks it stays lit
 	int32 _clockForCheck = -2;

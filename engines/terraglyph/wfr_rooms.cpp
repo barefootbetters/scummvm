@@ -48,7 +48,8 @@ static const int kLightTicks = 12;
 // Not the original's (WP-143, Jeff's calls of 2026-12-03): the player's turn
 // (beats 8-15 of a phrase) is judged by order, not by beat: each click must be
 // the next of the wizard's bottles, any time in the turn, and the turn must be
-// played out by its end. A click that counts for nothing lights its bottle 4
+// played out by its end. A click in the last part of the beat before the turn
+// (beat 7, from 0.49 of it) is held and judged as the turn's first. A click that counts for nothing lights its bottle 4
 // ticks with a click from the sign-in screen. The original takes a click only
 // in [beat, beat + 0.49) on that beat's own bottle and answers nothing else.
 static const int kLostLightTicks = 4;
@@ -313,6 +314,7 @@ void WizardsRuleRoom::enter(const Common::String &from) {
 	_turnLen = _turnPos = 0;
 	_turnOver = true;
 	_turnClean = false;
+	_heldClick = -1;
 	_lostBottle = -1;
 	_lostTimer = 0;
 	for (uint s = 0; s < room.getSpriteCount(); s++) {
@@ -516,6 +518,13 @@ void WizardsRuleRoom::tick() {
 			allBottles(false);
 			_off = true;
 		}
+		// WP-143: late in the beat before the turn, a click is held for the
+		// turn's first tick, which judges it as the turn's first click.
+		if ((beat & 15) == 7 && clicked >= 0 && _heldClick < 0) {
+			noteClick("before the turn, held for it");
+			_heldClick = clicked;
+			return;
+		}
 		loseClick("late in the beat, lost");
 		return;
 	}
@@ -551,6 +560,10 @@ void WizardsRuleRoom::tick() {
 			missTurn("not played out");
 		}
 	}
+	// A click held for a turn that didn't follow (the clock moved back):
+	// dropped.
+	if (!turn)
+		_heldClick = -1;
 	if (!turn && _handled) {
 		loseClick("the wizard's beat, lost");
 		return;
@@ -610,42 +623,48 @@ void WizardsRuleRoom::tick() {
 	if (turn) {
 		// The player's turn (WP-143): each click the next of the wizard's
 		// bottles, at any time in the turn. The original wants the beat's own
-		// bottle in the first 0.49 of that beat.
-		if (clicked < 0)
-			return;
-		if (_turnOver) {
-			loseClick(_allGood ? "the turn played out, lost" : "the turn missed, lost");
-			return;
-		}
-		int want = kGap;
-		int n = 0;
-		for (uint32 b = beat & ~7u; b < (beat & ~7u) + 8 && want == kGap; b++) {
-			if (bottleForBeat(b) == kGap)
+		// bottle in the first 0.49 of that beat. A click held from beat 7 is
+		// judged first, then this tick's own.
+		const int clicks[2] = { _heldClick, clicked };
+		_heldClick = -1;
+		for (int i = 0; i < 2; i++) {
+			clicked = clicks[i];
+			if (clicked < 0)
 				continue;
-			if (n++ == _turnPos)
-				want = bottleForBeat(b);
-		}
-		if (want == kGap)
-			return;
-		if (clicked != _bottle[want]) {
-			noteClick(Common::String::format("not the next bottle (%s), the turn missed", kColourStem[want]));
-			missTurn("a wrong bottle");
-			return;
-		}
-		noteClick(Common::String::format("bottle %d of %d, counted", _turnPos + 1, _turnLen));
-		_turnPos++;
-		if (_lightTimer > 0 && _roomLit >= 0 && _roomLit != want)
-			lightBottle(_roomLit, false);
-		_lightTimer = kLightTicks;
-		_roomLit = want;
-		lightBottle(want, true);
-		_colourClip = kColourClip[want];
-		playSound(Common::String::format("WFR.Potion_%d", want + 1), true);
-		playSound(_colourClip, true);
-		if (_turnPos == _turnLen) {
-			_turnOver = true;
-			_turnClean = true;
-			debugC(1, kDebugScript, "wfr: the turn played out, %d bottles", _turnLen);
+			if (_turnOver) {
+				loseClick(_allGood ? "the turn played out, lost" : "the turn missed, lost");
+				continue;
+			}
+			int want = kGap;
+			int n = 0;
+			for (uint32 b = beat & ~7u; b < (beat & ~7u) + 8 && want == kGap; b++) {
+				if (bottleForBeat(b) == kGap)
+					continue;
+				if (n++ == _turnPos)
+					want = bottleForBeat(b);
+			}
+			if (want == kGap)
+				continue;
+			if (clicked != _bottle[want]) {
+				noteClick(Common::String::format("not the next bottle (%s), the turn missed", kColourStem[want]));
+				missTurn("a wrong bottle");
+				continue;
+			}
+			noteClick(Common::String::format("bottle %d of %d, counted", _turnPos + 1, _turnLen));
+			_turnPos++;
+			if (_lightTimer > 0 && _roomLit >= 0 && _roomLit != want)
+				lightBottle(_roomLit, false);
+			_lightTimer = kLightTicks;
+			_roomLit = want;
+			lightBottle(want, true);
+			_colourClip = kColourClip[want];
+			playSound(Common::String::format("WFR.Potion_%d", want + 1), true);
+			playSound(_colourClip, true);
+			if (_turnPos == _turnLen) {
+				_turnOver = true;
+				_turnClean = true;
+				debugC(1, kDebugScript, "wfr: the turn played out, %d bottles", _turnLen);
+			}
 		}
 		return;
 	}
