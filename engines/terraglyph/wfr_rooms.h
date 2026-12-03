@@ -100,6 +100,7 @@ private:
 	void turnWatch(Dancer &d);                  // 0x41BC10
 	void updateDancer(Dancer &d);               // 0x41BC50
 	void lightBottle(int bottle, bool lit);
+	void answerLostClick(int sprite);           // WP-143, not the original's
 	void allBottles(bool lit);
 	void snack();
 	void leaveToBedroom();
@@ -123,6 +124,14 @@ private:
 	bool _canScore = true;                      // +0x11D: the phrase's snack not yet given
 	int _lightTimer = 0;                        // +0x134: ticks a lit bottle stays lit
 	int _clicked = -1;                          // the sprite clicked since the last tick
+	int _roomLit = -1;                          // the bottle the room lit itself, for _lightTimer
+	// WP-143's departures from the original (Jeff's call, 2026-12-03):
+	int _held = -1;                             // a click early for a player's beat, kept for it
+	uint32 _heldBeat = 0;                       // the beat it's kept for
+	double _heldAt = 0.0;                       // the beat (with its part) it landed on
+	int32 _heldMillis = 0;                      // and the song's position then
+	int _lostBottle = -1;                       // the bottle a lost click lit
+	int _lostTimer = 0;                         // ticks it stays lit
 	int32 _clockForCheck = -2;
 	int _forcedRandom = -1;
 	Common::String _sounds;

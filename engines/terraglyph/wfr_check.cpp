@@ -505,6 +505,91 @@ void TerraglyphEngine::checkWizardsRule() {
 			debugC(3, kDebugScript, "wizard's rule room check play not the player's: %s", out.c_str());
 			w->setClockForCheck(-2);
 		}
+
+		// -------------------------------------------------------------------
+		// WP-143's departures from the original (Jeff's call, 2026-12-03).
+
+		// The cue: on the dance beats of the player's half (8-13) the wizard
+		// watches, as Scooby does on the wizard's (0-5). The original has him
+		// dance on through the player's half.
+		{
+			WizardsRuleRoom *w = begin(0);
+			int wizDance[2] = {}, wizWatch[2] = {}, scoDance[2] = {}, scoWatch[2] = {};
+			for (uint32 beat = 0; beat <= 13; beat++) {
+				bool d = true;
+				played(w, beat, players(beat), false, d);
+				if ((beat & 7) > 5)
+					continue;
+				const int half = (beat >> 3) & 1;
+				const int wm = w->getWizard().mode, sm = w->getScooby().mode;
+				wizDance[half] += wm == 1 || wm == 3 ? 1 : 0;
+				wizWatch[half] += wm == 2 || wm == 4 ? 1 : 0;
+				scoDance[half] += sm == 1 || sm == 3 ? 1 : 0;
+				scoWatch[half] += sm == 2 || sm == 4 ? 1 : 0;
+			}
+			debugC(3, kDebugScript, "wizard's rule room check play cue: beats 0-5 the wizard dancing %d watching %d, Scooby dancing %d watching %d; "
+			       "beats 8-13 the wizard dancing %d watching %d, Scooby dancing %d watching %d",
+			       wizDance[0], wizWatch[0], scoDance[0], scoWatch[0], wizDance[1], wizWatch[1], scoDance[1], scoWatch[1]);
+		}
+
+		// The early window: a press in the last quarter of the beat before a
+		// player's beat with a bottle counts on that beat; earlier in the beat,
+		// or before a gap or the wizard's beat, it's lost. Each phrase is
+		// otherwise played clean, the beat after the press left unpressed.
+		{
+			struct EarlyCase {
+				uint32 beat;
+				double part;
+				uint32 until;
+			};
+			static const EarlyCase kCases[4] = { { 7, 0.85, 11 }, { 7, 0.70, 11 }, { 10, 0.85, 12 }, { 15, 0.85, 16 } };
+			Common::String out;
+			for (int c = 0; c < 4; c++) {
+				const EarlyCase &k = kCases[c];
+				WizardsRuleRoom *w = begin(0);
+				out += Common::String::format("%s%.2f RED:", c ? " | " : "", k.beat + k.part);
+				for (uint32 beat = 0; beat <= k.until; beat++) {
+					bool d = true;
+					const Common::String l = played(w, beat, beat == k.beat + 1 ? -1 : players(beat), false, d);
+					if (beat == k.beat + 1)
+						out += Common::String::format(" beat %u lit %s, heard %s;", beat, l.c_str(), heardOrNone(w).c_str());
+					if (beat == k.beat) {
+						w->clearSounds();
+						w->setClockForCheck(at(beat, k.part));
+						press(w, 0);
+						tick1();
+						out += Common::String::format(" at the press lit %s, heard %s;", lit(w).c_str(), heardOrNone(w).c_str());
+						w->clearSounds();
+					}
+				}
+				out += Common::String::format(" snacks %u, missed %d", _inventory->getSnacks(), w->isFailed() ? 1 : 0);
+			}
+			debugC(3, kDebugScript, "wizard's rule room check play early press: %s", out.c_str());
+		}
+
+		// A lost click: its bottle lit 4 ticks and a click, no colour called;
+		// a lit bottle of the room's own stays lit. RED, then GREEN, pressed
+		// on the wizard's beat 1 (his GREEN).
+		{
+			Common::String out;
+			for (int pass = 0; pass < 2; pass++) {
+				WizardsRuleRoom *w = begin(0);
+				bool d = true;
+				played(w, 0, -1, false, d);
+				w->clearSounds();
+				w->setClockForCheck(at(1, 0.2));
+				press(w, pass == 0 ? 0 : 1);
+				out += Common::String::format("%s%s pressed, lit tick by tick", pass ? "; " : "", kNames[pass == 0 ? 0 : 1]);
+				for (int t = 0; t < 5; t++) {
+					tick1();
+					out += " " + lit(w);
+				}
+				out += ", heard " + heardOrNone(w);
+			}
+			out += Common::String::format("; %s found %d", "Sign_In.Click", pfx("Sign_In.Click"));
+			debugC(3, kDebugScript, "wizard's rule room check play lost click: %s", out.c_str());
+			wfr()->setClockForCheck(-2);
+		}
 		ev(Common::EVENT_MOUSEMOVE, Common::Point(320, 240));
 	}
 

@@ -45,6 +45,14 @@ static const double kBeatsPerSecond = 1.3795;
 static const double kBeatWindow = (double)0.49f;
 // A lit bottle stays lit 12 ticks (+0x134).
 static const int kLightTicks = 12;
+// Not the original's (WP-143, Jeff's call of 2026-12-03): a click up to a
+// quarter of a beat before a player's beat counts for it; a click that counts
+// for nothing lights its bottle 4 ticks with a click from the sign-in screen.
+// The original takes a click only in [beat, beat + 0.49) and answers nothing
+// else.
+static const double kEarlyWindow = 0.25;
+static const int kLostLightTicks = 4;
+static const char *const kLostClickSound = "Sign_In.Click";
 // The movie the ways out take while the wizard's clue is not the gang's (0x41BF30).
 static const int kMovieClueNotOwned = 0xB;
 
@@ -216,6 +224,23 @@ void WizardsRuleRoom::allBottles(bool lit) {
 		lightBottle(b, lit);
 }
 
+void WizardsRuleRoom::answerLostClick(int sprite) {
+	// Not the original's (WP-143): a click the tick drops lights its bottle a
+	// moment, with a click but no colour called, so the player sees it was
+	// taken and didn't count. The original drops it silently.
+	for (int b = 0; b < kBottles; b++) {
+		if (sprite < 0 || sprite != _bottle[b])
+			continue;
+		if (_lostBottle >= 0 && _lostBottle != b && !(_lightTimer > 0 && _roomLit == _lostBottle))
+			lightBottle(_lostBottle, false);
+		_lostBottle = b;
+		_lostTimer = kLostLightTicks;
+		lightBottle(b, true);
+		playSound(kLostClickSound, true);
+		return;
+	}
+}
+
 void WizardsRuleRoom::snack() {
 	// A phrase played clean: a snack (0x407E00), the counter, and a Correct line.
 	Room &room = *_engine.getRoom();
@@ -264,6 +289,10 @@ void WizardsRuleRoom::enter(const Common::String &from) {
 	_lives.clear();
 	_sounds.clear();
 	_clicked = -1;
+	_roomLit = -1;
+	_held = -1;
+	_lostBottle = -1;
+	_lostTimer = 0;
 	for (uint s = 0; s < room.getSpriteCount(); s++) {
 		const Common::String &obj = room.getObjectName(s);
 		const Common::String &anim = room.getAnim(s);
@@ -413,7 +442,7 @@ void WizardsRuleRoom::tick() {
 	// 0x41C3A0, after the base tick.
 	Room &room = *_engine.getRoom();
 	Sound &sound = *_engine.getSound();
-	const int clicked = _clicked;
+	int clicked = _clicked;
 	_clicked = -1;
 	updateDancer(_scooby);
 	updateDancer(_wizard);
@@ -434,6 +463,9 @@ void WizardsRuleRoom::tick() {
 	const double beatf = millis / 1000.0 * kBeatsPerSecond;
 	const uint32 beat = (uint32)(int64)beatf;
 	// Each click the tick reads: where in the beat it fell, and what came of it.
+	// A click held from early (WP-143) gives where it landed and the beat it
+	// was taken on.
+	bool early = false;
 	auto noteClick = [&](const Common::String &what) {
 		if (clicked < 0)
 			return;
@@ -442,18 +474,52 @@ void WizardsRuleRoom::tick() {
 			if (clicked == _bottle[b])
 				colour = kColourStem[b];
 		}
-		debugC(2, kDebugScript, "wfr: a click on the %s bottle at beat %.2f (%d ms): %s", colour, beatf, millis, what.c_str());
+		if (early)
+			debugC(2, kDebugScript, "wfr: a click on the %s bottle at beat %.2f (%d ms), taken on beat %u: %s", colour, _heldAt, _heldMillis, beat,
+			       what.c_str());
+		else
+			debugC(2, kDebugScript, "wfr: a click on the %s bottle at beat %.2f (%d ms): %s", colour, beatf, millis, what.c_str());
+	};
+	auto loseClick = [&](const Common::String &what) {
+		noteClick(what);
+		answerLostClick(clicked);
 	};
 	if (--_lightTimer == 0)
 		allBottles(false);
+	if (_lostTimer > 0 && --_lostTimer == 0) {
+		if (!(_lightTimer > 0 && _roomLit == _lostBottle))
+			lightBottle(_lostBottle, false);
+		_lostBottle = -1;
+	}
 	// Late in a beat: the bottles dark, once.
 	if (ABS(beatf - (double)beat) >= kBeatWindow) {
 		if (!_off) {
 			allBottles(false);
 			_off = true;
 		}
-		noteClick("late in the beat, lost");
+		// Not the original's (WP-143): in the last quarter of the beat before
+		// a player's beat with a bottle, the click is kept for that beat. The
+		// original loses it here.
+		const uint32 next = beat + 1;
+		if (clicked >= 0 && beatf - (double)beat >= 1.0 - kEarlyWindow && ((next >> 3) & 1) && bottleForBeat(next) != kGap) {
+			_held = clicked;
+			_heldBeat = next;
+			_heldAt = beatf;
+			_heldMillis = millis;
+			noteClick(Common::String::format("early, held for beat %u", next));
+			return;
+		}
+		loseClick("late in the beat, lost");
 		return;
+	}
+	// A click held from early, taken on its beat as if it had landed there
+	// (WP-143). A click on the beat itself, the same tick, goes first.
+	if (_held >= 0) {
+		if (beat == _heldBeat && clicked < 0) {
+			clicked = _held;
+			early = true;
+		}
+		_held = -1;
 	}
 	// A new beat: was the last one done with?
 	if (_off || _lastBeat != beat) {
@@ -466,7 +532,7 @@ void WizardsRuleRoom::tick() {
 		       bottleForBeat(beat));
 	}
 	if (_handled) {
-		noteClick(!((beat >> 3) & 1) ? "the wizard's beat, lost"
+		loseClick(!((beat >> 3) & 1) ? "the wizard's beat, lost"
 		          : bottleForBeat(beat) == kGap ? "a gap, lost" : "the beat already played, lost");
 		return;
 	}
@@ -500,9 +566,12 @@ void WizardsRuleRoom::tick() {
 	bool wizardsBeat = false;
 	if (!second || bar < 2) {
 		if (repeat) {
-			// The player's beats: the wizard dances on; Scooby dances along, or
-			// a beat has been missed, and he stops and a glass breaks.
-			dance(_wizard, danced);
+			// The player's beats: Scooby dances along, or a beat has been
+			// missed, and he stops and a glass breaks. The wizard turns to
+			// watch, as Scooby does on his beats: not the original's (WP-143,
+			// the "your turn" cue), where the wizard dances on. The game ships
+			// ANIM_WFR_WIZARDTURN_WATCH and ...WIZARDWATCH and never plays them.
+			turnWatch(_wizard);
 			if (!_allGood) {
 				setMode(_scooby, 0);
 				if (!_failed) {
@@ -542,18 +611,19 @@ void WizardsRuleRoom::tick() {
 			_handled = true;
 			if (_canScore && !_failed)
 				snack();
-			noteClick("a gap, lost");
+			loseClick("a gap, lost");
 			return;
 		}
 		if (clicked < 0)
 			return;
 		if (clicked != _bottle[bottle]) {
-			noteClick(Common::String::format("not the beat's bottle (%s), lost", kColourStem[bottle]));
+			loseClick(Common::String::format("not the beat's bottle (%s), lost", kColourStem[bottle]));
 			return;
 		}
 		noteClick("counted");
 		_handled = true;
 		_lightTimer = kLightTicks;
+		_roomLit = bottle;
 		lightBottle(bottle, true);
 		_colourClip = kColourClip[bottle];
 		playSound(Common::String::format("WFR.Potion_%d", bottle + 1), true);
@@ -575,9 +645,10 @@ void WizardsRuleRoom::tick() {
 	}
 	if (bottle != kGap) {
 		_lightTimer = kLightTicks;
+		_roomLit = bottle;
 		lightBottle(bottle, true);
 	}
-	noteClick("the wizard's beat, lost");
+	loseClick("the wizard's beat, lost");
 	_handled = true;
 }
 
