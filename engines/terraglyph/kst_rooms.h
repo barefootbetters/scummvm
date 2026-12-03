@@ -62,7 +62,8 @@ public:
 	void claimPlacement(const Common::String &object, Room::Claim &claim) override;  // 0x41A970
 	void actorUpdate(uint sprite) override;
 	bool actorPlays(uint sprite) override;
-	// 0x419E40: the cursor shown only over the top 100 rows (0x435EF0 / 0x435E80).
+	// 0x419E40 shows the cursor only over the top 100 rows (0x435EF0 / 0x435E80);
+	// the port shows it over the whole room (WP-140).
 	bool hidesCursor() const override;
 	// Every tick, whatever the script holds: its rule wins over a scene's fade.
 	bool setsCursor() const override { return true; }

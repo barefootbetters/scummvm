@@ -358,7 +358,8 @@ void TerraglyphEngine::checkKST() {
 		debugC(3, kDebugScript, "kst check empty: %s", out.c_str());
 	}
 
-	// The cursor (0x419E40): shown over the top 100 rows.
+	// The cursor: the original (0x419E40) shows it over the top 100 rows only;
+	// the port over the whole room (WP-140), so it's hidden at neither row.
 	{
 		KstRoom *kst = begin(0);
 		_mousePos = Common::Point(320, 100);
