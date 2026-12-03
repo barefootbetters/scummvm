@@ -169,7 +169,6 @@ protected:
 	uint _currPage, _picturePage, _mapPage, _pageCount;
 	Common::Array<Common::Array<CSTimeBookLine> > _pages;
 	bool _textChanged;
-	bool _overControl;
 
 	Feature *_bookFeature;
 	Feature *_textFeature;
