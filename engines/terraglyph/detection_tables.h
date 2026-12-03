@@ -75,7 +75,7 @@ const TerraglyphGameDescription gameDescriptions[] = {
 			           "object.ini", "aafe695ae3f6c2db91858661e28e1c6c", 28788),
 			Common::EN_ANY,
 			Common::kPlatformWindows,
-			ADGF_UNSTABLE,
+			ADGF_TESTING,
 			GUIO1(GUIO_NOMIDI)
 		},
 		kGen1
