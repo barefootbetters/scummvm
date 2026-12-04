@@ -579,6 +579,12 @@ void CSTimeModule::bookTextDrawProc(Feature *feature) {
 	_vm->getInterface()->getBook()->drawText();
 }
 
+void CSTimeModule::noteTextDrawProc(Feature *feature) {
+	// Carmen's words go over the big note's art.
+	defaultDrawProc(feature);
+	_vm->getInterface()->getCarmenNote()->drawBigNoteText();
+}
+
 void CSTimeModule::torchDrawProc(Feature *feature) {
 	// The light goes under the torch.
 	_vm->getInterface()->drawTorchLight(feature);
