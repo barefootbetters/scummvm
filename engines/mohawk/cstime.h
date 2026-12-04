@@ -168,6 +168,7 @@ private:
 
 	void initCase();
 	void nextScene();
+	void endCase();
 	void update();
 
 	uint16 _nextSceneId;
