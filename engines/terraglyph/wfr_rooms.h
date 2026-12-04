@@ -40,6 +40,10 @@ namespace Terraglyph {
  * snack (Correct). Out of lives, or the song over, back to the wizard's
  * bedroom, through movie 0xB while his clue is not yet the gang's (0x41BF30).
  *
+ * Not the original's (WP-143): the player's turn is judged by order, each
+ * click the next of the wizard's bottles at any time in beats 8-15, and the
+ * wizard turns to watch it; a click that counts for nothing lights its bottle.
+ *
  * Its slots: tick 0x41C3A0, enter 0x41C0C0, leave 0x41C350, claim 0x41CF50,
  * the ways out 0x41BF30. Scooby and the wizard are the dancers (0x41BAC0,
  * vtable 0x45EE54: update 0x41BC50, modes 0x41BC80).
@@ -100,6 +104,8 @@ private:
 	void turnWatch(Dancer &d);                  // 0x41BC10
 	void updateDancer(Dancer &d);               // 0x41BC50
 	void lightBottle(int bottle, bool lit);
+	void answerLostClick(int sprite);           // WP-143, not the original's
+	void missTurn(const char *why);             // WP-143, not the original's
 	void allBottles(bool lit);
 	void snack();
 	void leaveToBedroom();
@@ -123,6 +129,15 @@ private:
 	bool _canScore = true;                      // +0x11D: the phrase's snack not yet given
 	int _lightTimer = 0;                        // +0x134: ticks a lit bottle stays lit
 	int _clicked = -1;                          // the sprite clicked since the last tick
+	int _roomLit = -1;                          // the bottle the room lit itself, for _lightTimer
+	// WP-143's departures from the original (Jeff's calls, 2026-12-03):
+	int _turnLen = 0;                           // the bottles of the player's turn, in order
+	int _turnPos = 0;                           // how many of them clicked right so far
+	bool _turnOver = true;                      // the turn played out, or missed
+	bool _turnClean = false;                    // played out, its snack due on the next beat
+	int _heldClick = -1;                        // a click late in beat 7, the turn's first
+	int _lostBottle = -1;                       // the bottle a lost click lit
+	int _lostTimer = 0;                         // ticks it stays lit
 	int32 _clockForCheck = -2;
 	int _forcedRandom = -1;
 	Common::String _sounds;

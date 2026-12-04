@@ -45,6 +45,15 @@ static const double kBeatsPerSecond = 1.3795;
 static const double kBeatWindow = (double)0.49f;
 // A lit bottle stays lit 12 ticks (+0x134).
 static const int kLightTicks = 12;
+// Not the original's (WP-143, Jeff's calls of 2026-12-03): the player's turn
+// (beats 8-15 of a phrase) is judged by order, not by beat: each click must be
+// the next of the wizard's bottles, any time in the turn, and the turn must be
+// played out by its end. A click in the last part of the beat before the turn
+// (beat 7, from 0.49 of it) is held and judged as the turn's first. A click that counts for nothing lights its bottle 4
+// ticks with a click from the sign-in screen. The original takes a click only
+// in [beat, beat + 0.49) on that beat's own bottle and answers nothing else.
+static const int kLostLightTicks = 4;
+static const char *const kLostClickSound = "Sign_In.Click";
 // The movie the ways out take while the wizard's clue is not the gang's (0x41BF30).
 static const int kMovieClueNotOwned = 0xB;
 
@@ -216,6 +225,43 @@ void WizardsRuleRoom::allBottles(bool lit) {
 		lightBottle(b, lit);
 }
 
+void WizardsRuleRoom::answerLostClick(int sprite) {
+	// Not the original's (WP-143): a click the tick drops lights its bottle a
+	// moment, with a click but no colour called, so the player sees it was
+	// taken and didn't count. The original drops it silently.
+	for (int b = 0; b < kBottles; b++) {
+		if (sprite < 0 || sprite != _bottle[b])
+			continue;
+		if (_lostBottle >= 0 && _lostBottle != b && !(_lightTimer > 0 && _roomLit == _lostBottle))
+			lightBottle(_lostBottle, false);
+		_lostBottle = b;
+		_lostTimer = kLostLightTicks;
+		lightBottle(b, true);
+		playSound(kLostClickSound, true);
+		return;
+	}
+}
+
+void WizardsRuleRoom::missTurn(const char *why) {
+	// Not the original's (WP-143): the turn missed, by a wrong bottle or by not
+	// playing it out, as the original misses a beat: Scooby stops, a glass
+	// breaks and a life goes; the next phrase counts it.
+	_turnOver = true;
+	_turnClean = false;
+	_allGood = false;
+	setMode(_scooby, 0);
+	if (_failed)
+		return;
+	_failed = true;
+	const int life = 4 - _engine.getDifficulty() - _wrong;
+	if (life >= 0 && life < (int)_lives.size())
+		_engine.getRoom()->setHidden(_lives[life], true);
+	playSound("Knights.Glass_Breaks.1");
+	const int r = drawRandom() % 3;
+	playSound(r == 0 ? "Wizards_Rule.Incorrect_1_NARRATOR" : r == 1 ? "Wizards_Rule.Incorrect2_1_NARRATOR" : "Wizards_Rule.Incorrect3_1_NARRATOR");
+	debugC(1, kDebugScript, "wfr: the turn missed (%s), a glass breaks", why);
+}
+
 void WizardsRuleRoom::snack() {
 	// A phrase played clean: a snack (0x407E00), the counter, and a Correct line.
 	Room &room = *_engine.getRoom();
@@ -264,6 +310,13 @@ void WizardsRuleRoom::enter(const Common::String &from) {
 	_lives.clear();
 	_sounds.clear();
 	_clicked = -1;
+	_roomLit = -1;
+	_turnLen = _turnPos = 0;
+	_turnOver = true;
+	_turnClean = false;
+	_heldClick = -1;
+	_lostBottle = -1;
+	_lostTimer = 0;
 	for (uint s = 0; s < room.getSpriteCount(); s++) {
 		const Common::String &obj = room.getObjectName(s);
 		const Common::String &anim = room.getAnim(s);
@@ -413,7 +466,7 @@ void WizardsRuleRoom::tick() {
 	// 0x41C3A0, after the base tick.
 	Room &room = *_engine.getRoom();
 	Sound &sound = *_engine.getSound();
-	const int clicked = _clicked;
+	int clicked = _clicked;
 	_clicked = -1;
 	updateDancer(_scooby);
 	updateDancer(_wizard);
@@ -433,6 +486,8 @@ void WizardsRuleRoom::tick() {
 	}
 	const double beatf = millis / 1000.0 * kBeatsPerSecond;
 	const uint32 beat = (uint32)(int64)beatf;
+	// The player's half of the phrase (beats 8-15): his turn.
+	const bool turn = (beat >> 3) & 1;
 	// Each click the tick reads: where in the beat it fell, and what came of it.
 	auto noteClick = [&](const Common::String &what) {
 		if (clicked < 0)
@@ -444,120 +499,173 @@ void WizardsRuleRoom::tick() {
 		}
 		debugC(2, kDebugScript, "wfr: a click on the %s bottle at beat %.2f (%d ms): %s", colour, beatf, millis, what.c_str());
 	};
+	auto loseClick = [&](const Common::String &what) {
+		noteClick(what);
+		answerLostClick(clicked);
+	};
 	if (--_lightTimer == 0)
 		allBottles(false);
-	// Late in a beat: the bottles dark, once.
-	if (ABS(beatf - (double)beat) >= kBeatWindow) {
+	if (_lostTimer > 0 && --_lostTimer == 0) {
+		if (!(_lightTimer > 0 && _roomLit == _lostBottle))
+			lightBottle(_lostBottle, false);
+		_lostBottle = -1;
+	}
+	// Late in a beat: the bottles dark, once. Not on the player's turn
+	// (WP-143), where a click counts at any time and its light runs its 12
+	// ticks; the original darkens and loses the click there too.
+	if (!turn && ABS(beatf - (double)beat) >= kBeatWindow) {
 		if (!_off) {
 			allBottles(false);
 			_off = true;
 		}
-		noteClick("late in the beat, lost");
+		// WP-143: late in the beat before the turn, a click is held for the
+		// turn's first tick, which judges it as the turn's first click.
+		if ((beat & 15) == 7 && clicked >= 0 && _heldClick < 0) {
+			noteClick("before the turn, held for it");
+			_heldClick = clicked;
+			return;
+		}
+		loseClick("late in the beat, lost");
 		return;
 	}
 	// A new beat: was the last one done with?
-	if (_off || _lastBeat != beat) {
+	const bool newBeat = _off || _lastBeat != beat;
+	if (newBeat) {
 		_allGood = _allGood && _handled;
-		allBottles(false);
+		if (!turn)
+			allBottles(false);
 		_off = false;
-		_handled = false;
+		// The player's turn has no beat to be done with (WP-143).
+		_handled = turn;
 		_lastBeat = beat;
-		debugC(2, kDebugScript, "wfr: beat %u at %d ms, %s, bottle %d", beat, millis, ((beat >> 3) & 1) ? "the player's" : "the wizard's",
-		       bottleForBeat(beat));
+		debugC(2, kDebugScript, "wfr: beat %u at %d ms, %s, bottle %d", beat, millis, turn ? "the player's" : "the wizard's", bottleForBeat(beat));
+		// WP-143: a turn played out is the phrase's snack on the beat after its
+		// last click (the original's, on the turn's first gap).
+		if (_turnClean) {
+			_turnClean = false;
+			if (_canScore && !_failed)
+				snack();
+		}
+		// WP-143: the turn's start, its bottles counted; its end, not played
+		// out, a miss.
+		if (turn && (beat & 15) == 8) {
+			_turnLen = _turnPos = 0;
+			for (uint32 b = beat; b < beat + 8; b++)
+				_turnLen += bottleForBeat(b) != kGap ? 1 : 0;
+			_turnOver = _turnLen == 0;
+			if (_turnOver && _canScore && !_failed)
+				snack();
+		} else if (!turn && (beat & 15) == 0 && !_turnOver) {
+			debugC(1, kDebugScript, "wfr: the turn ended with %d of %d bottles", _turnPos, _turnLen);
+			missTurn("not played out");
+		}
 	}
-	if (_handled) {
-		noteClick(!((beat >> 3) & 1) ? "the wizard's beat, lost"
-		          : bottleForBeat(beat) == kGap ? "a gap, lost" : "the beat already played, lost");
+	// A click held for a turn that didn't follow (the clock moved back):
+	// dropped.
+	if (!turn)
+		_heldClick = -1;
+	if (!turn && _handled) {
+		loseClick("the wizard's beat, lost");
 		return;
 	}
 
 	const uint32 bar = beat & 3;          // the beat in its bar
 	const bool second = (beat >> 2) & 1;   // the phrase's second bar
-	const bool repeat = (beat >> 3) & 1;   // the player's half
 	const int bottle = bottleForBeat(beat);
 
-	// A phrase's first beat: its dances drawn; a phrase missed counts, and
-	// enough of them end the game. Each bar's first beat, the dancers idle.
-	if (bar == 0) {
-		if (!repeat && !second) {
-			for (int i = 0; i < 8; i++)
-				_dances[i] = drawRandom() % 6 + 1;
-			if (_failed) {
-				_failed = false;
-				_wrong++;
-				debugC(1, kDebugScript, "wfr: %d phrases missed of %d", _wrong, 5 - _engine.getDifficulty());
-				if (_wrong >= 5 - _engine.getDifficulty())
-					leaveToBedroom();
-			}
-		}
-		setMode(_wizard, 0);
-		setMode(_scooby, 0);
-	}
-	// The beat's dance, read once a phrase's first beat has drawn them
-	// (0x41C3A0 draws at the top, then reads +0xC0 for the dance).
-	const int danced = _dances[(second ? 4 : 0) + bar];
-
-	bool wizardsBeat = false;
-	if (!second || bar < 2) {
-		if (repeat) {
-			// The player's beats: the wizard dances on; Scooby dances along, or
-			// a beat has been missed, and he stops and a glass breaks.
-			dance(_wizard, danced);
-			if (!_allGood) {
-				setMode(_scooby, 0);
-				if (!_failed) {
-					_failed = true;
-					const int life = 4 - _engine.getDifficulty() - _wrong;
-					if (life >= 0 && life < (int)_lives.size())
-						room.setHidden(_lives[life], true);
-					playSound("Knights.Glass_Breaks.1");
-					const int r = drawRandom() % 3;
-					playSound(r == 0 ? "Wizards_Rule.Incorrect_1_NARRATOR" : r == 1 ? "Wizards_Rule.Incorrect2_1_NARRATOR"
-					                                                         : "Wizards_Rule.Incorrect3_1_NARRATOR");
-					debugC(1, kDebugScript, "wfr: a beat missed, a glass breaks");
+	if (newBeat) {
+		// A phrase's first beat: its dances drawn; a phrase missed counts, and
+		// enough of them end the game. Each bar's first beat, the dancers idle.
+		if (bar == 0) {
+			if (!turn && !second) {
+				for (int i = 0; i < 8; i++)
+					_dances[i] = drawRandom() % 6 + 1;
+				if (_failed) {
+					_failed = false;
+					_wrong++;
+					debugC(1, kDebugScript, "wfr: %d phrases missed of %d", _wrong, 5 - _engine.getDifficulty());
+					if (_wrong >= 5 - _engine.getDifficulty())
+						leaveToBedroom();
 				}
+			}
+			setMode(_wizard, 0);
+			setMode(_scooby, 0);
+		}
+		// The beat's dance, read once a phrase's first beat has drawn them
+		// (0x41C3A0 draws at the top, then reads +0xC0 for the dance).
+		const int danced = _dances[(second ? 4 : 0) + bar];
+		if (!second || bar < 2) {
+			if (turn) {
+				// The player's turn: Scooby dances along, or the turn has been
+				// missed and he stops. The wizard turns to watch, as Scooby does
+				// on his beats: not the original's (WP-143, the "your turn" cue),
+				// where the wizard dances on. The game ships
+				// ANIM_WFR_WIZARDTURN_WATCH and ...WIZARDWATCH and never plays them.
+				turnWatch(_wizard);
+				if (!_allGood)
+					setMode(_scooby, 0);
+				else
+					dance(_scooby, danced);
 			} else {
-				dance(_scooby, danced);
+				// The wizard's beats: he dances, Scooby turns to watch.
+				dance(_wizard, danced);
+				turnWatch(_scooby);
 			}
 		} else {
-			// The wizard's beats: he dances, Scooby turns to watch.
-			dance(_wizard, danced);
-			turnWatch(_scooby);
-			wizardsBeat = true;
+			// The second bar's last two beats: the dances over, idle.
+			if (_wizard.sprite >= 0 && room.getMode(_wizard.sprite) == 0)
+				setMode(_wizard, 0);
+			if (_scooby.sprite >= 0 && room.getMode(_scooby.sprite) == 0)
+				setMode(_scooby, 0);
 		}
-	} else {
-		// The second bar's last two beats: the dances over, idle.
-		if (_wizard.sprite >= 0 && room.getMode(_wizard.sprite) == 0)
-			setMode(_wizard, 0);
-		if (_scooby.sprite >= 0 && room.getMode(_scooby.sprite) == 0)
-			setMode(_scooby, 0);
-		wizardsBeat = !repeat;
 	}
 
-	if (!wizardsBeat) {
-		// The player's beat: a gap is done with (and, nothing missed, the
-		// phrase's snack); else the beat's bottle clicked lights it and calls
-		// its colour and a potion.
-		if (bottle == kGap) {
-			_handled = true;
-			if (_canScore && !_failed)
-				snack();
-			noteClick("a gap, lost");
-			return;
+	if (turn) {
+		// The player's turn (WP-143): each click the next of the wizard's
+		// bottles, at any time in the turn. The original wants the beat's own
+		// bottle in the first 0.49 of that beat. A click held from beat 7 is
+		// judged first, then this tick's own.
+		const int clicks[2] = { _heldClick, clicked };
+		_heldClick = -1;
+		for (int i = 0; i < 2; i++) {
+			clicked = clicks[i];
+			if (clicked < 0)
+				continue;
+			if (_turnOver) {
+				loseClick(_allGood ? "the turn played out, lost" : "the turn missed, lost");
+				continue;
+			}
+			int want = kGap;
+			int n = 0;
+			for (uint32 b = beat & ~7u; b < (beat & ~7u) + 8 && want == kGap; b++) {
+				if (bottleForBeat(b) == kGap)
+					continue;
+				if (n++ == _turnPos)
+					want = bottleForBeat(b);
+			}
+			if (want == kGap)
+				continue;
+			if (clicked != _bottle[want]) {
+				noteClick(Common::String::format("not the next bottle (%s), the turn missed", kColourStem[want]));
+				missTurn("a wrong bottle");
+				continue;
+			}
+			noteClick(Common::String::format("bottle %d of %d, counted", _turnPos + 1, _turnLen));
+			_turnPos++;
+			if (_lightTimer > 0 && _roomLit >= 0 && _roomLit != want)
+				lightBottle(_roomLit, false);
+			_lightTimer = kLightTicks;
+			_roomLit = want;
+			lightBottle(want, true);
+			_colourClip = kColourClip[want];
+			playSound(Common::String::format("WFR.Potion_%d", want + 1), true);
+			playSound(_colourClip, true);
+			if (_turnPos == _turnLen) {
+				_turnOver = true;
+				_turnClean = true;
+				debugC(1, kDebugScript, "wfr: the turn played out, %d bottles", _turnLen);
+			}
 		}
-		if (clicked < 0)
-			return;
-		if (clicked != _bottle[bottle]) {
-			noteClick(Common::String::format("not the beat's bottle (%s), lost", kColourStem[bottle]));
-			return;
-		}
-		noteClick("counted");
-		_handled = true;
-		_lightTimer = kLightTicks;
-		lightBottle(bottle, true);
-		_colourClip = kColourClip[bottle];
-		playSound(Common::String::format("WFR.Potion_%d", bottle + 1), true);
-		playSound(_colourClip, true);
 		return;
 	}
 
@@ -575,9 +683,10 @@ void WizardsRuleRoom::tick() {
 	}
 	if (bottle != kGap) {
 		_lightTimer = kLightTicks;
+		_roomLit = bottle;
 		lightBottle(bottle, true);
 	}
-	noteClick("the wizard's beat, lost");
+	loseClick("the wizard's beat, lost");
 	_handled = true;
 }
 
