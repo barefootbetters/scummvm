@@ -238,6 +238,19 @@ void MohawkEngine_CSTime::nextScene() {
 	// TODO: maybe startMusic();
 }
 
+void MohawkEngine_CSTime::endCase() {
+	// The original (app state 0x19 at 0x450db5 in the Windows TIME32.EXE)
+	// fades to black here, marks the case as solved in the player's record
+	// and saves it, then shows the time tunnel, which asks whether to go on
+	// to the next case. None of that exists yet.
+	// TODO: fade to black
+	// TODO: mark the case as solved and save the player's record
+	// TODO: the time tunnel, and the next case
+	warning("end of case %d: the time tunnel isn't implemented yet", _case->getId());
+	_events.clear();
+	quitGame();
+}
+
 void MohawkEngine_CSTime::loadResourceFile(const Common::Path &name) {
 	MohawkArchive *archive = new MohawkArchive();
 	if (!archive->openFile(name.append(".mhk")))
@@ -325,6 +338,27 @@ void MohawkEngine_CSTime::eventIdle() {
 			default:
 				done = true;
 				break;
+			}
+			break;
+
+		case kCSTimeEventEndOfCase:
+			// This is like kCSTimeEventCharPlayNIS, but once the NIS is done,
+			// the case ends instead of the character going back to its ambients
+			// (0x42d21c in the Windows TIME32.EXE).
+			if (_NISRunning) {
+				CSTimeChar *chr = _case->getCurrScene()->getChar(event.param1);
+				if (chr->NISIsDone()) {
+					chr->removeNIS();
+					_NISRunning = false;
+					_events.pop_front();
+					processEvent = false;
+					done = true;
+					endCase();
+				} else {
+					done = true;
+				}
+			} else {
+				advanceQueue = false;
 			}
 			break;
 
@@ -590,6 +624,14 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 			_interface->closeBubble();
 			break;
 		}
+		break;
+
+	case kCSTimeEventEndOfCase:
+		// param1 is the character and param2 its NIS, as for kCSTimeEventCharPlayNIS.
+		// eventIdle() ends the case once the NIS is done.
+		_interface->clearTextLine();
+		_case->getCurrScene()->getChar(event.param1)->playNIS(event.param2);
+		_NISRunning = true;
 		break;
 
 	case kCSTimeEventInitScene:
