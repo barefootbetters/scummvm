@@ -109,6 +109,7 @@ public:
 	bool isItemDisplayed(uint16 id);
 	uint16 getDisplayedNum(uint id) { return _displayedItems[id]; }
 	uint16 getLastDisplayedClicked() { return getDisplayedNum(_draggedItem); }
+	uint getLastSlotClicked() { return _draggedItem; }
 
 	void setState(uint state) { _state = state; }
 	uint getState() { return _state; }
@@ -322,6 +323,14 @@ protected:
 
 	uint16 _draggedItem;
 	Common::Point _grabPoint;
+
+	// The click to pick up option: the item being dragged was picked up by a
+	// click, when, and the scene hotspot it came from (0xffff for none).
+	bool _clickCarry;
+	uint32 _clickCarryTime;
+	uint16 _clickCarryHotspot;
+
+	bool startClickCarry();
 
 	void startTorchLight(Feature *feature);
 	void stopTorchLight();
