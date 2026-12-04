@@ -55,6 +55,7 @@ public:
 	void bubbleTextDrawProc(Feature *feature);
 	void bookTextMoveProc(Feature *feature);
 	void bookTextDrawProc(Feature *feature);
+	void noteTextDrawProc(Feature *feature);
 	void torchDrawProc(Feature *feature);
 
 protected:
