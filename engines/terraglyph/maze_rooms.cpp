@@ -405,6 +405,9 @@ void MazeMapRoom::claimPlacement(const Common::String &object, Room::Claim &clai
 }
 
 bool MazeMapRoom::click(int sprite) {
+	// A click on empty space (no sprite) has no object name to read.
+	if (sprite < 0)
+		return false;
 	Room &room = *_engine.getRoom();
 	const Common::String &obj = room.getObjectName(sprite);
 	for (int i = 0; i < 4; i++) {
