@@ -23,7 +23,11 @@
 // (WP-078) against an independent reference written from the trace. Showdown has
 // neither room.
 
+#include "common/algorithm.h"
 #include "common/debug.h"
+#include "common/md5.h"
+#include "common/memstream.h"
+#include "graphics/surface.h"
 
 #include "terraglyph/art_archive.h"
 #include "terraglyph/character.h"
@@ -263,6 +267,60 @@ void TerraglyphEngine::checkPrincess() {
 			out += Common::String::format("%s%s %d", i ? ", " : "", kGang[i], c ? c->getState() : -1);
 		}
 		debugC(3, kDebugScript, "princess check play cavern: the hotspot: %s", out.c_str());
+
+		// HOTSPOT2's three states, drawn (WP-142): the real cavern, with its
+		// class and characters, through Room::draw() after every tick. Every
+		// cel of its states lies in rows 26-143 (but a few pixels of cels 6
+		// and 23 at the bottom left), and nothing else in the room moves
+		// there, so the distinct frames of rows 0-149 count what the animation
+		// put on the room's pixels. An animation that never reached them reads
+		// 1 distinct frame and the rest 0. Entering the room draws its idle
+		// delay from the game's random source, so the source is put back
+		// afterwards and the later checks draw what they drew without it.
+		{
+			const int kBandRows = 150;
+			const uint32 seed = _randomSource.getSeed();
+			fresh(kCavern);
+			pastOpening();
+			Graphics::Surface frame;
+			auto band = [&]() {
+				_currentRoom->draw(frame);
+				Common::MemoryReadStream in((const byte *)frame.getPixels(), frame.pitch * MIN<int>(kBandRows, frame.h));
+				return Common::computeStreamMD5AsString(in);
+			};
+			const int hotspot = findObj("OBJ_P21_MERMAID_HOTSPOT2");
+			out = Common::String::format("from %s", hotspot >= 0 ? _currentRoom->getAnim(hotspot).c_str() : "-");
+			static const char *const kStates[] = { "A", "B", "C" };
+			for (int s = 0; s < 3 && hotspot >= 0; s++) {
+				const Common::String before = band();
+				Common::Array<Common::String> seen;
+				seen.push_back(before);
+				Common::String last = before;
+				const bool took = clickOn(hotspot);
+				// The pointer off the band, as a player's hand moves away.
+				handleMouse(false, Common::Point(320, 300));
+				int start = -1, rest = -1;
+				uint32 steps = 0;
+				for (int t = 1; t <= 300 && rest < 0; t++) {
+					tick1();
+					last = band();
+					if (Common::find(seen.begin(), seen.end(), last) == seen.end())
+						seen.push_back(last);
+					if (start < 0 && _currentRoom->getMode(hotspot) != 0) {
+						start = t;
+						steps = _currentRoom->getStepCount(hotspot);
+					}
+					if (start >= 0 && _currentRoom->isStopped(hotspot))
+						rest = t - start;
+				}
+				out += Common::String::format("; %s%s %u steps, rests after %d ticks on %s, %u distinct frames of rows 0-%d, the rest %d", kStates[s],
+				                              took ? "" : " (not clicked)", steps, rest, _currentRoom->getAnim(hotspot).c_str(), seen.size(),
+				                              kBandRows - 1, last != before ? 1 : 0);
+			}
+			frame.free();
+			_randomSource.setSeed(seed);
+			debugC(3, kDebugScript, "princess check play cavern hotspot2: %s", out.c_str());
+		}
 	}
 
 	_checking = false;
