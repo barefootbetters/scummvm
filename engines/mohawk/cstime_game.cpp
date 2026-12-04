@@ -959,26 +959,10 @@ void CSTimeScene::mouseMove(Common::Point &pos) {
 	if (_vm->getInterface()->getState() == kCSTimeInterfaceStateDragStart) {
 		Common::Point grabPoint = _vm->getInterface()->getGrabPoint();
 		if (mouseIsDown && (abs(grabPoint.x - pos.x) > 2 || abs(grabPoint.y - pos.y) > 2)) {
-			if (_vm->getInterface()->grabbedFromInventory()) {
+			if (_vm->getInterface()->grabbedFromInventory())
 				_vm->getInterface()->startDragging(_vm->getInterface()->getInventoryDisplay()->getLastDisplayedClicked());
-			} else {
-				CSTimeHotspot &hotspot = _hotspots[_currHotspot];
-				if (_vm->_haveInvItem[hotspot.invObjId]) {
-					_vm->getInterface()->setState(kCSTimeInterfaceStateNormal);
-				} else {
-					// FIXME: special-casing for cases 9, 13, 15, 18 19
-
-					CSTimeInventoryObject *invObj = _vm->getCase()->_inventoryObjs[hotspot.invObjId];
-					if (invObj->feature)
-						error("Inventory object already had feature when dragging from scene");
-					uint16 id = 9000 + (invObj->id - 1);
-					// FIXME: 0x2000 is set! help?
-					uint32 flags = kFeatureNewNoLoop | 0x2000;
-					invObj->feature = _vm->getView()->installViewFeature(id, flags, &grabPoint);
-					invObj->featureDisabled = false;
-					_vm->getInterface()->startDragging(hotspot.invObjId);
-				}
-			}
+			else
+				startDraggingFromCurrentHotspot();
 		}
 	}
 
@@ -1055,6 +1039,27 @@ void CSTimeScene::mouseMove(Common::Point &pos) {
 	}
 
 	_hoverHotspot = 0xffff;
+}
+
+void CSTimeScene::startDraggingFromCurrentHotspot() {
+	CSTimeHotspot &hotspot = _hotspots[_currHotspot];
+	if (_vm->_haveInvItem[hotspot.invObjId]) {
+		_vm->getInterface()->setState(kCSTimeInterfaceStateNormal);
+		return;
+	}
+
+	// FIXME: special-casing for cases 9, 13, 15, 18 19
+
+	Common::Point grabPoint = _vm->getInterface()->getGrabPoint();
+	CSTimeInventoryObject *invObj = _vm->getCase()->_inventoryObjs[hotspot.invObjId];
+	if (invObj->feature)
+		error("Inventory object already had feature when dragging from scene");
+	uint16 id = 9000 + (invObj->id - 1);
+	// FIXME: 0x2000 is set! help?
+	uint32 flags = kFeatureNewNoLoop | 0x2000;
+	invObj->feature = _vm->getView()->installViewFeature(id, flags, &grabPoint);
+	invObj->featureDisabled = false;
+	_vm->getInterface()->startDragging(hotspot.invObjId);
 }
 
 void CSTimeScene::mouseUp(Common::Point &pos) {
@@ -1149,7 +1154,9 @@ void CSTimeScene::cursorOverHotspot(uint id) {
 			else
 				_vm->getInterface()->cursorSetShape(5);
 		}
-	} else {
+	} else if (_vm->getInterface()->getState() != kCSTimeInterfaceStateDragging) {
+		// An item can be carried with the button up (the click to pick up
+		// option); it keeps the dragging cursor.
 		if (hotspot.cursor == 2)
 			_vm->getInterface()->cursorSetShape(13);
 		else if (_vm->getInterface()->cursorGetShape() != 8 && _vm->getInterface()->cursorGetShape() != 11)
