@@ -20,6 +20,7 @@
  */
 
 #include "mohawk/cstime_game.h"
+#include "mohawk/cstime_graphics.h"
 #include "mohawk/cstime_ui.h"
 #include "mohawk/cstime_view.h"
 #include "mohawk/resource.h"
@@ -28,6 +29,7 @@
 #include "common/system.h"
 #include "common/textconsole.h"
 #include "graphics/fontman.h"
+#include "graphics/surface.h"
 
 namespace Mohawk {
 
@@ -80,6 +82,8 @@ CSTimeInterface::CSTimeInterface(MohawkEngine_CSTime *vm) : _vm(vm) {
 
 	_draggedItem = 0;
 
+	_torchLitBackground = nullptr;
+
 	_mouseWasInScene = false;
 	_state = kCSTimeInterfaceStateNormal;
 
@@ -93,6 +97,8 @@ CSTimeInterface::~CSTimeInterface() {
 	delete _book;
 	delete _note;
 	delete _options;
+
+	stopTorchLight();
 }
 
 const Graphics::Font &CSTimeInterface::getNormalFont() const {
@@ -652,11 +658,11 @@ void CSTimeInterface::startDragging(uint16 id) {
 	if (_vm->getCase()->getId() == 1 && id == 2) {
 		// Hardcoded behavior for the torch in the first case.
 		if (_vm->getCase()->getCurrScene()->getId() == 4) {
-			// This is the dark tomb.
-			// FIXME: apply torch hack
+			// This is the dark tomb: the torch lights the room around it.
+			startTorchLight(invObj->feature);
 			_vm->_caseVariable[2]++;
 		} else {
-			// FIXME: unapply torch hack
+			invObj->feature->_drawProc = (Module::FeatureProc)&CSTimeModule::defaultDrawProc;
 		}
 	}
 
@@ -827,8 +833,67 @@ void CSTimeInterface::stopDragging() {
 		}
 	}
 
+	stopTorchLight();
+
 	// TODO: Is this necessary?
 	_draggedItem = 0xffff;
+}
+
+void CSTimeInterface::startTorchLight(Feature *feature) {
+	stopTorchLight();
+
+	// The lit room, with the second note piece on the floor until it's taken.
+	const Graphics::Surface *lit = _vm->_gfx->findImage(16001)->getSurface();
+	_torchLitBackground = new Graphics::Surface();
+	_torchLitBackground->copyFrom(*lit);
+	if (!_note->havePiece(1)) {
+		const Graphics::Surface *piece = _vm->_gfx->findImage(16002)->getSurface();
+		_torchLitBackground->copyRectToSurfaceWithKey(*piece, 133, 270, Common::Rect(piece->w, piece->h), 0);
+	}
+
+	// The light (the size of the mask) starts 110 pixels up and left of the
+	// torch's top-left corner, and moves with the torch.
+	_torchLightOffset = feature->_data.bitmapPos[0] - feature->_data.currentPos + Common::Point(-110, -110);
+
+	feature->_drawProc = (Module::FeatureProc)&CSTimeModule::torchDrawProc;
+}
+
+void CSTimeInterface::stopTorchLight() {
+	if (!_torchLitBackground)
+		return;
+
+	_torchLitBackground->free();
+	delete _torchLitBackground;
+	_torchLitBackground = nullptr;
+}
+
+void CSTimeInterface::drawTorchLight(Feature *feature) {
+	if (!_torchLitBackground || _state != kCSTimeInterfaceStateDragging || _draggedItem != 2)
+		return;
+
+	const Graphics::Surface *mask = _vm->_gfx->findImage(9000)->getSurface();
+	Common::Rect light(mask->w, mask->h);
+	light.moveTo(feature->_data.currentPos + _torchLightOffset);
+
+	// Only the scene is lit. The original copies the interface (and the
+	// rollover text) into its light buffer instead, which looks the same.
+	Common::Rect drawRect = light.findIntersectingRect(_sceneRect);
+	drawRect.clip(Common::Rect(_torchLitBackground->w, _torchLitBackground->h));
+	if (drawRect.isEmpty())
+		return;
+
+	// Where the mask is set, draw the lit room over the dark one.
+	Graphics::Surface *screen = _vm->_system->lockScreen();
+	for (int y = drawRect.top; y < drawRect.bottom; y++) {
+		const byte *maskRow = (const byte *)mask->getBasePtr(drawRect.left - light.left, y - light.top);
+		const byte *litRow = (const byte *)_torchLitBackground->getBasePtr(drawRect.left, y);
+		byte *dst = (byte *)screen->getBasePtr(drawRect.left, y);
+		for (int x = 0; x < drawRect.width(); x++) {
+			if (maskRow[x] && litRow[x])
+				dst[x] = litRow[x];
+		}
+	}
+	_vm->_system->unlockScreen();
 }
 
 void CSTimeInterface::setGrabPoint() {
