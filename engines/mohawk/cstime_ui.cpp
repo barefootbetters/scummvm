@@ -1873,8 +1873,52 @@ void CSTimeCarmenNote::drawBigNote() {
 	if (_feature)
 		_vm->getView()->removeFeature(_feature, true);
 	_feature = _vm->getView()->installViewFeature(id, kFeatureSortStatic | kFeatureNewNoLoop, nullptr);
-	// FIXME: attach note drawing proc
+	_feature->_drawProc = (Module::FeatureProc)&CSTimeModule::noteTextDrawProc;
 	_state = 2;
+}
+
+// Where each slot's text goes on the big note (0x4cfa70 in TIME32.EXE).
+static const Common::Rect kNoteTextRects[NUM_NOTE_PIECES] = {
+	Common::Rect(215, 20, 457, 98),
+	Common::Rect(220, 157, 457, 271),
+	Common::Rect(215, 314, 457, 394)
+};
+
+#define NOTE_TEXT_COLOR 241
+
+void CSTimeCarmenNote::drawBigNoteText() {
+	const Graphics::Font &font = _vm->getInterface()->getNormalFont();
+	int height = font.getFontHeight();
+
+	Graphics::Surface *screen = _vm->_system->lockScreen();
+
+	for (uint i = 0; i < NUM_NOTE_PIECES; i++) {
+		if (_pieces[i] == 0xffff)
+			continue;
+
+		// The text goes by slot, not by piece, as the art does: the note
+		// fills from the top in the order the pieces were found (as in the
+		// original's draw proc, 0x437e10 in TIME32.EXE). Case 19 has only
+		// the first string.
+		uint16 id = 8000 + i;
+		if (!_vm->hasResource(ID_STRI, id))
+			continue;
+		Common::SeekableReadStream *stream = _vm->getResource(ID_STRI, id);
+		Common::String text = readString(stream);
+		delete stream;
+
+		const Common::Rect &rect = kNoteTextRects[i];
+		Common::Array<Common::String> lines;
+		font.wordWrapText(text, rect.width(), lines);
+
+		// Centred both ways in the slot's rect, and clipped to it.
+		Graphics::Surface area = screen->getSubArea(rect);
+		int y = rect.height() / 2 - (int)lines.size() * height / 2;
+		for (uint j = 0; j < lines.size(); j++)
+			font.drawString(&area, lines[j], 0, y + j * height, rect.width(), NOTE_TEXT_COLOR, Graphics::kTextAlignCenter);
+	}
+
+	_vm->_system->unlockScreen();
 }
 
 void CSTimeCarmenNote::closeNote() {

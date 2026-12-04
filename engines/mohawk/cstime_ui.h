@@ -209,6 +209,7 @@ public:
 	void addPiece(uint16 piece, uint16 speech);
 	void drawSmallNote();
 	void drawBigNote();
+	void drawBigNoteText();
 	void closeNote();
 
 protected:
