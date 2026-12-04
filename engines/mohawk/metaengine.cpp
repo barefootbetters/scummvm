@@ -341,6 +341,9 @@ void MohawkMetaEngine::registerDefaultSettings(const Common::String &target) con
 	// Rest of the Mohawk games.
 	ConfMan.registerDefault("fix_audio_pops", true);
 
+	if (gameId == "cstime")
+		ConfMan.registerDefault("click_to_pick_up", false);
+
 	if (!ConfMan.hasKey("fix_audio_pops", target)) {
 		ConfMan.setBool("fix_audio_pops", true, target);
 		ConfMan.flushToDisk();
