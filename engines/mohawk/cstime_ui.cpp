@@ -85,6 +85,7 @@ CSTimeInterface::CSTimeInterface(MohawkEngine_CSTime *vm) : _vm(vm) {
 
 	_clickCarry = false;
 	_clickCarryTime = 0;
+	_clickCarrySceneId = 0;
 	_clickCarryHotspot = 0xffff;
 
 	_torchLitBackground = nullptr;
@@ -567,6 +568,7 @@ bool CSTimeInterface::startClickCarry() {
 
 	_clickCarry = true;
 	_clickCarryTime = _vm->_system->getMillis();
+	_clickCarrySceneId = scene->getId();
 	_clickCarryHotspot = hotspot;
 	return true;
 }
@@ -893,7 +895,7 @@ void CSTimeInterface::stopDragging() {
 		if (grabbedFromInventory()) {
 			if (_inventoryDisplay->_itemRect[_inventoryDisplay->getLastSlotClicked()].contains(mousePos))
 				_inventoryDisplay->mouseUp(mousePos);
-		} else if (_clickCarryHotspot != 0xffff && !_inventoryDisplay->_invRect.contains(mousePos)) {
+		} else if (_clickCarryHotspot != 0xffff && _clickCarrySceneId == scene->getId() && !_inventoryDisplay->_invRect.contains(mousePos)) {
 			const CSTimeHotspot &hotspot = scene->getHotspot(_clickCarryHotspot);
 			if (hotspot.state == 1 && hotspot.region.containsPoint(mousePos))
 				_vm->addEventList(hotspot.events);

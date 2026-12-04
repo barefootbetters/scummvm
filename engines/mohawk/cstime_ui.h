@@ -325,9 +325,10 @@ protected:
 	Common::Point _grabPoint;
 
 	// The click to pick up option: the item being dragged was picked up by a
-	// click, when, and the scene hotspot it came from (0xffff for none).
+	// click, when, and the scene and hotspot it came from (0xffff for none).
 	bool _clickCarry;
 	uint32 _clickCarryTime;
+	uint _clickCarrySceneId;
 	uint16 _clickCarryHotspot;
 
 	bool startClickCarry();
