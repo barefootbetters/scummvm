@@ -25,6 +25,10 @@
 #include "mohawk/cstime.h"
 #include "graphics/fonts/winfont.h"
 
+namespace Graphics {
+struct Surface;
+}
+
 namespace Mohawk {
 
 struct CSTimeHelpQaR {
@@ -267,6 +271,8 @@ public:
 
 	void dropItemInInventory(uint16 id);
 
+	void drawTorchLight(Feature *feature);
+
 	CSTimeInterfaceState getState() { return _state; }
 	void setState(CSTimeInterfaceState state) { _state = state; }
 
@@ -315,6 +321,14 @@ protected:
 
 	uint16 _draggedItem;
 	Common::Point _grabPoint;
+
+	void startTorchLight(Feature *feature);
+	void stopTorchLight();
+
+	// The lit torch in case 1's dark tomb: the lit background, and where the
+	// light sits relative to the torch's position.
+	Graphics::Surface *_torchLitBackground;
+	Common::Point _torchLightOffset;
 
 	Graphics::WinFont _normalFont, _dialogFont, _rolloverFont;
 

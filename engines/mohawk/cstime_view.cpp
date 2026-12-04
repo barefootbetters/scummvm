@@ -527,7 +527,6 @@ void CSTimeModule::rolloverTextDrawProc(Feature *feature) {
 		_vm->getInterface()->getRolloverFont().drawString(screen, text, rect.left, rect.top, rect.width(), 32, Graphics::kTextAlignCenter);
 		g_system->unlockScreen();
 	}
-	// TODO: some special case about dragging in case 1, scene 4 (torch?)
 	// TODO: unset text changed flag
 }
 
@@ -578,6 +577,12 @@ void CSTimeModule::bookTextMoveProc(Feature *feature) {
 
 void CSTimeModule::bookTextDrawProc(Feature *feature) {
 	_vm->getInterface()->getBook()->drawText();
+}
+
+void CSTimeModule::torchDrawProc(Feature *feature) {
+	// The light goes under the torch.
+	_vm->getInterface()->drawTorchLight(feature);
+	defaultDrawProc(feature);
 }
 
 } // End of namespace Mohawk
