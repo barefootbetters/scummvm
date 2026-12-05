@@ -39,6 +39,7 @@ VirtualMouse::VirtualMouse(EventDispatcher *eventDispatcher) :
 		_mouseVelocityX(0.f),
 		_mouseVelocityY(0.f),
 		_slowModifier(1.f),
+		_speedScale(1.f),
 		_subPixelRemainderX(0.f),
 		_subPixelRemainderY(0.f),
 		_lastUpdateMillis(0) {
@@ -191,7 +192,7 @@ void VirtualMouse::handleAxisMotion(int16 axisPositionX, int16 axisPositionY) {
 
 	if (magnitude >= deadZone) {
 		float scalingFactor = 1.0f / magnitude * (magnitude - deadZone) / (JOYAXIS_MAX - deadZone);
-		float speedFactor = computeJoystickMouseSpeedFactor();
+		float speedFactor = computeJoystickMouseSpeedFactor() * _speedScale;
 		_mouseVelocityX = analogX * scalingFactor * speedFactor;
 		_mouseVelocityY = analogY * scalingFactor * speedFactor;
 	} else {
