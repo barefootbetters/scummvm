@@ -212,6 +212,8 @@ public:
 	const Common::Array<CSTimeHotspot> &getHotspots() { return _hotspots; }
 	CSTimeHotspot &getHotspot(uint id) { return _hotspots[id]; }
 	uint16 getInvObjForCurrentHotspot() { return _hotspots[_currHotspot].invObjId; }
+	uint16 getCurrentHotspot() { return _currHotspot; }
+	void startDraggingFromCurrentHotspot();
 	CSTimeChar *getChar(uint id) { return _chars[id]; }
 	uint16 getHelperId() { return _helperId; }
 	uint getId() { return _id; }

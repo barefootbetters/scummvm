@@ -25,6 +25,7 @@
 #include "mohawk/cstime_view.h"
 #include "mohawk/resource.h"
 #include "common/algorithm.h" // find
+#include "common/config-manager.h"
 #include "common/events.h"
 #include "common/system.h"
 #include "common/textconsole.h"
@@ -81,6 +82,11 @@ CSTimeInterface::CSTimeInterface(MohawkEngine_CSTime *vm) : _vm(vm) {
 	_bubbleTextFeature = nullptr;
 
 	_draggedItem = 0;
+
+	_clickCarry = false;
+	_clickCarryTime = 0;
+	_clickCarrySceneId = 0;
+	_clickCarryHotspot = 0xffff;
 
 	_torchLitBackground = nullptr;
 
@@ -254,6 +260,11 @@ void CSTimeInterface::mouseDown(Common::Point pos) {
 		// TODO: _options->mouseDown(pos);
 		return;
 	}
+
+	// A carried item is dropped when the button comes up, as the original
+	// drops a dragged one, so the press itself does nothing.
+	if (_clickCarry && _state == kCSTimeInterfaceStateDragging)
+		return;
 
 	if (!cursorGetState())
 		return;
@@ -444,12 +455,21 @@ void CSTimeInterface::mouseUp(Common::Point pos) {
 		return;
 
 	if (_state == kCSTimeInterfaceStateDragging) {
+		// Some remote controls send each press twice. Don't let the second
+		// one drop an item the first one has just picked up.
+		if (_clickCarry && _vm->_system->getMillis() - _clickCarryTime < 300)
+			return;
+
 		stopDragging();
 		return;
 	}
 
-	if (_state == kCSTimeInterfaceStateDragStart)
+	if (_state == kCSTimeInterfaceStateDragStart) {
+		if (startClickCarry())
+			return;
+
 		_state = kCSTimeInterfaceStateNormal;
+	}
 
 	switch (cursorGetShape()) {
 	case 4:
@@ -521,6 +541,36 @@ void CSTimeInterface::mouseUp(Common::Point pos) {
 		// TODO: special-casing for case 6
 		_inventoryDisplay->mouseUp(pos);
 	}
+}
+
+bool CSTimeInterface::startClickCarry() {
+	// With the click to pick up option, a click on an item picks it up and
+	// the next click drops it. The original only drags with the button held
+	// (its inventory's and scene's mouse-move handlers); the click it would
+	// have run instead happens if the item is dropped straight back.
+	if (!ConfMan.getBool("click_to_pick_up"))
+		return false;
+
+	CSTimeScene *scene = _vm->getCase()->getCurrScene();
+	if (scene->eventIsActive())
+		return false;
+
+	uint16 hotspot = 0xffff;
+	if (grabbedFromInventory()) {
+		startDragging(_inventoryDisplay->getLastDisplayedClicked());
+	} else {
+		hotspot = scene->getCurrentHotspot();
+		scene->startDraggingFromCurrentHotspot();
+	}
+
+	if (_state != kCSTimeInterfaceStateDragging)
+		return false;
+
+	_clickCarry = true;
+	_clickCarryTime = _vm->_system->getMillis();
+	_clickCarrySceneId = scene->getId();
+	_clickCarryHotspot = hotspot;
+	return true;
 }
 
 void CSTimeInterface::cursorOverHotspot() {
@@ -656,6 +706,7 @@ void CSTimeInterface::startDragging(uint16 id) {
 
 	cursorSetShape(11);
 	_draggedItem = id;
+	_clickCarry = false;
 
 	if (_draggedItem == TIME_CUFFS_ID) {
 		if (_inventoryDisplay->getCuffsShape() == 11) {
@@ -700,6 +751,9 @@ void CSTimeInterface::stopDragging() {
 
 	Common::Point mousePos = _vm->_system->getEventManager()->getMousePos();
 	_state = kCSTimeInterfaceStateNormal;
+
+	bool clickCarry = _clickCarry;
+	_clickCarry = false;
 
 	if (_sceneRect.contains(mousePos))
 		scene->setCursorForCurrentPoint();
@@ -831,6 +885,20 @@ void CSTimeInterface::stopDragging() {
 					_vm->addEventList(invObj->hotspots[i].events);
 				}
 			}
+		}
+	}
+
+	// An item picked up by a click and dropped straight back where it came
+	// from gets the click the original would have run: its description in the
+	// inventory, or its hotspot's events in the scene.
+	if (clickCarry && !consumeObj) {
+		if (grabbedFromInventory()) {
+			if (_inventoryDisplay->_itemRect[_inventoryDisplay->getLastSlotClicked()].contains(mousePos))
+				_inventoryDisplay->mouseUp(mousePos);
+		} else if (_clickCarryHotspot != 0xffff && _clickCarrySceneId == scene->getId() && !_inventoryDisplay->_invRect.contains(mousePos)) {
+			const CSTimeHotspot &hotspot = scene->getHotspot(_clickCarryHotspot);
+			if (hotspot.state == 1 && hotspot.region.containsPoint(mousePos))
+				_vm->addEventList(hotspot.events);
 		}
 	}
 
