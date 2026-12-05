@@ -29,6 +29,7 @@
 #include "mohawk/video.h"
 
 #include "common/config-manager.h"
+#include "common/debug-channels.h"
 #include "common/error.h"
 #include "common/events.h"
 #include "common/fs.h"
@@ -39,6 +40,8 @@ namespace Mohawk {
 
 MohawkEngine_CSTime::MohawkEngine_CSTime(OSystem *syst, const MohawkGameDescription *gamedesc) : MohawkEngine(syst, gamedesc) {
 	_rnd = new Common::RandomSource("cstime");
+
+	DebugMan.addDebugChannel(kCSTimeDebugDrop, "Drop", "Track where carried items are dropped");
 
 	// If the user just copied the CD contents, the fonts are in a subdirectory.
 	const Common::FSNode gameDataDir(ConfMan.getPath("path"));

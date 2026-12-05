@@ -26,6 +26,7 @@
 #include "mohawk/resource.h"
 #include "common/algorithm.h" // find
 #include "common/config-manager.h"
+#include "common/debug.h"
 #include "common/events.h"
 #include "common/system.h"
 #include "common/textconsole.h"
@@ -761,23 +762,8 @@ void CSTimeInterface::stopDragging() {
 		setCursorForCurrentPoint();
 
 	// Find the inventory object hotspot which is topmost for this drop, if any.
-	uint16 foundInvObjHotspot = 0xffff;
-	const Common::Array<CSTimeHotspot> &hotspots = scene->getHotspots();
-	for (uint i = 0; i < hotspots.size(); i++) {
-		if (hotspots[i].state != 1)
-			continue;
-		if (!hotspots[i].region.containsPoint(mousePos))
-			continue;
-		for (uint j = 0; j < invObj->hotspots.size(); j++) {
-			if (invObj->hotspots[j].sceneId != scene->getId())
-				continue;
-			if (invObj->hotspots[j].hotspotId != i)
-				continue;
-			if (foundInvObjHotspot != 0xffff && invObj->hotspots[foundInvObjHotspot].hotspotId < invObj->hotspots[j].hotspotId)
-				continue;
-			foundInvObjHotspot = j;
-		}
-	}
+	uint16 foundInvObjHotspot = scene->findDropHotspot(invObj, mousePos);
+	debugDrop(mousePos, foundInvObjHotspot, "dropped");
 
 	// Work out if we're going to consume (nom-nom) the object after the drop.
 	bool consumeObj = false;
@@ -917,6 +903,41 @@ void CSTimeInterface::stopDragging() {
 
 	// TODO: Is this necessary?
 	_draggedItem = 0xffff;
+}
+
+void CSTimeInterface::debugDrop(const Common::Point &pos, uint16 invHotspot, const char *result) {
+	if (!debugChannelSet(1, kCSTimeDebugDrop))
+		return;
+
+	CSTimeScene *scene = _vm->getCase()->getCurrScene();
+	CSTimeInventoryObject *invObj = _vm->getCase()->_inventoryObjs[_draggedItem];
+
+	Common::String hit = "nothing";
+	if (_inventoryDisplay->_invRect.contains(pos))
+		hit = "the inventory";
+	else if (invHotspot != 0xffff)
+		hit = Common::String::format("hotspot %d", invObj->hotspots[invHotspot].hotspotId);
+
+	// The scene's own topmost hotspot under the point, whether or not the
+	// item answers to it.
+	Common::String under = "none";
+	Common::Point point = pos;
+	const Common::Array<CSTimeHotspot> &hotspots = scene->getHotspots();
+	for (uint i = 0; i < hotspots.size(); i++) {
+		if (hotspots[i].state == 1 && hotspots[i].region.containsPoint(point)) {
+			under = Common::String::format("%d", i);
+			break;
+		}
+	}
+
+	uint squareDistance;
+	uint16 nearest = scene->findNearestDropHotspot(invObj, pos, squareDistance);
+	Common::String nearestText = "none";
+	if (nearest != 0xffff)
+		nearestText = Common::String::format("hotspot %d at %.1f px", invObj->hotspots[nearest].hotspotId, sqrt((double)squareDistance));
+
+	debugC(1, kCSTimeDebugDrop, "Item %d %s at (%d, %d) in scene %d%s: on %s (scene hotspot %s); nearest of its places: %s",
+		_draggedItem, result, pos.x, pos.y, scene->getId(), _clickCarry ? " (click)" : "", hit.c_str(), under.c_str(), nearestText.c_str());
 }
 
 void CSTimeInterface::startTorchLight(Feature *feature) {

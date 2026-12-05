@@ -35,6 +35,7 @@ class Region {
 public:
 	void loadFrom(Common::SeekableReadStream *stream);
 	bool containsPoint(Common::Point &pos) const;
+	uint getSquareDistance(const Common::Point &pos) const;
 
 	Common::Array<Common::Rect> _rects;
 };
@@ -214,6 +215,8 @@ public:
 	uint16 getInvObjForCurrentHotspot() { return _hotspots[_currHotspot].invObjId; }
 	uint16 getCurrentHotspot() { return _currHotspot; }
 	void startDraggingFromCurrentHotspot();
+	uint16 findDropHotspot(const CSTimeInventoryObject *invObj, const Common::Point &pos);
+	uint16 findNearestDropHotspot(const CSTimeInventoryObject *invObj, const Common::Point &pos, uint &squareDistance);
 	CSTimeChar *getChar(uint id) { return _chars[id]; }
 	uint16 getHelperId() { return _helperId; }
 	uint getId() { return _id; }

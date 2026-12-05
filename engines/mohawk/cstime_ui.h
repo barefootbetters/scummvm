@@ -333,6 +333,8 @@ protected:
 
 	bool startClickCarry();
 
+	void debugDrop(const Common::Point &pos, uint16 invHotspot, const char *result);
+
 	void startTorchLight(Feature *feature);
 	void stopTorchLight();
 
