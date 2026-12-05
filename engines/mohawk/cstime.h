@@ -36,6 +36,11 @@ class CSTimeInterface;
 class CSTimeView;
 class VideoManager;
 
+// Engine Debug Flags
+enum {
+	kCSTimeDebugDrop = 1
+};
+
 enum {
 	kCSTimeEventNothing = 0xffff,
 	kCSTimeEventCondition = 1,

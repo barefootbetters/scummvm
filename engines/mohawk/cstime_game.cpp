@@ -77,6 +77,33 @@ bool Region::containsPoint(Common::Point &pos) const {
 	return false;
 }
 
+uint Region::getSquareDistance(const Common::Point &pos) const {
+	uint best = 0xffffffff;
+
+	for (uint i = 0; i < _rects.size(); i++) {
+		const Common::Rect &rect = _rects[i];
+		if (rect.isEmpty())
+			continue;
+
+		// The right and bottom edges are exclusive.
+		int dx = 0, dy = 0;
+		if (pos.x < rect.left)
+			dx = rect.left - pos.x;
+		else if (pos.x >= rect.right)
+			dx = pos.x - rect.right + 1;
+		if (pos.y < rect.top)
+			dy = rect.top - pos.y;
+		else if (pos.y >= rect.bottom)
+			dy = pos.y - rect.bottom + 1;
+
+		uint dist = dx * dx + dy * dy;
+		if (dist < best)
+			best = dist;
+	}
+
+	return best;
+}
+
 CSTimeChar::CSTimeChar(MohawkEngine_CSTime *vm, CSTimeScene *scene, uint id) : _vm(vm), _scene(scene), _id(id) {
 	_resting = true;
 	_flappingState = 0xffff;
@@ -1060,6 +1087,61 @@ void CSTimeScene::startDraggingFromCurrentHotspot() {
 	invObj->feature = _vm->getView()->installViewFeature(id, flags, &grabPoint);
 	invObj->featureDisabled = false;
 	_vm->getInterface()->startDragging(hotspot.invObjId);
+}
+
+uint16 CSTimeScene::findDropHotspot(const CSTimeInventoryObject *invObj, const Common::Point &pos) {
+	// The entry in the item's list of places for the place it would be
+	// dropped on at pos, if any: of the active hotspots under pos which the
+	// item lists for this scene, the one with the lowest id.
+	Common::Point point = pos;
+	uint16 found = 0xffff;
+	for (uint i = 0; i < _hotspots.size(); i++) {
+		if (_hotspots[i].state != 1)
+			continue;
+		if (!_hotspots[i].region.containsPoint(point))
+			continue;
+		for (uint j = 0; j < invObj->hotspots.size(); j++) {
+			if (invObj->hotspots[j].sceneId != _id)
+				continue;
+			if (invObj->hotspots[j].hotspotId != i)
+				continue;
+			if (found != 0xffff && invObj->hotspots[found].hotspotId < invObj->hotspots[j].hotspotId)
+				continue;
+			found = j;
+		}
+	}
+
+	return found;
+}
+
+uint16 CSTimeScene::findNearestDropHotspot(const CSTimeInventoryObject *invObj, const Common::Point &pos, uint &squareDistance) {
+	// The entry in the item's list of places for the active place in this
+	// scene nearest to pos (the lowest hotspot id on a tie), and the square
+	// of its distance in pixels. The inventory (0xffff) and a drop on nothing
+	// (0xfffe) aren't places in the scene.
+	uint16 found = 0xffff;
+	squareDistance = 0xffffffff;
+	for (uint j = 0; j < invObj->hotspots.size(); j++) {
+		const CSTimeInventoryHotspot &invHotspot = invObj->hotspots[j];
+		if (invHotspot.sceneId != _id)
+			continue;
+		if (invHotspot.hotspotId >= _hotspots.size())
+			continue;
+		if (_hotspots[invHotspot.hotspotId].state != 1)
+			continue;
+
+		uint dist = _hotspots[invHotspot.hotspotId].region.getSquareDistance(pos);
+		if (found != 0xffff) {
+			if (dist > squareDistance)
+				continue;
+			if (dist == squareDistance && invObj->hotspots[found].hotspotId < invHotspot.hotspotId)
+				continue;
+		}
+		found = j;
+		squareDistance = dist;
+	}
+
+	return found;
 }
 
 void CSTimeScene::mouseUp(Common::Point &pos) {
