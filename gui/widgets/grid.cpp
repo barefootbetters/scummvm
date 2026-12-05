@@ -194,16 +194,26 @@ void GridItemWidget::drawWidget() {
 		}
 	}
 
+	// A cover that fills its slot leaves no room for a band. A game to get or
+	// to update still needs its label, so its band goes over the cover's foot
+	if (band.isEmpty() && _grid->_playBand && _activeEntry->kind != GridItemInfo::kKindInstalled) {
+		band = Common::Rect(cover.left, cover.bottom - kLineHeight - 2 * margin, cover.right, cover.bottom);
+		g_gui.theme()->drawWidgetBackground(band, ThemeEngine::kThumbnailBackground);
+	}
+
 	// Draw the play band. While the grid has the focus, the selected entry's
-	// band shows it as its title does
+	// band shows it as its title does. A package not yet installed reads
+	// "Get", and a game whose package has a newer version "Update"
 	if (!band.isEmpty()) {
 		const Common::Rect button(band.left + margin, band.top + margin, band.right - margin, band.bottom - margin);
+		const Common::U32String bandLabel = _activeEntry->kind == GridItemInfo::kKindGet ? _("Get") :
+			_activeEntry->kind == GridItemInfo::kKindUpdate ? _("Update") : _("Play");
 		if (isSelected && _grid->_hasFocus)
-			g_gui.theme()->drawText(button, _("Play"), GUI::ThemeEngine::kStateEnabled, Graphics::kTextAlignCenter,
+			g_gui.theme()->drawText(button, bandLabel, GUI::ThemeEngine::kStateEnabled, Graphics::kTextAlignCenter,
 									GUI::ThemeEngine::kTextInversionFocus, 0, true, ThemeEngine::kFontStyleBold,
 									GUI::ThemeEngine::kFontColorGridItem);
 		else
-			g_gui.theme()->drawText(button, _("Play"),
+			g_gui.theme()->drawText(button, bandLabel,
 									validEntry ? GUI::ThemeEngine::kStateEnabled : GUI::ThemeEngine::kStateDisabled,
 									Graphics::kTextAlignCenter, GUI::ThemeEngine::kTextInversionNone, 0, true,
 									ThemeEngine::kFontStyleBold, GUI::ThemeEngine::kFontColorNormal, false);
@@ -363,7 +373,7 @@ void GridItemWidget::handleMouseUp(int x, int y, int button, int clickCount) {
 
 #pragma mark -
 
-GridItemTray::GridItemTray(GuiObject *boss, int x, int y, int w, int h, int entryID, GridWidget *grid)
+GridItemTray::GridItemTray(GuiObject *boss, int x, int y, int w, int h, int entryID, GridWidget *grid, bool canUpdate)
 	: Dialog(x, y, w, h), CommandSender(boss), _mouseOutside(false) {
 
 	_entryID = entryID;
@@ -379,9 +389,14 @@ GridItemTray::GridItemTray(GuiObject *boss, int x, int y, int w, int h, int entr
 	int trayPaddingX = buttonSpacingX;
 	int trayPaddingY = buttonSpacingY;
 
+	// With an update, Play takes the first half of its row and Update the second
 	_playButton = new PicButtonWidget(this, trayPaddingX, trayPaddingY,
-									  2 * buttonWidth + buttonSpacingX, buttonHeight,
+									  canUpdate ? buttonWidth : 2 * buttonWidth + buttonSpacingX, buttonHeight,
 									  _("Play"), kPlayButtonCmd);
+	if (canUpdate)
+		_updateButton = new ButtonWidget(this, trayPaddingX + buttonWidth + buttonSpacingX, trayPaddingY,
+										 buttonWidth, buttonHeight, false, _("Update"),
+										 _("Install the newer version; saves are kept"), kUpdateButtonCmd);
 	_loadButton = new PicButtonWidget(this, trayPaddingX, trayPaddingY + buttonHeight + buttonSpacingY,
 									  buttonWidth, buttonHeight,
 									  _("Saves"), kLoadButtonCmd);
@@ -409,6 +424,10 @@ void GridItemTray::handleCommand(CommandSender *sender, uint32 cmd, uint32 data)
 	case kEditButtonCmd:
 		close();
 		sendCommand(kEditButtonCmd, _entryID);
+		break;
+	case kUpdateButtonCmd:
+		close();
+		sendCommand(kUpdateButtonCmd, _entryID);
 		break;
 	case kCloseCmd:
 		close();
@@ -1378,8 +1397,15 @@ void GridWidget::reflowLayout() {
 
 void GridWidget::openTrayAtSelected() {
 	if (_selectedEntry) {
+		// A package that isn't installed has no saves or options: choosing it
+		// asks for its install instead of opening a tray
+		if (_selectedEntry->kind == GridItemInfo::kKindGet) {
+			sendCommand(kInstallPackageCmd, _selectedEntry->entryID);
+			return;
+		}
 		GridItemTray *tray = new GridItemTray(this, _x + _selectedEntry->x - _gridXSpacing / 3, _y + _selectedEntry->y + _selectedEntry->h - (int)_scrollPos,
-								_gridItemWidth + 2 * (_gridXSpacing / 3), _trayHeight, _selectedEntry->entryID, this);
+								_gridItemWidth + 2 * (_gridXSpacing / 3), _trayHeight, _selectedEntry->entryID, this,
+								_selectedEntry->kind == GridItemInfo::kKindUpdate);
 		tray->enableLoadButton(_selectedEntry->canLoadGame);
 
 		tray->runModal();

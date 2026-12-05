@@ -904,6 +904,17 @@ public class ScummVMActivity extends Activity {
 		}
 
 		@Override
+		protected void installPackage(final String id) {
+			// A test build's library asks for a package (WP-145); the release
+			// build's stub does nothing
+			runOnUiThread(new Runnable() {
+				public void run() {
+					TestFeatures.installPackage(ScummVMActivity.this, id);
+				}
+			});
+		}
+
+		@Override
 		protected void notifyHTTPService(int localPort, boolean minimal) {
 			final NsdManager nsdManager = (NsdManager) getSystemService(Context.NSD_SERVICE);
 
@@ -1241,6 +1252,8 @@ public class ScummVMActivity extends Activity {
 		}
 		args = TestFeatures.beforeScummVMStart(this, _configScummvmFile, args);
 		_scummvm.setArgs(args);
+		// A test build reads its package manifest in the background
+		TestFeatures.onAppStart(this);
 
 		Log.d(ScummVM.LOG_TAG, "Hover available: " + _hoverAvailable);
 		MouseHelper mouseHelper = null;

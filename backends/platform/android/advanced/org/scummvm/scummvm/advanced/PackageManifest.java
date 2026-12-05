@@ -19,10 +19,12 @@ import java.util.regex.Pattern;
  * { "format": 1,
  *   "packages": [ { "id": "...", "title": "...", "version": "...",
  *                   "size": 123, "sha256": "...", "url": "https://...",
- *                   "installedSize": 456 } ] }
+ *                   "installedSize": 456, "engineid": "...", "gameid": "..." } ] }
  * </pre>
  *
  * installedSize (optional) is the sum of the zip's uncompressed file sizes.
+ * engineid and gameid (optional, WP-145) are the ScummVM ids the package
+ * detects as; with both, the library shows the package before it's installed.
  * Unknown fields are ignored, so it stays compatible with format 1.
  *
  * The app holds no host: each package's URL comes from its entry.
@@ -33,6 +35,7 @@ final class PackageManifest {
 	private static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9._-]{0,63}");
 	private static final Pattern VERSION = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,31}");
 	private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
+	private static final Pattern SCUMMVM_ID = Pattern.compile("[a-z0-9][a-z0-9_-]{0,63}");
 
 	static final class Entry {
 		String id;
@@ -43,6 +46,9 @@ final class PackageManifest {
 		long installedSize = -1;
 		String sha256;
 		String url;
+		/** The ScummVM engine and game ids, or null when the entry doesn't give both. */
+		String engineId;
+		String gameId;
 	}
 
 	final List<Entry> entries = new ArrayList<>();
@@ -67,6 +73,12 @@ final class PackageManifest {
 			e.installedSize = o.has("installedSize") ? o.optLong("installedSize", -2) : -1;
 			e.sha256 = o.optString("sha256", "").toLowerCase(Locale.ROOT);
 			e.url = o.optString("url", "");
+			String engineId = o.optString("engineid", "");
+			String gameId = o.optString("gameid", "");
+			if (SCUMMVM_ID.matcher(engineId).matches() && SCUMMVM_ID.matcher(gameId).matches()) {
+				e.engineId = engineId;
+				e.gameId = gameId;
+			}
 			String problem = check(e);
 			if (problem != null) {
 				manifest.problems.add("entry " + i + " (" + e.id + "): " + problem);
