@@ -577,6 +577,12 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 		_case->getCurrScene()->getChar(event.param1)->_unknown2 = 0;
 		break;
 
+	case kCSTimeEventRemoveChar:
+		// The original only removes the character's talk and rest features
+		// here (0x4289f9 in the Windows TIME32.EXE), leaving its ambients.
+		_case->getCurrScene()->getChar(event.param1)->removeChr();
+		break;
+
 	case kCSTimeEventWait:
 		warning("ignoring wait");
 		// FIXME
