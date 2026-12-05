@@ -108,6 +108,8 @@ public abstract class ScummVM implements SurfaceHolder.Callback,
 	/** @noinspection unused */ @Keep
 	abstract protected boolean isConnectionLimited();
 	/** @noinspection unused */ @Keep
+	abstract protected boolean isTV();
+	/** @noinspection unused */ @Keep
 	abstract protected void setWindowCaption(String caption);
 	/** @noinspection unused */ @Keep
 	abstract protected void showVirtualKeyboard(boolean enable);

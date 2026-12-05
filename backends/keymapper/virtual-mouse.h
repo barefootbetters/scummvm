@@ -55,6 +55,14 @@ public:
 	/** Add the virtual mouse keymapper actions to a keymap */
 	void addActionsToKeymap(Keymap *keymap);
 
+	/**
+	 * Scale the pointer speed set by the user.
+	 *
+	 * Backends whose input devices need a different range of speeds
+	 * than the common one can use this. The default scale is 1.0.
+	 */
+	void setSpeedScale(float scale) { _speedScale = scale; }
+
 private:
 	static const int32 kUpdateDelay = 12;
 	static const int32 kDefaultScreenWidth = 640;
@@ -78,6 +86,7 @@ private:
 	float _mouseVelocityX;
 	float _mouseVelocityY;
 	float _slowModifier;
+	float _speedScale;
 
 	float _subPixelRemainderX;
 	float _subPixelRemainderY;

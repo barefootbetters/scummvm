@@ -88,6 +88,7 @@ public:
 	static Common::U32String getTextFromClipboard();
 	static bool setTextInClipboard(const Common::U32String &text);
 	static bool isConnectionLimited();
+	static bool isTV();
 	static void showVirtualKeyboard(bool enable);
 	static void showOnScreenControls(int enableMask);
 	static void setTouchMode(int touchMode);
@@ -151,6 +152,7 @@ private:
 	static jmethodID _MID_getTextFromClipboard;
 	static jmethodID _MID_setTextInClipboard;
 	static jmethodID _MID_isConnectionLimited;
+	static jmethodID _MID_isTV;
 	static jmethodID _MID_setWindowCaption;
 	static jmethodID _MID_showVirtualKeyboard;
 	static jmethodID _MID_showOnScreenControls;

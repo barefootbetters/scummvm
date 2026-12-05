@@ -24,6 +24,7 @@ package org.scummvm.scummvm;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.UiModeManager;
 import android.content.BroadcastReceiver;
 import android.content.ClipboardManager;
 import android.content.ComponentName;
@@ -810,6 +811,12 @@ public class ScummVMActivity extends Activity {
 		protected boolean isConnectionLimited() {
 			ConnectivityManager cm = (ConnectivityManager)getApplicationContext().getSystemService(Context.CONNECTIVITY_SERVICE);
 			return cm == null || cm.isActiveNetworkMetered();
+		}
+
+		@Override
+		protected boolean isTV() {
+			UiModeManager uiModeManager = (UiModeManager)getSystemService(Context.UI_MODE_SERVICE);
+			return uiModeManager != null && uiModeManager.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION;
 		}
 
 		@Override
