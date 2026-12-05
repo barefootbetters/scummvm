@@ -993,38 +993,37 @@ void CSTimeScene::mouseMove(Common::Point &pos) {
 		}
 	}
 
-	for (uint i = 0; i < _hotspots.size(); i++) {
-		CSTimeHotspot &hotspot = _hotspots[i];
-		if (hotspot.state != 1)
-			continue;
-		if (!hotspot.region.containsPoint(pos))
-			continue;
-
-		if (_vm->getInterface()->getState() == kCSTimeInterfaceStateDragging) {
-			// Only show a hotspot here if the dragged object can be dropped onto it.
-			CSTimeInventoryObject *invObj = _vm->getCase()->_inventoryObjs[_vm->getInterface()->getDraggedNum()];
-			bool showText = false;
-			for (uint j = 0; j < invObj->hotspots.size(); j++) {
-				if (invObj->hotspots[j].sceneId != _id)
-					continue;
-				if (invObj->hotspots[j].hotspotId != i)
-					continue;
-				showText = true;
-			}
-			if (!showText)
+	if (_vm->getInterface()->getState() == kCSTimeInterfaceStateDragging) {
+		// Only show a hotspot here if the dragged object would be dropped onto it.
+		CSTimeInventoryObject *invObj = _vm->getCase()->_inventoryObjs[_vm->getInterface()->getDraggedNum()];
+		uint16 invHotspot = _vm->getInterface()->findDropHotspot(pos);
+		if (invHotspot != 0xffff) {
+			uint id = invObj->hotspots[invHotspot].hotspotId;
+			if (id != _hoverHotspot)
+				_vm->getInterface()->clearTextLine();
+			cursorOverHotspot(id);
+			_hoverHotspot = id;
+			return;
+		}
+	} else {
+		for (uint i = 0; i < _hotspots.size(); i++) {
+			CSTimeHotspot &hotspot = _hotspots[i];
+			if (hotspot.state != 1)
 				continue;
-		} else {
+			if (!hotspot.region.containsPoint(pos))
+				continue;
+
 			// If we're not dragging but the mouse is down, ignore all hotspots
 			// except the one which was clicked on.
 			if (mouseIsDown && (i != _currHotspot))
 				continue;
-		}
 
-		if (i != _hoverHotspot)
-			_vm->getInterface()->clearTextLine();
-		cursorOverHotspot(i);
-		_hoverHotspot = i;
-		return;
+			if (i != _hoverHotspot)
+				_vm->getInterface()->clearTextLine();
+			cursorOverHotspot(i);
+			_hoverHotspot = i;
+			return;
+		}
 	}
 
 	if (_vm->getInterface()->getState() != kCSTimeInterfaceStateDragging) {

@@ -35,6 +35,10 @@
 
 namespace Mohawk {
 
+// With the click to pick up option, a drop that misses every place the item
+// answers to by this many pixels or less takes the nearest one.
+static const uint kNearMissMargin = 24;
+
 // read a null-terminated string from a stream
 static Common::String readString(Common::SeekableReadStream *stream) {
 	Common::String ret;
@@ -461,6 +465,9 @@ void CSTimeInterface::mouseUp(Common::Point pos) {
 		if (_clickCarry && _vm->_system->getMillis() - _clickCarryTime < 300)
 			return;
 
+		if (_clickCarry && keepClickCarry(pos))
+			return;
+
 		stopDragging();
 		return;
 	}
@@ -571,6 +578,43 @@ bool CSTimeInterface::startClickCarry() {
 	_clickCarryTime = _vm->_system->getMillis();
 	_clickCarrySceneId = scene->getId();
 	_clickCarryHotspot = hotspot;
+	return true;
+}
+
+bool CSTimeInterface::keepClickCarry(const Common::Point &pos) {
+	// An item carried by a click stays in hand on a click that misses every
+	// place it answers to, so it can be aimed again. A click in the inventory,
+	// or on the place it was picked up from, lets it go.
+	if (_inventoryDisplay->_invRect.contains(pos))
+		return false;
+	if (findDropHotspot(pos) != 0xffff)
+		return false;
+
+	CSTimeScene *scene = _vm->getCase()->getCurrScene();
+	if (!grabbedFromInventory() && _clickCarryHotspot != 0xffff && _clickCarrySceneId == scene->getId()) {
+		const CSTimeHotspot &hotspot = scene->getHotspot(_clickCarryHotspot);
+		Common::Point point = pos;
+		if (hotspot.state == 1 && hotspot.region.containsPoint(point))
+			return false;
+	}
+
+	debugDrop(pos, 0xffff, "kept");
+
+	// What the original says to a drop on nothing is still said.
+	CSTimeInventoryObject *invObj = _vm->getCase()->_inventoryObjs[_draggedItem];
+	if (!grabbedFromInventory()) {
+		for (uint i = 0; i < invObj->hotspots.size(); i++) {
+			if (invObj->hotspots[i].sceneId != scene->getId())
+				continue;
+			if (invObj->hotspots[i].hotspotId != 0xfffe)
+				continue;
+			_vm->addEventList(invObj->hotspots[i].events);
+		}
+	}
+
+	if (_vm->getCase()->getId() == 1 && scene->getId() == 4 && _draggedItem == 1)
+		_vm->addEvent(CSTimeEvent(kCSTimeEventCharStartFlapping, 0, 16352));
+
 	return true;
 }
 
@@ -753,6 +797,10 @@ void CSTimeInterface::stopDragging() {
 	Common::Point mousePos = _vm->_system->getEventManager()->getMousePos();
 	_state = kCSTimeInterfaceStateNormal;
 
+	// Find the inventory object hotspot which is topmost for this drop, if any.
+	uint16 foundInvObjHotspot = findDropHotspot(mousePos);
+	debugDrop(mousePos, foundInvObjHotspot, "dropped");
+
 	bool clickCarry = _clickCarry;
 	_clickCarry = false;
 
@@ -760,10 +808,6 @@ void CSTimeInterface::stopDragging() {
 		scene->setCursorForCurrentPoint();
 	else
 		setCursorForCurrentPoint();
-
-	// Find the inventory object hotspot which is topmost for this drop, if any.
-	uint16 foundInvObjHotspot = scene->findDropHotspot(invObj, mousePos);
-	debugDrop(mousePos, foundInvObjHotspot, "dropped");
 
 	// Work out if we're going to consume (nom-nom) the object after the drop.
 	bool consumeObj = false;
@@ -877,7 +921,7 @@ void CSTimeInterface::stopDragging() {
 	// An item picked up by a click and dropped straight back where it came
 	// from gets the click the original would have run: its description in the
 	// inventory, or its hotspot's events in the scene.
-	if (clickCarry && !consumeObj) {
+	if (clickCarry && foundInvObjHotspot == 0xffff) {
 		if (grabbedFromInventory()) {
 			if (_inventoryDisplay->_itemRect[_inventoryDisplay->getLastSlotClicked()].contains(mousePos))
 				_inventoryDisplay->mouseUp(mousePos);
@@ -903,6 +947,23 @@ void CSTimeInterface::stopDragging() {
 
 	// TODO: Is this necessary?
 	_draggedItem = 0xffff;
+}
+
+uint16 CSTimeInterface::findDropHotspot(const Common::Point &pos) {
+	CSTimeScene *scene = _vm->getCase()->getCurrScene();
+	CSTimeInventoryObject *invObj = _vm->getCase()->_inventoryObjs[_draggedItem];
+
+	uint16 found = scene->findDropHotspot(invObj, pos);
+	if (found != 0xffff || !_clickCarry || !_sceneRect.contains(pos))
+		return found;
+
+	// An item carried by a click may be aimed with a remote's arrow keys, so
+	// a near miss takes the nearest of the item's places.
+	uint squareDistance;
+	found = scene->findNearestDropHotspot(invObj, pos, squareDistance);
+	if (squareDistance > kNearMissMargin * kNearMissMargin)
+		return 0xffff;
+	return found;
 }
 
 void CSTimeInterface::debugDrop(const Common::Point &pos, uint16 invHotspot, const char *result) {
