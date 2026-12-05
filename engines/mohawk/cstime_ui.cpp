@@ -955,15 +955,23 @@ uint16 CSTimeInterface::findDropHotspot(const Common::Point &pos) {
 		return 0xffff;
 
 	// An item carried by a click is aimed with its picture as much as with the
-	// pointer, which sits in the middle of it: setting the bottom of the item
-	// on a place counts too. Where the pointer and the bottom are on different
-	// places, the lower hotspot id wins, as it does for overlapping places.
+	// pointer, which sits in the middle of it, so setting the bottom of the
+	// item on a place counts too. The place under the pointer wins, unless it
+	// also lies under the bottom: then the place found there, which may lie on
+	// top of it, does.
 	Common::Point base = getDraggedItemBase(pos);
-	uint16 foundBase = 0xffff;
-	if (_sceneRect.contains(base))
-		foundBase = scene->findDropHotspot(invObj, base);
-	if (found == 0xffff || (foundBase != 0xffff && invObj->hotspots[foundBase].hotspotId < invObj->hotspots[found].hotspotId))
-		found = foundBase;
+	if (_sceneRect.contains(base)) {
+		bool baseCounts = (found == 0xffff);
+		if (!baseCounts) {
+			Common::Point point = base;
+			baseCounts = scene->getHotspot(invObj->hotspots[found].hotspotId).region.containsPoint(point);
+		}
+		if (baseCounts) {
+			uint16 foundBase = scene->findDropHotspot(invObj, base);
+			if (foundBase != 0xffff)
+				found = foundBase;
+		}
+	}
 	if (found != 0xffff)
 		return found;
 
