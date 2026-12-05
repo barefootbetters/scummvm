@@ -101,6 +101,7 @@ jmethodID JNI::_MID_getScummVMBasePath;
 jmethodID JNI::_MID_getScummVMConfigPath;
 jmethodID JNI::_MID_getScummVMLogPath;
 jmethodID JNI::_MID_setCurrentGame = 0;
+jmethodID JNI::_MID_installPackage = 0;
 jmethodID JNI::_MID_notifyHTTPService = 0;
 jmethodID JNI::_MID_getTTSManager = 0;
 jmethodID JNI::_MID_getMIDIDevices = 0;
@@ -586,6 +587,22 @@ void JNI::setCurrentGame(const Common::String &target) {
 	}
 }
 
+void JNI::installPackage(const Common::String &id) {
+	JNIEnv *env = JNI::getEnv();
+	jstring java_id = convertToJString(env, Common::U32String(id));
+
+	env->CallVoidMethod(_jobj, _MID_installPackage, java_id);
+
+	if (env->ExceptionCheck()) {
+		LOGE("Failed to ask for package %s", id.c_str());
+
+		env->ExceptionDescribe();
+		env->ExceptionClear();
+	}
+
+	env->DeleteLocalRef(java_id);
+}
+
 void JNI::notifyHTTPService(int localPort, bool minimal) {
 	JNIEnv *env = JNI::getEnv();
 
@@ -814,6 +831,7 @@ void JNI::create(JNIEnv *env, jobject self, jobject asset_manager,
 	FIND_METHOD(, getScummVMConfigPath, "()Ljava/lang/String;");
 	FIND_METHOD(, getScummVMLogPath, "()Ljava/lang/String;");
 	FIND_METHOD(, setCurrentGame, "(Ljava/lang/String;)V");
+	FIND_METHOD(, installPackage, "(Ljava/lang/String;)V");
 	FIND_METHOD(, notifyHTTPService, "(IZ)V");
 	FIND_METHOD(, getTTSManager, "()Lorg/scummvm/scummvm/TextToSpeechManager;");
 	FIND_METHOD(, getMIDIDevices, "()[Ljava/lang/String;");
