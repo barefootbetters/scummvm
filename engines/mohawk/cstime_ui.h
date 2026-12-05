@@ -336,6 +336,7 @@ protected:
 	bool startClickCarry();
 	bool keepClickCarry(const Common::Point &pos);
 	bool isOverClickCarryOrigin(const Common::Point &pos);
+	Common::Point getDraggedItemBase(const Common::Point &pos);
 
 	void debugDrop(const Common::Point &pos, uint16 invHotspot, const char *result);
 
