@@ -345,6 +345,18 @@ void CSTimeInterface::mouseMove(Common::Point pos) {
 	// TODO: case 20 ui craziness is handled separately..
 
 	if (_sceneRect.contains(pos) && !_vm->getCase()->getCurrScene()->eventIsActive()) {
+		// The original (0x434431 in the Windows TIME32.EXE) hands the move to
+		// the scene before it resets the book's and the note's hover below, so
+		// a move straight from either into the scene left it set, and mouseDown
+		// then ignored scene clicks while the note was hovered. Reset them here.
+		if (_state != kCSTimeInterfaceStateDragging && (_book->getState() == 1 || _note->getState() == 1)) {
+			clearTextLine();
+			if (_book->getState() == 1)
+				_book->setState(0);
+			if (_note->getState() == 1)
+				_note->setState(0);
+		}
+
 		_vm->getCase()->getCurrScene()->mouseMove(pos);
 		_mouseWasInScene = true;
 		return;
