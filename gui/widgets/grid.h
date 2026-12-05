@@ -44,12 +44,24 @@ enum {
 	kOpenTrayCmd = 'OPTR',
 	kItemClicked = 'LBX1',
 	kItemDoubleClickedCmd = 'LBX2',
-	kItemSizeCmd = 'SIZE'
+	kItemSizeCmd = 'SIZE',
+	// A package tile asks to be installed (a Get tile) or updated (the tray's Update)
+	kInstallPackageCmd = 'INST',
+	kUpdateButtonCmd = 'UPDT'
 };
 
 /* GridItemInfo */
 struct GridItemInfo {
+	// What the tile is: a game in the library, a package that can be
+	// installed (Get), or a game whose package has a newer version (Update)
+	enum Kind {
+		kKindInstalled,
+		kKindGet,
+		kKindUpdate
+	};
+
 	bool		isHeader, validEntry;
+	Kind		kind = kKindInstalled;
 	int 		entryID;
 	Common::String 		engineid;
 	Common::String 		gameid;
@@ -85,10 +97,12 @@ class GridItemTray: public Dialog, public CommandSender {
 	PicButtonWidget	*_playButton;
 	PicButtonWidget	*_loadButton;
 	PicButtonWidget	*_editButton;
+	ButtonWidget	*_updateButton = nullptr;
 
 	bool _mouseOutside;
 public:
-	GridItemTray(GuiObject *boss, int x, int y, int w, int h, int entryID, GridWidget *grid);
+	// With canUpdate, the tray also has an Update button beside Play
+	GridItemTray(GuiObject *boss, int x, int y, int w, int h, int entryID, GridWidget *grid, bool canUpdate = false);
 	void enableLoadButton(bool canLoad) { _loadButton->setEnabled(canLoad); }
 
 	void reflowLayout() override;
