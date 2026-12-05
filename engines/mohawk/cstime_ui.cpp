@@ -967,7 +967,7 @@ uint16 CSTimeInterface::findDropHotspot(const Common::Point &pos) {
 }
 
 void CSTimeInterface::debugDrop(const Common::Point &pos, uint16 invHotspot, const char *result) {
-	if (!debugChannelSet(1, kCSTimeDebugDrop))
+	if (gDebugLevel < 1)
 		return;
 
 	CSTimeScene *scene = _vm->getCase()->getCurrScene();
@@ -997,7 +997,7 @@ void CSTimeInterface::debugDrop(const Common::Point &pos, uint16 invHotspot, con
 	if (nearest != 0xffff)
 		nearestText = Common::String::format("hotspot %d at %.1f px", invObj->hotspots[nearest].hotspotId, sqrt((double)squareDistance));
 
-	debugC(1, kCSTimeDebugDrop, "Item %d %s at (%d, %d) in scene %d%s: on %s (scene hotspot %s); nearest of its places: %s",
+	debug(1, "Item %d %s at (%d, %d) in scene %d%s: on %s (scene hotspot %s); nearest of its places: %s",
 		_draggedItem, result, pos.x, pos.y, scene->getId(), _clickCarry ? " (click)" : "", hit.c_str(), under.c_str(), nearestText.c_str());
 }
 
