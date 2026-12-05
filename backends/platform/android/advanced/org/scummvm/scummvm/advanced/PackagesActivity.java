@@ -36,6 +36,8 @@ import java.util.Locale;
 public class PackagesActivity extends Activity {
 	/** Preferences key for the last manifest URL (also the release-build check's sentinel). */
 	static final String PREF_MANIFEST_URL = "TVPKG_MANIFEST_URL";
+	/** The preferences file that holds it. */
+	static final String PREFS = "tv_packages";
 
 	private PackageStore _store;
 	private File _configFile;
@@ -139,7 +141,7 @@ public class PackagesActivity extends Activity {
 	}
 
 	private SharedPreferences prefs() {
-		return getSharedPreferences("tv_packages", MODE_PRIVATE);
+		return getSharedPreferences(PREFS, MODE_PRIVATE);
 	}
 
 	private void setStatus(final String s) {
@@ -246,6 +248,8 @@ public class PackagesActivity extends Activity {
 					final PackageManifest m = _store.fetchManifest(url);
 					// A partial download this manifest can't resume will never be retried.
 					_store.cleanStaleParts(m);
+					// The library's Get and Update tiles follow the manifest loaded here too.
+					AvailableList.write(_store, m);
 					runOnUiThread(new Runnable() {
 						@Override
 						public void run() {
@@ -256,6 +260,16 @@ public class PackagesActivity extends Activity {
 					});
 				} catch (PackageStore.RefusedException e) {
 					setStatus("Refused: " + e.getMessage());
+				} catch (PackageStore.HttpStatusException e) {
+					_store.log("Manifest load failed: " + e.getMessage());
+					if (e.code == 404) {
+						AvailableList.delete(_store, "HTTP 404: the key is revoked or has expired");
+					}
+					setStatus("Couldn't load the manifest: " + e.getMessage());
+				} catch (org.json.JSONException e) {
+					// Only the class: org.json can quote the whole body, URLs and key included.
+					_store.log("Manifest load failed: the manifest isn't valid (" + e.getClass().getSimpleName() + ")");
+					setStatus("Couldn't load the manifest: it isn't valid JSON for format 1");
 				} catch (Exception e) {
 					_store.log("Manifest load failed: " + e);
 					setStatus("Couldn't load the manifest: " + e.getMessage());

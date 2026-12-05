@@ -14,5 +14,12 @@
 			android:configChanges="orientation|keyboard|keyboardHidden|navigation|screenSize|smallestScreenSize|screenLayout"
 			android:exported="false"
 			android:theme="@android:style/Theme.DeviceDefault" />
+		<!-- The one-package install screen, opened from the library's Get and Update (WP-145) -->
+		<activity
+			android:name="org.scummvm.scummvm.advanced.InstallActivity"
+			android:configChanges="orientation|keyboard|keyboardHidden|navigation|screenSize|smallestScreenSize|screenLayout"
+			android:exported="false"
+			android:launchMode="singleTop"
+			android:theme="@android:style/Theme.DeviceDefault" />
 	</application>
 </manifest>

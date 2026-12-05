@@ -67,8 +67,34 @@ final class PackageStore {
 		}
 	}
 
-	interface Progress {
-		void onProgress(String message);
+	/** A download's progress: a line of text, and the bytes done out of the total. */
+	abstract static class Progress {
+		abstract void onProgress(String message);
+
+		/**
+		 * Called as bytes arrive (and once at the start, with what a resume
+		 * already has). Throwing CancelledException stops the download as an
+		 * interrupted one: its partial file stays, so a retry resumes it.
+		 */
+		void onBytes(long done, long total) throws CancelledException {
+		}
+	}
+
+	/** The person cancelled the download. */
+	static final class CancelledException extends IOException {
+		CancelledException() {
+			super("cancelled");
+		}
+	}
+
+	/** An HTTP answer other than the one asked for; the message names the host only. */
+	static final class HttpStatusException extends IOException {
+		final int code;
+
+		HttpStatusException(int code, String host) {
+			super("HTTP " + code + " from " + host);
+			this.code = code;
+		}
 	}
 
 	final Context _context;
@@ -243,7 +269,7 @@ final class PackageStore {
 		int code = c.getResponseCode();
 		if (code != HttpURLConnection.HTTP_OK) {
 			c.disconnect();
-			throw new IOException("HTTP " + code + " from " + c.getURL().getHost());
+			throw new HttpStatusException(code, c.getURL().getHost());
 		}
 		return c;
 	}
@@ -278,7 +304,7 @@ final class PackageStore {
 			|| (rangeFrom > 0 && (code == HttpURLConnection.HTTP_PARTIAL || code == 416));
 		if (!ok) {
 			c.disconnect();
-			throw new IOException("HTTP " + code + " from " + c.getURL().getHost());
+			throw new HttpStatusException(code, c.getURL().getHost());
 		}
 		return c;
 	}
@@ -418,10 +444,11 @@ final class PackageStore {
 				log("FAILED " + what + ": out of space (ENOSPC) while " + phase + "; deleting its staging files. " + ex);
 				throw new IOException("out of space while " + phase, ex);
 			}
-			// Anything else (a dropped connection, a timeout) keeps the partial
-			// download, so a retry continues it.
+			// Anything else (a dropped connection, a timeout, a cancel) keeps
+			// the partial download, so a retry continues it.
 			keepPart = part.exists();
-			log("FAILED " + what + " while " + phase + ": " + ex
+			log((ex instanceof CancelledException ? "CANCELLED " + what + " while " + phase
+					: "FAILED " + what + " while " + phase + ": " + ex)
 				+ (keepPart ? "; kept " + part.length() + " bytes in " + part.getName() + " to resume" : ""));
 			throw ex;
 		} finally {
@@ -511,6 +538,7 @@ final class PackageStore {
 				long nextReport = 0;
 				long nextSidecar = total + SIDECAR_EVERY;
 				int n;
+				progress.onBytes(total, e.size);
 				while ((n = in.read(buf)) > 0) {
 					total += n;
 					if (total > e.size) {
@@ -518,6 +546,7 @@ final class PackageStore {
 					}
 					md.update(buf, 0, n);
 					out.write(buf, 0, n);
+					progress.onBytes(total, e.size);
 					if (total >= nextSidecar) {
 						updateSidecarBytes(sideFile, side, total);
 						nextSidecar = total + SIDECAR_EVERY;
@@ -909,6 +938,10 @@ final class PackageStore {
 			log("Launching target " + op.getString("target"));
 		}
 		pendingFile.delete();
+		if (!"launch".equals(kind)) {
+			// The library's Get and Update tiles follow the new installed.json.
+			AvailableList.remark(this);
+		}
 		return result;
 	}
 

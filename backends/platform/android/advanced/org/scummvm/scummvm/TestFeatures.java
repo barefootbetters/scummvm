@@ -36,4 +36,14 @@ public final class TestFeatures {
 	public static String[] beforeScummVMStart(Context context, File configFile, String[] args) {
 		return AdvancedMode.beforeScummVMStart(context, configFile, args);
 	}
+
+	/** Runs once when the app starts, beside the first beforeScummVMStart; must not block. */
+	public static void onAppStart(Context context) {
+		AdvancedMode.onAppStart(context);
+	}
+
+	/** The library asks to install or update a test package (a Get tile, a tray's Update). */
+	public static void installPackage(Activity activity, String id) {
+		AdvancedMode.installPackage(activity, id);
+	}
 }

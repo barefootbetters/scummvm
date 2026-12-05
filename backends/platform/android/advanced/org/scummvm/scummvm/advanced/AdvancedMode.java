@@ -87,6 +87,19 @@ public final class AdvancedMode {
 		return intent != null && intent.getBooleanExtra(EXTRA_RESTART, false);
 	}
 
+	/** Starts the launch-time manifest fetch that feeds the library's Get and Update tiles. */
+	public static void onAppStart(Context context) {
+		AvailableList.fetchInBackground(context);
+	}
+
+	/** Opens the one-package install screen for a Get tile or a tray's Update. */
+	public static void installPackage(Activity activity, String id) {
+		Log.i(TAG, "Install requested from the library for " + id);
+		Intent intent = new Intent(activity, InstallActivity.class);
+		intent.putExtra(InstallActivity.EXTRA_PACKAGE_ID, id);
+		activity.startActivity(intent);
+	}
+
 	public static String[] beforeScummVMStart(Context context, File configFile, String[] args) {
 		try {
 			return new PackageStore(context).applyPending(configFile, args);
