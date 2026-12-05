@@ -947,20 +947,68 @@ uint16 CSTimeInterface::findDropHotspot(const Common::Point &pos) {
 	CSTimeInventoryObject *invObj = _vm->getCase()->_inventoryObjs[_draggedItem];
 
 	uint16 found = scene->findDropHotspot(invObj, pos);
-	if (found != 0xffff || !_clickCarry || !_sceneRect.contains(pos))
+	if (!_clickCarry || !_sceneRect.contains(pos))
 		return found;
 
-	// An item carried by a click may be aimed with a remote's arrow keys, so
-	// a near miss takes the nearest of the item's places. A click back on the
-	// place the item was picked up from still lets it go there.
-	if (isOverClickCarryOrigin(pos))
+	// A click back on the place the item was picked up from lets it go there.
+	if (found == 0xffff && isOverClickCarryOrigin(pos))
 		return 0xffff;
 
-	uint squareDistance;
+	// An item carried by a click is aimed with its picture as much as with the
+	// pointer, which sits in the middle of it: setting the bottom of the item
+	// on a place counts too. Where the pointer and the bottom are on different
+	// places, the lower hotspot id wins, as it does for overlapping places.
+	Common::Point base = getDraggedItemBase(pos);
+	uint16 foundBase = 0xffff;
+	if (_sceneRect.contains(base))
+		foundBase = scene->findDropHotspot(invObj, base);
+	if (found == 0xffff || (foundBase != 0xffff && invObj->hotspots[foundBase].hotspotId < invObj->hotspots[found].hotspotId))
+		found = foundBase;
+	if (found != 0xffff)
+		return found;
+
+	// A remote's arrow keys make near misses, so a near miss takes the nearest
+	// of the item's places.
+	uint squareDistance, squareDistanceBase;
 	found = scene->findNearestDropHotspot(invObj, pos, squareDistance);
+	if (_sceneRect.contains(base)) {
+		uint16 nearestBase = scene->findNearestDropHotspot(invObj, base, squareDistanceBase);
+		if (squareDistanceBase < squareDistance) {
+			found = nearestBase;
+			squareDistance = squareDistanceBase;
+		}
+	}
 	if (squareDistance > kNearMissMargin * kNearMissMargin)
 		return 0xffff;
 	return found;
+}
+
+Common::Point CSTimeInterface::getDraggedItemBase(const Common::Point &pos) {
+	// The middle of the bottom edge of the carried item's picture, placed
+	// where it is drawn when the pointer is at pos.
+	Feature *feature = _vm->getCase()->_inventoryObjs[_draggedItem]->feature;
+	if (!feature)
+		return pos;
+
+	CSTimeView *view = _vm->getView();
+	uint16 compoundSHAPId = view->getCompoundSHAPId(feature->_data.compoundSHAPIndex);
+	Common::Rect picture;
+	for (uint i = 0; i < FEATURE_BITMAP_ITEMS && feature->_data.bitmapIds[i]; i++) {
+		uint16 width, height;
+		view->getGfx()->getSubImageSize(compoundSHAPId, feature->_data.bitmapIds[i] - 1, width, height);
+		Common::Rect rect(width, height);
+		rect.moveTo(feature->_data.bitmapPos[i]);
+		if (picture.isEmpty())
+			picture = rect;
+		else
+			picture.extend(rect);
+	}
+	if (picture.isEmpty())
+		return pos;
+
+	const Common::Point &posDiff = ((NewFeature *)feature)->_posDiff;
+	picture.translate(pos.x - posDiff.x - feature->_data.currentPos.x, pos.y - posDiff.y - feature->_data.currentPos.y);
+	return Common::Point((picture.left + picture.right) / 2, picture.bottom - 1);
 }
 
 bool CSTimeInterface::isOverClickCarryOrigin(const Common::Point &pos) {
@@ -1009,8 +1057,14 @@ void CSTimeInterface::debugDrop(const Common::Point &pos, uint16 invHotspot, con
 	if (nearest != 0xffff)
 		nearestText = Common::String::format("hotspot %d at %.1f px", invObj->hotspots[nearest].hotspotId, sqrt((double)squareDistance));
 
-	debug(1, "Item %d %s at (%d, %d) in scene %d%s: on %s (scene hotspot %s); nearest of its places: %s",
-		_draggedItem, result, pos.x, pos.y, scene->getId(), _clickCarry ? " (click)" : "", hit.c_str(), under.c_str(), nearestText.c_str());
+	Common::String baseText;
+	if (_clickCarry) {
+		Common::Point base = getDraggedItemBase(pos);
+		baseText = Common::String::format(", its bottom at (%d, %d)", base.x, base.y);
+	}
+
+	debug(1, "Item %d %s at (%d, %d)%s in scene %d%s: on %s (scene hotspot %s); nearest of its places: %s",
+		_draggedItem, result, pos.x, pos.y, baseText.c_str(), scene->getId(), _clickCarry ? " (click)" : "", hit.c_str(), under.c_str(), nearestText.c_str());
 }
 
 void CSTimeInterface::startTorchLight(Feature *feature) {
