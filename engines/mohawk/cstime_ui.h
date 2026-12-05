@@ -270,7 +270,6 @@ public:
 	uint16 getDraggedNum() { return _draggedItem; }
 	Common::Point getGrabPoint() { return _grabPoint; }
 	bool grabbedFromInventory();
-	bool isClickCarry() { return _clickCarry; }
 	uint16 findDropHotspot(const Common::Point &pos);
 
 	void dropItemInInventory(uint16 id);
