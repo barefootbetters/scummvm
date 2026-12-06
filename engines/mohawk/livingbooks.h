@@ -43,6 +43,7 @@
 #include "mohawk/livingbooks_page.h"
 
 namespace Common {
+	class Keymap;
 	class SeekableReadStreamEndian;
 	class MemoryReadStreamEndian;
 }
@@ -88,6 +89,8 @@ protected:
 public:
 	MohawkEngine_LivingBooks(OSystem *syst, const MohawkGameDescription *gamedesc);
 	~MohawkEngine_LivingBooks() override;
+
+	static Common::Array<Common::Keymap *> initKeymaps(const char *target);
 
 	Common::RandomSource *_rnd;
 
