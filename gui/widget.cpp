@@ -38,7 +38,7 @@ namespace GUI {
 
 Widget::Widget(GuiObject *boss, int x, int y, int w, int h, bool scale, const Common::U32String &tooltip)
 	: GuiObject(x, y, w, h, scale), _type(0), _boss(boss), _tooltip(tooltip),
-	  _flags(0), _hasFocus(false), _focusFromNavigation(false), _state(ThemeEngine::kStateEnabled) {
+	  _flags(0), _hasFocus(false), _state(ThemeEngine::kStateEnabled) {
 	init();
 }
 
@@ -48,14 +48,13 @@ Widget::Widget(GuiObject *boss, int x, int y, int w, int h, const Common::U32Str
 
 Widget::Widget(GuiObject *boss, const Common::String &name, const Common::U32String &tooltip)
 	: GuiObject(name), _type(0), _boss(boss), _tooltip(tooltip),
-	  _flags(0), _hasFocus(false), _focusFromNavigation(false), _state(ThemeEngine::kStateDisabled) {
+	  _flags(0), _hasFocus(false), _state(ThemeEngine::kStateDisabled) {
 	init();
 }
 
 void Widget::init() {
 	_next = _boss->addChild(this);
 	_needsRedraw = true;
-	_drewFocusLook = false;
 }
 
 Widget::~Widget() {
@@ -83,79 +82,6 @@ void Widget::updateState(int oldFlags, int newFlags) {
 	} else {
 		_state = ThemeEngine::kStateDisabled;
 	}
-}
-
-bool Widget::isDrawingForeground() {
-	return g_gui.theme()->getLayerToDraw() == kDrawLayerForeground;
-}
-
-bool Widget::hasFocusLookNow() const {
-	return _hasFocus && _state == ThemeEngine::kStateHighlight && isDrawingForeground();
-}
-
-void Widget::drawFocusedLabel(const Common::Rect &r, int spacing, const Common::U32String &label, bool rtl) {
-	// Laid out as ThemeEngine::drawCheckbox() and drawRadiobutton() do: the
-	// box, the spacing, then the label
-	const int boxSize = MIN((int)r.height(), g_gui.theme()->getFontHeight());
-	const int pad = MAX(1, spacing / 2);
-	const int width = g_gui.getStringWidth(label) + 2 * pad;
-
-	Common::Rect button = r;
-	if (rtl) {
-		button.right = r.right - boxSize - spacing + pad;
-		button.left = MAX((int)r.left, button.right - width);
-	} else {
-		button.left = r.left + boxSize + spacing - pad;
-		button.right = MIN((int)r.right, button.left + width);
-	}
-	if (label.empty())
-		return;
-
-	// The label on a highlighted button, as a focused button's is
-	drawFocusButton(r, button, label);
-}
-
-Common::Rect Widget::getLabelledControlRect(const Common::Rect &r, int spacing, const Common::U32String &label, bool rtl) {
-	// The box and its label, as drawn: the widget itself often spans its
-	// whole row, which would make it the neighbour of nothing to its side
-	const int boxSize = MIN((int)r.height(), g_gui.theme()->getFontHeight());
-	const int width = MIN((int)r.width(), boxSize + spacing + g_gui.getStringWidth(label));
-	Common::Rect control = r;
-	if (rtl)
-		control.left = r.right - width;
-	else
-		control.right = r.left + width;
-	return control;
-}
-
-Common::Rect CheckboxWidget::getNavigationRect() const {
-	return getLabelledControlRect(Widget::getNavigationRect(), _spacing, _label, g_gui.useRTL() && _useRTL);
-}
-
-Common::Rect RadiobuttonWidget::getNavigationRect() const {
-	return getLabelledControlRect(Widget::getNavigationRect(), _spacing, _label, g_gui.useRTL() && _useRTL);
-}
-
-void Widget::drawFocusButton(const Common::Rect &bounds, Common::Rect button, const Common::U32String &label) {
-	// Keep the button's frame and shadow inside the widget, which is all
-	// that is restored once the focus moves on
-	const Common::Rect dirty = g_gui.theme()->getButtonDirtyRect(button, ThemeEngine::kStateHighlight);
-	if (!dirty.isEmpty()) {
-		button.left += MAX(0, (int)bounds.left - dirty.left);
-		button.top += MAX(0, (int)bounds.top - dirty.top);
-		button.right -= MAX(0, dirty.right - (int)bounds.right);
-		button.bottom -= MAX(0, dirty.bottom - (int)bounds.bottom);
-	}
-	if (button.right <= button.left || button.bottom <= button.top)
-		return;
-
-	g_gui.theme()->drawButton(button, label, ThemeEngine::kStateHighlight);
-}
-
-Common::Rect Widget::getNavigationRect() const {
-	const int16 x = getAbsX();
-	const int16 y = getAbsY();
-	return Common::Rect(x, y, x + _w, y + _h);
 }
 
 void Widget::markAsDirty() {
@@ -189,30 +115,9 @@ void Widget::draw() {
 		}
 		oldClip = g_gui.theme()->swapClipRect(clip);
 
-		// A widget the arrow keys focused shows it as the mouse hover does
-		ThemeEngine::WidgetStateInfo oldState = _state;
-		const bool focusLook = _hasFocus && _state == ThemeEngine::kStateEnabled && drawsFocusAsHighlight();
-		if (focusLook)
-			_state = ThemeEngine::kStateHighlight;
-
-		// A focus look of the widget's own, drawn in the foreground layer
-		// over its area, can leave marks where the widget's normal look
-		// doesn't draw, so the background is restored over the whole widget
-		// when it goes away
-		if (isDrawingForeground()) {
-			if (_drewFocusLook && !_hasFocus) {
-				Common::Rect r(_x, _y, _x + _w, _y + _h);
-				r.clip(g_gui.theme()->getClipRect());
-				if (!r.isEmpty())
-					g_gui.theme()->restoreBackground(r);
-			}
-			_drewFocusLook = _hasFocus && hasForegroundFocusLook();
-		}
-
 		// Now perform the actual widget draw
 		drawWidget();
 
-		_state = oldState;
 		_x = oldX;
 		_y = oldY;
 
@@ -566,21 +471,6 @@ void ButtonWidget::handleMouseDown(int x, int y, int button, int clickCount) {
 	setPressedState();
 }
 
-bool ButtonWidget::handleKeyDown(Common::KeyState state) {
-	// Return activates the focused button as a click would, which also
-	// toggles a checkbox and selects a radio button
-	if (state.keycode == Common::KEYCODE_RETURN || state.keycode == Common::KEYCODE_KP_ENTER) {
-		if (!isEnabled())
-			return false;
-
-		handleMouseDown(0, 0, 1, 1);
-		handleMouseUp(0, 0, 1, 1);
-		return true;
-	}
-
-	return false;
-}
-
 void ButtonWidget::drawWidget() {
 	g_gui.theme()->drawButton(Common::Rect(_x, _y, _x + _w, _y + _h), getLabel(), _state, getFlags());
 }
@@ -763,11 +653,8 @@ void DropdownButtonWidget::drawWidget() {
 		// Degrade to a regular button
 		g_gui.theme()->drawButton(Common::Rect(_x, _y, _x + _w, _y + _h), getLabel(), _state);
 	} else {
-		// Return presses the button part, which shows the focus as the mouse
-		// hovering it does
-		const bool inButton = _inButton || (_hasFocus && !_inDropdown);
 		g_gui.theme()->drawDropDownButton(Common::Rect(_x, _y, _x + _w, _y + _h), _dropdownWidth, getLabel(),
-										  _state, inButton, _inDropdown, (g_gui.useRTL() && _useRTL));
+										  _state, _inButton, _inDropdown, (g_gui.useRTL() && _useRTL));
 	}
 }
 
@@ -931,14 +818,7 @@ void CheckboxWidget::setOverride(bool enable) {
 }
 
 void CheckboxWidget::drawWidget() {
-	const Common::Rect r(_x, _y, _x + _w, _y + _h);
-	const bool rtl = g_gui.useRTL() && _useRTL;
-	if (hasFocusLookNow()) {
-		g_gui.theme()->drawCheckbox(r, _spacing, Common::U32String(), _state, Widget::_state, _overrideText, rtl);
-		drawFocusedLabel(r, _spacing, getLabel(), rtl);
-		return;
-	}
-	g_gui.theme()->drawCheckbox(r, _spacing, getLabel(), _state, Widget::_state, _overrideText, rtl);
+	g_gui.theme()->drawCheckbox(Common::Rect(_x, _y, _x + _w, _y + _h), _spacing, getLabel(), _state, Widget::_state, _overrideText, (g_gui.useRTL() && _useRTL));
 }
 
 Common::U32String CheckboxWidget::getSpokenDescription() const {
@@ -1021,14 +901,7 @@ void RadiobuttonWidget::setState(bool state, bool setGroup) {
 }
 
 void RadiobuttonWidget::drawWidget() {
-	const Common::Rect r(_x, _y, _x + _w, _y + _h);
-	const bool rtl = g_gui.useRTL() && _useRTL;
-	if (hasFocusLookNow()) {
-		g_gui.theme()->drawRadiobutton(r, _spacing, Common::U32String(), _state, Widget::_state, rtl);
-		drawFocusedLabel(r, _spacing, getLabel(), rtl);
-		return;
-	}
-	g_gui.theme()->drawRadiobutton(r, _spacing, getLabel(), _state, Widget::_state, rtl);
+	g_gui.theme()->drawRadiobutton(Common::Rect(_x, _y, _x + _w, _y + _h), _spacing, getLabel(), _state, Widget::_state, (g_gui.useRTL() && _useRTL));
 }
 
 Common::U32String RadiobuttonWidget::getSpokenDescription() const {
@@ -1110,31 +983,6 @@ void SliderWidget::handleMouseWheel(int x, int y, int direction) {
 			sendCommand(_cmd, _value);	// FIXME - hack to allow for "live update" in sound dialog
 		}
 	}
-}
-
-bool SliderWidget::handleKeyDown(Common::KeyState state) {
-	if (!isEnabled() || _isDragging)
-		return false;
-
-	// Left and Right change the value in steps of a sixteenth of the range,
-	// and hand the key on at the slider's ends so that the focus can move on
-	int direction;
-	if (state.keycode == Common::KEYCODE_LEFT)
-		direction = g_gui.useRTL() ? 1 : -1;
-	else if (state.keycode == Common::KEYCODE_RIGHT)
-		direction = g_gui.useRTL() ? -1 : 1;
-	else
-		return false;
-
-	const int step = MAX(1, (_valueMax - _valueMin) / 16);
-	const int newValue = CLIP(_value + direction * step, _valueMin, _valueMax);
-	if (newValue == _value)
-		return false;
-
-	_value = newValue;
-	markAsDirty();
-	sendCommand(_cmd, _value);
-	return true;
 }
 
 void SliderWidget::drawWidget() {

@@ -45,25 +45,6 @@
 #include "engines/engine.h"
 #include "engines/metaengine.h"
 
-// A packaged app built from this source can set the config key "app_name"
-// (for example as a default its backend registers). The in-game menu then
-// shows the app's name in place of ScummVM's.
-static Common::U32String menuTitle() {
-	const Common::String appName = ConfMan.get("app_name");
-	if (appName.empty())
-		return Common::U32String("ScummVM");
-	return Common::U32String(appName, Common::kUtf8);
-}
-
-// The menu is narrow, and its logo (or title) already names the app.
-static Common::U32String menuVersionLine() {
-	const Common::String appName = ConfMan.get("app_name");
-	if (appName.empty())
-		return Common::U32String(gScummVMFullVersion);
-	// I18N: The in-game menu's version line in a packaged app built on ScummVM. %s is ScummVM's version
-	return Common::U32String::format(_("Powered by ScummVM %s"), gScummVMVersion);
-}
-
 MainMenuDialog::MainMenuDialog(Engine *engine)
 	: GUI::Dialog("GlobalMenu"), _engine(engine) {
 	_backgroundType = GUI::ThemeEngine::kDialogBackgroundSpecial;
@@ -74,15 +55,15 @@ MainMenuDialog::MainMenuDialog(Engine *engine)
 		_logo = new GUI::GraphicsWidget(this, "GlobalMenu.Logo");
 		_logo->setGfxFromTheme(GUI::ThemeEngine::kImageLogoSmall);
 	} else {
-		GUI::StaticTextWidget *title = new GUI::StaticTextWidget(this, "GlobalMenu.Title", menuTitle());
+		GUI::StaticTextWidget *title = new GUI::StaticTextWidget(this, "GlobalMenu.Title", Common::U32String("ScummVM"));
 		title->setAlign(Graphics::kTextAlignCenter);
 	}
 #else
-	GUI::StaticTextWidget *title = new GUI::StaticTextWidget(this, "GlobalMenu.Title", menuTitle());
+	GUI::StaticTextWidget *title = new GUI::StaticTextWidget(this, "GlobalMenu.Title", Common::U32String("ScummVM"));
 	title->setAlign(Graphics::kTextAlignCenter);
 #endif
 
-	GUI::StaticTextWidget *version = new GUI::StaticTextWidget(this, "GlobalMenu.Version", menuVersionLine());
+	GUI::StaticTextWidget *version = new GUI::StaticTextWidget(this, "GlobalMenu.Version", Common::U32String(gScummVMFullVersion));
 	version->setAlign(Graphics::kTextAlignCenter);
 
 	new GUI::ButtonWidget(this, "GlobalMenu.Resume", _("~R~esume"), Common::U32String(), kPlayCmd, 'P');
@@ -199,7 +180,7 @@ void MainMenuDialog::reflowLayout() {
 	} else {
 		GUI::StaticTextWidget *title = (GUI::StaticTextWidget *)findWidget("GlobalMenu.Title");
 		if (!title) {
-			title = new GUI::StaticTextWidget(this, "GlobalMenu.Title", menuTitle());
+			title = new GUI::StaticTextWidget(this, "GlobalMenu.Title", Common::U32String("ScummVM"));
 			title->setAlign(Graphics::kTextAlignCenter);
 		}
 
@@ -362,18 +343,6 @@ ConfigDialog::ConfigDialog() :
 		// Global talkspeed range of 0-255
 		addSubtitleControls(tab, "GlobalConfig_Audio.", 255);
 		setSubtitleSettingsState(true); // could disable controls by GUI options
-	}
-
-	//
-	// The Control tab: the pointer speed and joystick deadzone for this game,
-	// where the backend has them and the theme lays the tab out
-	//
-
-	if ((g_system->hasFeature(OSystem::kFeatureKbdMouseSpeed) ||
-		 g_system->hasFeature(OSystem::kFeatureJoystickDeadzone)) &&
-		g_gui.xmlEval()->hasDialog("GlobalConfig_Control")) {
-		tab->addTab(_("Control"), "GlobalConfig_Control");
-		addControlControls(tab, "GlobalConfig_Control.");
 	}
 
 	//

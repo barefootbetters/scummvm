@@ -33,7 +33,6 @@
 #include "gui/browser.h"
 #include "gui/gui-manager.h"
 #include "gui/message.h"
-#include "gui/ThemeEval.h"
 #ifdef ENABLE_EVENTRECORDER
 #include "gui/onscreendialog.h"
 #include "gui/recorderdialog.h"
@@ -72,7 +71,6 @@ enum {
 	kCmdGlobalMIDIOverride = 'OMID',
 	kCmdGlobalMT32Override = 'OM32',
 	kCmdGlobalVolumeOverride = 'OVOL',
-	kCmdGlobalControlOverride = 'OCTL',
 
 	kCmdChooseSoundFontCmd = 'chsf',
 
@@ -177,24 +175,6 @@ EditGameDialog::EditGameDialog(const Common::String &domain)
 		_globalGraphicsOverride = new CheckboxWidget(graphicsContainer, "GameOptions_Graphics_Container.EnableTabCheckbox", _c("Override global graphic settings", "lowres"), Common::U32String(), kCmdGlobalGraphicsOverride);
 
 	addGraphicControls(graphicsContainer, "GameOptions_Graphics_Container.");
-
-	//
-	// The control tab, where the backend has a pointer speed or a joystick
-	// deadzone, and the theme lays the tab out
-	//
-	_globalControlOverride = nullptr;
-	if ((g_system->hasFeature(OSystem::kFeatureKbdMouseSpeed) ||
-		 g_system->hasFeature(OSystem::kFeatureJoystickDeadzone)) &&
-		g_gui.xmlEval()->hasDialog("GameOptions_Control")) {
-		tab->addTab(_("Control"), "GameOptions_Control");
-
-		if (!g_gui.useLowResGUI())
-			_globalControlOverride = new CheckboxWidget(tab, "GameOptions_Control.EnableTabCheckbox", _("Override global control settings"), Common::U32String(), kCmdGlobalControlOverride);
-		else
-			_globalControlOverride = new CheckboxWidget(tab, "GameOptions_Control.EnableTabCheckbox", _c("Override global control settings", "lowres"), Common::U32String(), kCmdGlobalControlOverride);
-
-		addControlControls(tab, "GameOptions_Control.");
-	}
 
 	//
 	// The Keymap tab
@@ -505,12 +485,6 @@ void EditGameDialog::open() {
 		ConfMan.hasKey("speech_volume", _domain);
 	_globalVolumeOverride->setState(e);
 
-	if (_globalControlOverride) {
-		e = ConfMan.hasKey("kbdmouse_speed", _domain) ||
-			ConfMan.hasKey("joystick_deadzone", _domain);
-		_globalControlOverride->setState(e);
-	}
-
 	if (!_guioptions.contains(GUIO_NOMIDI) && !_guioptions.contains(GUIO_NOMUSIC)) {
 		e = ConfMan.hasKey("soundfont", _domain) ||
 			ConfMan.hasKey("multi_midi", _domain) ||
@@ -619,12 +593,6 @@ void EditGameDialog::apply() {
 		ConfMan.setInt("hotspot_key_mode", _hotspotKeyModePopUp->getSelectedTag(), _domain);
 
 	OptionsDialog::apply();
-
-	// With the override ticked, the game keeps its own control settings even
-	// where they equal the global ones, which apply() leaves alone, so that
-	// the override stays ticked
-	if (_globalControlOverride && _globalControlOverride->getState())
-		storeControlSettings();
 }
 
 void EditGameDialog::handleCommand(CommandSender *sender, uint32 cmd, uint32 data) {
@@ -664,10 +632,6 @@ void EditGameDialog::handleCommand(CommandSender *sender, uint32 cmd, uint32 dat
 		break;
 	case kCmdGlobalVolumeOverride:
 		setVolumeSettingsState(data != 0);
-		g_gui.scheduleTopDialogRedraw();
-		break;
-	case kCmdGlobalControlOverride:
-		setControlSettingsState(data != 0);
 		g_gui.scheduleTopDialogRedraw();
 		break;
 	case kCmdChooseSoundFontCmd:

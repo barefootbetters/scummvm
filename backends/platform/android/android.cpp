@@ -78,13 +78,10 @@
 #include "backends/keymapper/keymapper-defaults.h"
 #include "backends/keymapper/standard-actions.h"
 
-#include "common/archive.h"
 #include "common/config-manager.h"
 #include "common/events.h"
-#include "common/formats/ini-file.h"
 #include "common/mutex.h"
 #include "common/queue.h"
-#include "common/stream.h"
 #include "common/textconsole.h"
 #include "common/translation.h"
 #include "common/util.h"
@@ -300,35 +297,6 @@ void *OSystem_Android::timerThreadFunc(void *arg) {
 	return 0;
 }
 
-// A packaged app built from this source can ship a tvapp.ini file in the
-// APK's assets (the tvAppAssetsDir Gradle property). Each key in its
-// [defaults] section is registered as a ConfMan default: it applies until the
-// user changes the setting, and it is never written to scummvm.ini. A plain
-// ScummVM build ships no such file and keeps ScummVM's own defaults.
-static void registerPackagedDefaults() {
-	Common::SeekableReadStream *stream = SearchMan.createReadStreamForMember("tvapp.ini");
-	if (!stream)
-		return;
-
-	Common::INIFile ini;
-	if (!ini.loadFromStream(*stream)) {
-		LOGE("tvapp.ini could not be parsed; no packaged defaults registered");
-		delete stream;
-		return;
-	}
-	delete stream;
-
-	Common::String keys;
-	const Common::INIFile::SectionKeyList list = ini.getKeys("defaults");
-	for (const auto &kv : list) {
-		ConfMan.registerDefault(kv.key, kv.value);
-		if (!keys.empty())
-			keys += ", ";
-		keys += kv.key;
-	}
-	LOGI("Packaged defaults registered from tvapp.ini: %s", keys.empty() ? "(none)" : keys.c_str());
-}
-
 //
 // When launching ScummVM (from ScummVMActivity) order of business is as follows:
 // 1. scummvm_main() (base/main.cpp)
@@ -395,10 +363,6 @@ void OSystem_Android::initBackend() {
 	// Also see declaration of support for feature kFeatureKbdMouseSpeed bellow
 	ConfMan.registerDefault("kbdmouse_speed", 2);
 	ConfMan.registerDefault("joystick_deadzone", 3);
-
-	// A packaged app can ship its own defaults (its GUI theme, GUI scale or
-	// name, for example) as tvapp.ini in the APK's assets.
-	registerPackagedDefaults();
 
 	// explicitly set this, since fullscreen cannot be changed from GUI
 	// and for Android it should be persisted (and ConfMan.hasKey("fullscreen") check should return true for it)
@@ -773,8 +737,8 @@ Common::KeymapperDefaultBindings *OSystem_Android::getKeymapperDefaultBindings()
 	// If the user wants to remap them, they will be able to navigate to Global Options -> Keymaps and do so.
 	// In some devices (eg. Android TV) with only the remote control as DPAD input, it is impossible to navigate the launcher GUI,
 	// if the DPAD actions are mapped to "UP", "DOWN", "LEFT", "RIGHT" directions (GUI context) and not mouse cursor movement.
-	// With "gui_dpad_focus" set (see below), the DPAD moves the GUI's focus instead.
-	// In games, the DPAD keeps moving the virtual mouse, unless a game's keymap binds it.
+	// TODO If/when full key-based (ie. non-mouse) navigation of the ScummVM GUI is implemented,
+	// we can revert back to the core behavior of DPAD being mapped to "up", "down", "left", "right" directions.
 	keymapperDefaultBindings->addDefaultBinding(Common::kGlobalKeymapName, "VMOUSEUP", "JOY_LEFT_STICK_Y-");
 	keymapperDefaultBindings->addDefaultBinding(Common::kGlobalKeymapName, "VMOUSEUP", "JOY_UP");
 	keymapperDefaultBindings->addDefaultBinding(Common::kGlobalKeymapName, "VMOUSEDOWN", "JOY_LEFT_STICK_Y+");
@@ -785,34 +749,6 @@ Common::KeymapperDefaultBindings *OSystem_Android::getKeymapperDefaultBindings()
 	keymapperDefaultBindings->addDefaultBinding(Common::kGlobalKeymapName, "VMOUSERIGHT", "JOY_RIGHT");
 	keymapperDefaultBindings->addDefaultBinding(Common::kGlobalKeymapName, "VMOUSESLOW", "JOY_RIGHT_SHOULDER");
 	keymapperDefaultBindings->addDefaultBinding(Common::kGlobalKeymapName, "VMOUSESLOW", "AUDIOPLAYPAUSE");
-
-	// Devices driven by a remote control, such as Android TV, can set "gui_dpad_focus" (in a packaged
-	// default, for example) so that the DPAD moves the focus between the GUI's controls, as the arrow
-	// keys do, and the remote's centre button activates the focused control.
-	// GUI keymap bindings take precedence over the global keymap's, so the DPAD's virtual mouse
-	// bindings above still apply in games. The left stick keeps moving the pointer in the GUI, and
-	// "Select" clicks where the pointer is once it has moved.
-	if (ConfMan.getBool("gui_dpad_focus")) {
-		keymapperDefaultBindings->setDefaultBinding(Common::kGuiKeymapName, Common::kStandardActionMoveUp, "UP");
-		keymapperDefaultBindings->addDefaultBinding(Common::kGuiKeymapName, Common::kStandardActionMoveUp, "JOY_UP");
-		keymapperDefaultBindings->addDefaultBinding(Common::kGuiKeymapName, Common::kStandardActionMoveUp, "JOY_HAT_Y-");
-		keymapperDefaultBindings->setDefaultBinding(Common::kGuiKeymapName, Common::kStandardActionMoveDown, "DOWN");
-		keymapperDefaultBindings->addDefaultBinding(Common::kGuiKeymapName, Common::kStandardActionMoveDown, "JOY_DOWN");
-		keymapperDefaultBindings->addDefaultBinding(Common::kGuiKeymapName, Common::kStandardActionMoveDown, "JOY_HAT_Y+");
-		keymapperDefaultBindings->setDefaultBinding(Common::kGuiKeymapName, Common::kStandardActionMoveLeft, "LEFT");
-		keymapperDefaultBindings->addDefaultBinding(Common::kGuiKeymapName, Common::kStandardActionMoveLeft, "JOY_LEFT");
-		keymapperDefaultBindings->addDefaultBinding(Common::kGuiKeymapName, Common::kStandardActionMoveLeft, "JOY_HAT_X-");
-		keymapperDefaultBindings->setDefaultBinding(Common::kGuiKeymapName, Common::kStandardActionMoveRight, "RIGHT");
-		keymapperDefaultBindings->addDefaultBinding(Common::kGuiKeymapName, Common::kStandardActionMoveRight, "JOY_RIGHT");
-		keymapperDefaultBindings->addDefaultBinding(Common::kGuiKeymapName, Common::kStandardActionMoveRight, "JOY_HAT_X+");
-		keymapperDefaultBindings->setDefaultBinding(Common::kGuiKeymapName, "SELT", "JOY_CENTER");
-		keymapperDefaultBindings->addDefaultBinding(Common::kGuiKeymapName, "SELT", "SELECT");
-		keymapperDefaultBindings->addDefaultBinding(Common::kGuiKeymapName, "SELT", "JOY_A");
-		// Select does what Interact would, so the two don't share a button
-		keymapperDefaultBindings->setDefaultBinding(Common::kGuiKeymapName, Common::kStandardActionInteract, "");
-		return keymapperDefaultBindings;
-	}
-
 	keymapperDefaultBindings->addDefaultBinding(Common::kGuiKeymapName, Common::kStandardActionInteract, "JOY_A");
 	keymapperDefaultBindings->addDefaultBinding(Common::kGuiKeymapName, Common::kStandardActionInteract, "JOY_CENTER");
 	keymapperDefaultBindings->addDefaultBinding(Common::kGuiKeymapName, Common::kStandardActionInteract, "SELECT");

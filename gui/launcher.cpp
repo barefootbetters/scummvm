@@ -19,13 +19,6 @@
  *
  */
 
-#if defined(__ANDROID__)
-// The test build's list of packages (WP-145) needs stat() and the JNI header,
-// and both bring in <time.h>, which common/forbidden.h would break
-#define FORBIDDEN_SYMBOL_EXCEPTION_time_h
-#include <sys/stat.h>
-#endif
-
 #include "base/version.h"
 
 #include "common/config-manager.h"
@@ -70,38 +63,8 @@
 #if defined(USE_DLC)
 #include "backends/dlc/dlcmanager.h"
 #endif
-#ifdef ANDROID_BACKEND
-#include "backends/platform/android/jni-android.h"
-#include "common/formats/json.h"
-#endif
 
 namespace GUI {
-
-// A packaged app built from this source can set the config key "app_name"
-// (for example as a default its backend registers). The strings a player
-// sees in the launcher then name the app instead of ScummVM. Without it,
-// ScummVM's own (translated) strings are used.
-static Common::String packagedAppName() {
-	return ConfMan.get("app_name");
-}
-
-// The version line under the launcher logo.
-static Common::U32String launcherVersionLine() {
-	const Common::String appName = packagedAppName();
-	if (appName.empty())
-		return Common::U32String(gScummVMFullVersion);
-	// I18N: The version line of a packaged app built on ScummVM. The first %s is the app's name, the second ScummVM's version
-	return Common::U32String::format(_("%s, powered by ScummVM %s"), appName.c_str(), gScummVMVersion);
-}
-
-// A string that names ScummVM: ScummVM's own when no app name is set, else
-// the format string with the app's name in it.
-static Common::U32String nameString(const Common::U32String &scummvmString, const Common::U32String &appFormat) {
-	const Common::String appName = packagedAppName();
-	if (appName.empty())
-		return scummvmString;
-	return Common::U32String::format(appFormat, appName.c_str());
-}
 
 enum {
 	kStartCmd = 'STRT',
@@ -294,35 +257,31 @@ void LauncherDialog::build() {
 		_logo = new GraphicsWidget(this, _title + ".Logo");
 		_logo->setGfxFromTheme(ThemeEngine::kImageLogo);
 
-		new StaticTextWidget(this, _title + ".Version", launcherVersionLine());
+		new StaticTextWidget(this, _title + ".Version", Common::U32String(gScummVMFullVersion));
 	} else
 #endif
-		new StaticTextWidget(this, _title + ".Version", launcherVersionLine());
+		new StaticTextWidget(this, _title + ".Version", Common::U32String(gScummVMFullVersion));
 
 	new ButtonWidget(this, _title + ".HelpButton", Common::U32String("?"), _("Click here to see Help"), kHelpCmd);
 
 	if (!g_system->hasFeature(OSystem::kFeatureNoQuit)) {
 		// I18N: Button Quit ScummVM program. Q is the shortcut, Ctrl+Q, put it in parens for non-latin (~Q~)
-		// I18N: Tooltip of the Quit button in a packaged app built on ScummVM. %s is the app's name
-		new ButtonWidget(this, _title + ".QuitButton", _("~Q~uit"), nameString(_("Quit ScummVM"), _("Quit %s")), kQuitCmd);
+		new ButtonWidget(this, _title + ".QuitButton", _("~Q~uit"), _("Quit ScummVM"), kQuitCmd);
 	}
 
 	// I18N: Button About ScummVM program. b is the shortcut, Ctrl+b, put it in parens for non-latin (~b~)
-	// I18N: Tooltip of the About button in a packaged app built on ScummVM. %s is the app's name
-	new ButtonWidget(this, _title + ".AboutButton", _("A~b~out"), nameString(_("About ScummVM"), _("About %s")), kAboutCmd);
+	new ButtonWidget(this, _title + ".AboutButton", _("A~b~out"), _("About ScummVM"), kAboutCmd);
 
 	_mainHelpButton = nullptr;
 	if (g_gui.xmlEval()->getVar("Globals.Launcher.ShowMainHelp") == 1)
 		_mainHelpButton = new ButtonWidget(this, _title + ".MainHelpButton", _("Help"), _("General help"), kHelpCmd);
 
 	// I18N: Button caption. O is the shortcut, Ctrl+O, put it in parens for non-latin (~O~)
-	// I18N: Tooltip of the Global Options button in a packaged app built on ScummVM. %s is the app's name
-	new ButtonWidget(this, _title + ".OptionsButton", _("Global ~O~ptions..."), nameString(_("Change global ScummVM options"), _("Change global %s options")), kOptionsCmd, 0, _c("Global ~O~pts...", "lowres"));
+	new ButtonWidget(this, _title + ".OptionsButton", _("Global ~O~ptions..."), _("Change global ScummVM options"), kOptionsCmd, 0, _c("Global ~O~pts...", "lowres"));
 
 #if defined(USE_DLC)
 	if (g_system->hasFeature(OSystem::kFeatureDLC)) {
-		// I18N: Tooltip of the Download Games button in a packaged app built on ScummVM. %s is the app's name
-		new ButtonWidget(this, _title + ".DownloadGamesButton", _("Download Games"), nameString(_("Download freeware games for ScummVM"), _("Download freeware games for %s")), kDownloadGameCmd);
+		new ButtonWidget(this, _title + ".DownloadGamesButton", _("Download Games"), _("Download freeware games for ScummVM"), kDownloadGameCmd);
 	}
 #endif
 
@@ -411,8 +370,7 @@ void LauncherDialog::open() {
 void LauncherDialog::close() {
 	// Save last selection
 	const int sel = getSelected();
-	// A package tile that isn't installed has no domain (an empty name)
-	if (sel >= 0 && !_domains[sel].empty())
+	if (sel >= 0)
 		ConfMan.set("lastselectedgame", _domains[sel], Common::ConfigManager::kApplicationDomain);
 	else
 		ConfMan.removeKey("lastselectedgame", Common::ConfigManager::kApplicationDomain);
@@ -489,8 +447,6 @@ void LauncherDialog::massAddGame() {
 }
 
 Common::String LauncherDialog::getGameConfig(int item, Common::String key) {
-	if (_domains[item].empty())
-		return "";
 	if (ConfMan.hasKey(key, _domains[item])) {
 		return ConfMan.get(key, _domains[item]);
 	}
@@ -498,10 +454,6 @@ Common::String LauncherDialog::getGameConfig(int item, Common::String key) {
 }
 
 void LauncherDialog::removeGame(int item) {
-	// A package tile that isn't installed has nothing to remove
-	if (item < 0 || _domains[item].empty())
-		return;
-
 	MessageDialog alert(_("Do you really want to remove this game configuration?"), _("Yes"), _("No"));
 
 	if (alert.runModal() == GUI::kMessageOK) {
@@ -639,8 +591,7 @@ void LauncherDialog::loadGame(int item) {
 			dialog.runModal();
 		}
 	} else {
-		// I18N: In a packaged app built on ScummVM. %s is the app's name
-		MessageDialog dialog(nameString(_("ScummVM could not find any engine capable of running the selected game!"), _("%s could not find any engine capable of running the selected game!")));
+		MessageDialog dialog(_("ScummVM could not find any engine capable of running the selected game!"));
 		dialog.runModal();
 	}
 
@@ -743,12 +694,10 @@ bool LauncherDialog::doGameDetection(const Common::Path &path) {
 	Common::FSNode dir(path);
 	Common::FSList files;
 	if (!dir.getChildren(files, Common::FSNode::kListAll)) {
-		// I18N: In a packaged app built on ScummVM. %s is the app's name
-		Common::U32String msg(nameString(_("ScummVM couldn't open the specified directory!"), _("%s couldn't open the specified directory!")));
+		Common::U32String msg(_("ScummVM couldn't open the specified directory!"));
 #ifdef ANDROID_BACKEND
 		msg += Common::U32String("\n\n");
-		// I18N: In a packaged app built on ScummVM. %s is the app's name
-		msg += nameString(_("Have you given ScummVM access rights to this directory? Press the help button [?] on the top for detailed instructions"), _("Have you given %s access rights to this directory? Press the help button [?] on the top for detailed instructions"));
+		msg += _("Have you given ScummVM access rights to this directory? Press the help button [?] on the top for detailed instructions");
 #endif
 		MessageDialog alert(msg);
 		alert.runModal();
@@ -769,12 +718,10 @@ bool LauncherDialog::doGameDetection(const Common::Path &path) {
 	int idx;
 	if (candidates.empty()) {
 		// No game was found in the specified directory
-		// I18N: In a packaged app built on ScummVM. %s is the app's name
-		Common::U32String msg(nameString(_("ScummVM could not find any game in the specified directory!"), _("%s could not find any game in the specified directory!")));
+		Common::U32String msg(_("ScummVM could not find any game in the specified directory!"));
 #ifdef ANDROID_BACKEND
 		msg += Common::U32String("\n\n");
-		// I18N: In a packaged app built on ScummVM. %s is the app's name
-		msg += nameString(_("Have you given ScummVM access rights to this directory? Press the help button [?] on the top for detailed instructions"), _("Have you given %s access rights to this directory? Press the help button [?] on the top for detailed instructions"));
+		msg += _("Have you given ScummVM access rights to this directory? Press the help button [?] on the top for detailed instructions");
 #endif
 		MessageDialog alert(msg);
 		alert.runModal();
@@ -849,10 +796,6 @@ bool LauncherDialog::doGameDetection(const Common::Path &path) {
 
 void LauncherDialog::handleCommand(CommandSender *sender, uint32 cmd, uint32 data) {
 	int item = getSelected();
-	// A package tile that isn't installed (an empty domain name, WP-145) is no
-	// game to start, edit, load or remove: treat it as no selection
-	if (item >= 0 && item < (int)_domains.size() && _domains[item].empty())
-		item = -1;
 	bool isAddOn = false;
 	if (item >= 0) {
 		Common::ConfigManager::Domain *domain = ConfMan.getDomain(_domains[item]);
@@ -945,7 +888,7 @@ void LauncherDialog::reflowLayout() {
 		StaticTextWidget *ver = (StaticTextWidget *)findWidget(Common::String(_title + ".Version").c_str());
 		if (ver) {
 			ver->setAlign(g_gui.xmlEval()->getWidgetTextHAlign(_title + ".Version"));
-			ver->setLabel(launcherVersionLine());
+			ver->setLabel(Common::U32String(gScummVMFullVersion));
 		}
 
 		if (!_logo)
@@ -955,7 +898,7 @@ void LauncherDialog::reflowLayout() {
 		StaticTextWidget *ver = (StaticTextWidget *)findWidget(Common::String(_title + ".Version").c_str());
 		if (ver) {
 			ver->setAlign(g_gui.xmlEval()->getWidgetTextHAlign(_title + ".Version"));
-			ver->setLabel(launcherVersionLine());
+			ver->setLabel(Common::U32String(gScummVMFullVersion));
 		}
 
 		if (_logo) {
@@ -1116,25 +1059,10 @@ protected:
 	void selectTarget(const Common::String &target) override;
 	int getSelected() override;
 	void build() override;
-	void handleTickle() override;
 private:
 	GridWidget       *_grid;
 	SliderWidget     *_gridItemSizeSlider;
 	StaticTextWidget *_gridItemSizeLabel;
-
-	// Test builds on Android (WP-145): the package id behind each entry, in
-	// step with _domains. Set for a Get tile and for a game whose package has
-	// a newer version (Update); "" for every other game
-	Common::StringArray _packageIds;
-#ifdef ANDROID_BACKEND
-	// packages/available.json, as last read, and when it was last checked
-	Common::String _availableStamp;
-	uint32 _availableChecked = 0;
-
-	void addPackageTiles(Common::Array<LauncherEntry> &domainList, Common::Array<GridItemInfo> &gridList,
-						 const Common::StringArray &paths);
-#endif
-	void installSelectedPackage();
 };
 #endif // !DISABLE_LAUNCHERDISPLAY_GRID
 
@@ -1692,8 +1620,7 @@ void LauncherGrid::groupEntries(const Common::Array<LauncherEntry> &metadata) {
 	}
 	case kGroupByLanguage: {
 		for (const auto &entry : metadata) {
-			// A package tile that isn't installed has no domain, so no language yet
-			Common::U32String language = entry.domain ? Common::U32String(entry.domain->getValOrDefault(Common::String("language"))) : Common::U32String();
+			Common::U32String language = entry.domain->getValOrDefault(Common::String("language"));
 			attrs.push_back(language);
 		}
 		_grid->setGroupHeaderFormat(Common::U32String(""), Common::U32String(""));
@@ -1707,8 +1634,7 @@ void LauncherGrid::groupEntries(const Common::Array<LauncherEntry> &metadata) {
 	}
 	case kGroupByPlatform: {
 		for (const auto &entry : metadata) {
-			// A package tile that isn't installed has no domain, so no platform yet
-			Common::U32String platform = entry.domain ? Common::U32String(entry.domain->getValOrDefault(Common::String("Platform"))) : Common::U32String();
+			Common::U32String platform = entry.domain->getValOrDefault(Common::String("Platform"));
 			attrs.push_back(platform);
 		}
 		_grid->setGroupHeaderFormat(Common::U32String(""), Common::U32String(""));
@@ -1764,18 +1690,8 @@ void LauncherGrid::handleCommand(CommandSender *sender, uint32 cmd, uint32 data)
 
 	switch (cmd) {
 	case kPlayButtonCmd:
-	case kItemDoubleClickedCmd: {
-		// Playing a package tile that isn't installed installs it instead
-		const int sel = getSelected();
-		if (sel >= 0 && sel < (int)_domains.size() && _domains[sel].empty())
-			installSelectedPackage();
-		else
-			LauncherDialog::handleCommand(sender, kStartCmd, 0);
-		break;
-	}
-	case kInstallPackageCmd:
-	case kUpdateButtonCmd:
-		installSelectedPackage();
+	case kItemDoubleClickedCmd:
+		LauncherDialog::handleCommand(sender, kStartCmd, 0);
 		break;
 	case kEditButtonCmd:
 		LauncherDialog::handleCommand(sender, kEditGameCmd, 0);
@@ -1837,15 +1753,12 @@ void LauncherGrid::updateListing(int selPos) {
 	// Retrieve a list of all games defined in the config file
 	_domains.clear();
 	_domainTitles.clear();
-	_packageIds.clear();
 	const Common::ConfigManager::DomainMap &domains = ConfMan.getGameDomains();
 
 	// Turn it into a sorted list of entries
 	Common::Array<LauncherEntry> domainList = generateEntries(domains, true);
 
 	Common::Array<GridItemInfo> gridList;
-	// Each entry's game path, for matching it to a package (WP-145)
-	Common::StringArray paths;
 
 	int k = 0;
 	for (const auto &curDomain : domainList) {
@@ -1868,14 +1781,7 @@ void LauncherGrid::updateListing(int selPos) {
 		gridList.push_back(GridItemInfo(k++, engineid, gameid, curDomain.description, curDomain.title, extra, Common::parseLanguage(language), Common::parsePlatform(platform), valid_path, canLoad));
 		_domains.push_back(curDomain.key);
 		_domainTitles.push_back(curDomain.description); // Store the game description (user's name for it)
-		_packageIds.push_back(Common::String());
-		paths.push_back(path);
 	}
-
-#ifdef ANDROID_BACKEND
-	// A test build's packages: Get tiles after the games, and Update marks
-	addPackageTiles(domainList, gridList, paths);
-#endif
 
 	const int oldSel = _grid->getSelected();
 
@@ -1898,120 +1804,6 @@ void LauncherGrid::updateListing(int selPos) {
 	updateButtons();
 
 	_grid->loadClosedGroups(Common::U32String(groupingModes[_groupBy].name));
-}
-
-#ifdef ANDROID_BACKEND
-// A test build's list of packages (WP-145): the package store's own folder,
-// written by its Java side; it never exists in a release build
-static Common::String packagesFolder() {
-	return JNI::getScummVMBasePath() + "/packages/";
-}
-
-// What identifies a version of the file: it's replaced by a rename, so the
-// inode changes with each write, and so may the time and size
-static Common::String availableStamp() {
-	struct stat st;
-	const Common::String file = packagesFolder() + "available.json";
-	if (stat(file.c_str(), &st) != 0)
-		return Common::String();
-	return Common::String::format("%lld.%ld/%llu/%lld", (long long)st.st_mtime, (long)st.st_mtim.tv_nsec,
-								  (unsigned long long)st.st_ino, (long long)st.st_size);
-}
-
-void LauncherGrid::addPackageTiles(Common::Array<LauncherEntry> &domainList, Common::Array<GridItemInfo> &gridList,
-								   const Common::StringArray &paths) {
-	_availableStamp = availableStamp();
-	if (_availableStamp.empty())
-		return;
-	const Common::String folder = packagesFolder();
-	Common::FSNode node(Common::Path(folder + "available.json", '/'));
-	Common::SeekableReadStream *stream = node.createReadStream();
-	if (!stream)
-		return;
-	const Common::String text = stream->readString(0, stream->size());
-	delete stream;
-
-	Common::JSONValue *root = Common::JSON::parse(text.c_str());
-	if (!root || !root->isObject() || !root->asObject().contains("packages") || !root->asObject()["packages"]->isArray()) {
-		warning("WP-145: %savailable.json isn't a package list; no package tiles", folder.c_str());
-		delete root;
-		return;
-	}
-	const Common::JSONArray &list = root->asObject()["packages"]->asArray();
-	int added = 0, updates = 0;
-	for (uint i = 0; i < list.size(); ++i) {
-		if (!list[i]->isObject())
-			continue;
-		const Common::JSONObject &o = list[i]->asObject();
-		Common::String fields[5];
-		const char *const names[5] = { "id", "title", "engineid", "gameid", "kind" };
-		bool ok = true;
-		for (int f = 0; f < 5; ++f) {
-			if (o.contains(names[f]) && o[names[f]]->isString())
-				fields[f] = o[names[f]]->asString();
-			ok = ok && !fields[f].empty();
-		}
-		if (!ok)
-			continue;
-		const Common::String &id = fields[0], &title = fields[1], &engineid = fields[2], &gameid = fields[3], &kind = fields[4];
-
-		// A package's games are the targets whose path is in its folder;
-		// never matched by title
-		const Common::String prefix = folder + id + "/";
-		bool installed = false;
-		for (uint d = 0; d < paths.size(); ++d) {
-			if (paths[d].hasPrefix(prefix)) {
-				installed = true;
-				if (kind == "update") {
-					gridList[d].kind = GridItemInfo::kKindUpdate;
-					_packageIds[d] = id;
-					++updates;
-				}
-			}
-		}
-		if (kind != "get" || installed)
-			continue;
-
-		gridList.push_back(GridItemInfo(gridList.size(), engineid, gameid, title, title, Common::String(),
-										Common::UNK_LANG, Common::kPlatformUnknown, true, false));
-		gridList.back().kind = GridItemInfo::kKindGet;
-		domainList.push_back(LauncherEntry(Common::String(), engineid, gameid, title, title, nullptr));
-		_domains.push_back(Common::String());
-		_domainTitles.push_back(title);
-		_packageIds.push_back(id);
-		++added;
-	}
-	delete root;
-	debug(1, "WP-145: %d package tile(s) to get, %d game(s) to update", added, updates);
-}
-#endif
-
-void LauncherGrid::installSelectedPackage() {
-	const int sel = getSelected();
-	if (sel < 0 || sel >= (int)_packageIds.size() || _packageIds[sel].empty())
-		return;
-#ifdef ANDROID_BACKEND
-	debug(1, "WP-145: asking to install package %s", _packageIds[sel].c_str());
-	JNI::installPackage(_packageIds[sel]);
-#endif
-}
-
-void LauncherGrid::handleTickle() {
-	LauncherDialog::handleTickle();
-#ifdef ANDROID_BACKEND
-	// The package list can change after the library is shown (a fetch that
-	// finishes late, an install); look at it once a second
-	const uint32 now = g_system->getMillis();
-	if (now - _availableChecked < 1000)
-		return;
-	_availableChecked = now;
-	if (availableStamp() != _availableStamp) {
-		debug(1, "WP-145: the package list changed; listing again");
-		updateListing();
-		_grid->reflowLayout();
-		g_gui.scheduleTopDialogRedraw();
-	}
-#endif
 }
 
 int LauncherGrid::getItemPos(int item) {
@@ -2085,21 +1877,12 @@ void LauncherGrid::updateSelectionAfterRemoval() {
 
 #endif // !DISABLE_LAUNCHERDISPLAY_GRID
 
-void LauncherDialog::confirmRemoveGames(const Common::Array<bool> &selectedItemsIn) {
-	// Package tiles that aren't installed (empty domain names) are never removed
-	Common::Array<bool> selectedItems = selectedItemsIn;
-	for (int i = 0; i < (int)selectedItems.size(); ++i) {
-		if (selectedItems[i] && (i >= (int)_domains.size() || _domains[i].empty()))
-			selectedItems[i] = false;
-	}
-
+void LauncherDialog::confirmRemoveGames(const Common::Array<bool> &selectedItems) {
 	// Count selected items
 	int selectedCount = 0;
-	int onlySelected = -1;
 	for (int i = 0; i < (int)selectedItems.size(); ++i) {
 		if (selectedItems[i]) {
 			selectedCount++;
-			onlySelected = i;
 		}
 	}
 
@@ -2110,7 +1893,7 @@ void LauncherDialog::confirmRemoveGames(const Common::Array<bool> &selectedItems
 
 	// Use standard message box if only one item is selected
 	if (selectedCount == 1) {
-		removeGame(onlySelected);
+		removeGame(getSelected());
 		return;
 	}
 	// Build the confirmation message with count
@@ -2146,7 +1929,7 @@ void LauncherDialog::removeGames(const Common::Array<bool> &selectedItems, bool 
 
 	for (int idx = selectedItems.size() - 1; idx >= 0; --idx) {
 		if (selectedItems[idx]) {
-			if (idx >= 0 && idx < (int)_domains.size() && !_domains[idx].empty()) {
+			if (idx >= 0 && idx < (int)_domains.size()) {
 				if (_groupBy != kGroupByNone && !isGrid) {
 					selPos = getItemPos(idx);
 				}

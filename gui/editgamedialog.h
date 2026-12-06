@@ -90,7 +90,6 @@ protected:
 	CheckboxWidget *_globalMIDIOverride;
 	CheckboxWidget *_globalMT32Override;
 	CheckboxWidget *_globalVolumeOverride;
-	CheckboxWidget *_globalControlOverride;
 
 	CheckboxWidget *_enableHotspotsCheckbox;
 	StaticTextWidget *_hotspotMarkerPopUpDesc;

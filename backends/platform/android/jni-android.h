@@ -100,8 +100,6 @@ public:
 	static Common::String getScummVMLogPath();
 	static jint getAndroidSDKVersionId();
 	static void setCurrentGame(const Common::String &target);
-	// A test build installs or updates a package; the release build ignores it (WP-145)
-	static void installPackage(const Common::String &id);
 	static void notifyHTTPService(int localPort, bool minimal);
 	static jobject getTTSManager();
 	static Common::Array<Common::String> getMIDIDevices();
@@ -163,7 +161,6 @@ private:
 	static jmethodID _MID_getScummVMConfigPath;
 	static jmethodID _MID_getScummVMLogPath;
 	static jmethodID _MID_setCurrentGame;
-	static jmethodID _MID_installPackage;
 	static jmethodID _MID_notifyHTTPService;
 	static jmethodID _MID_getTTSManager;
 	static jmethodID _MID_getMIDIDevices;

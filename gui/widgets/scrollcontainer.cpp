@@ -195,31 +195,6 @@ ScrollContainerWidget::~ScrollContainerWidget() {
 	delete _fluidScroller;
 }
 
-void ScrollContainerWidget::scrollWidgetIntoView(const Widget *widget) {
-	if (_fluidScroller->isAnimating() || _isMouseDown)
-		return;
-
-	// The widget's top and bottom in the scrolled content, with a margin so
-	// that the text beside it stays readable
-	const int margin = g_gui.xmlEval()->getVar("Globals.Font.Height", 16) / 2;
-	const int top = widget->getAbsY() - getChildY() - margin;
-	const int bottom = widget->getAbsY() - getChildY() + widget->getHeight() + margin;
-
-	int newScroll = _scrolledY;
-	if (bottom > newScroll + _limitH)
-		newScroll = bottom - _limitH;
-	if (top < newScroll)
-		newScroll = top;
-
-	const int maxScroll = MAX(0, _verticalScroll->_numEntries - _limitH);
-	newScroll = CLIP(newScroll, 0, maxScroll);
-	if (newScroll == _scrolledY)
-		return;
-
-	_scrollPos = _fluidScroller->setPosition((float)newScroll, false);
-	applyScrollPos();
-}
-
 int16 ScrollContainerWidget::getChildX() const {
 	return getAbsX() - _scrolledX;
 }
