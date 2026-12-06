@@ -63,6 +63,7 @@ MohawkEngine_CSTime::MohawkEngine_CSTime(OSystem *syst, const MohawkGameDescript
 	_interface = 0;
 	_view = 0;
 	_needsUpdate = false;
+	_showHotspots = false;
 	_case = 0;
 	_nextSceneId = 1;
 }
