@@ -904,17 +904,6 @@ public class ScummVMActivity extends Activity {
 		}
 
 		@Override
-		protected void installPackage(final String id) {
-			// A test build's library asks for a package (WP-145); the release
-			// build's stub does nothing
-			runOnUiThread(new Runnable() {
-				public void run() {
-					TestFeatures.installPackage(ScummVMActivity.this, id);
-				}
-			});
-		}
-
-		@Override
 		protected void notifyHTTPService(int localPort, boolean minimal) {
 			final NsdManager nsdManager = (NsdManager) getSystemService(Context.NSD_SERVICE);
 
@@ -1250,10 +1239,7 @@ public class ScummVMActivity extends Activity {
 				intentData.getSchemeSpecificPart()
 			};
 		}
-		args = TestFeatures.beforeScummVMStart(this, _configScummvmFile, args);
 		_scummvm.setArgs(args);
-		// A test build reads its package manifest in the background
-		TestFeatures.onAppStart(this);
 
 		Log.d(ScummVM.LOG_TAG, "Hover available: " + _hoverAvailable);
 		MouseHelper mouseHelper = null;
@@ -1298,17 +1284,6 @@ public class ScummVMActivity extends Activity {
 	}
 
 	@Override
-	public boolean dispatchKeyEvent(KeyEvent event) {
-		// Test builds watch for the gesture that opens their advanced mode;
-		// the release build's stub never matches.
-		if (TestFeatures.onKeyEvent(event)) {
-			TestFeatures.open(this, _scummvm != null ? _scummvm.getInstallingScummVMVersionInfo() : "");
-			return true;
-		}
-		return super.dispatchKeyEvent(event);
-	}
-
-	@Override
 	public void onStart() {
 //		Log.d(ScummVM.LOG_TAG, "onStart");
 
@@ -1322,22 +1297,18 @@ public class ScummVMActivity extends Activity {
 		super.onNewIntent(intent);
 
 		Uri intentData = intent.getData();
-		// A test build's advanced mode asks for a restart to apply a package change
-		boolean restartRequest = TestFeatures.isRestartRequest(intent);
 
-		if (!restartRequest) {
-			// No specific game, we just continue
-			if (intentData == null) {
-				return;
-			}
-
-			// Same game requested, we continue too
-			if (intentData.equals(getIntent().getData())) {
-				return;
-			}
-
-			setIntent(intent);
+		// No specific game, we just continue
+		if (intentData == null) {
+			return;
 		}
+
+		// Same game requested, we continue too
+		if (intentData.equals(getIntent().getData())) {
+			return;
+		}
+
+		setIntent(intent);
 
 		if (_events == null) {
 			finish();
@@ -1367,18 +1338,10 @@ public class ScummVMActivity extends Activity {
 
 		_finishing = false;
 
-		String[] args;
-		if (restartRequest) {
-			args = new String[]{
-				"ScummVM"
-			};
-		} else {
-			args = new String[]{
-				"ScummVM",
-				intentData.getSchemeSpecificPart()
-			};
-		}
-		args = TestFeatures.beforeScummVMStart(this, _configScummvmFile, args);
+		String[] args = new String[]{
+			"ScummVM",
+			intentData.getSchemeSpecificPart()
+		};
 		_scummvm.setArgs(args);
 
 		_scummvm_thread = new Thread(_scummvm, "ScummVM");

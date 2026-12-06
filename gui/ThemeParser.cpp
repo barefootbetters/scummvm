@@ -75,9 +75,7 @@ static const TextColorDataInfo kTextColorDefaults[] = {
 	{ kTextColorOverrideDisabled,       "color_override_disabled" },
 	{ kTextColorButton,					"color_button" },
 	{ kTextColorButtonHover,			"color_button_hover" },
-	{ kTextColorButtonDisabled,			"color_button_disabled" },
-	{ kTextColorGridItem,				"color_griditem" },
-	{ kTextColorGridItemInverted,		"color_griditem_inverted" }
+	{ kTextColorButtonDisabled,			"color_button_disabled" }
 };
 
 enum CursorType {

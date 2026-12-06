@@ -55,8 +55,7 @@ enum {
 
 // Constructor
 GuiManager::GuiManager() : CommandSender(nullptr), _redrawStatus(kRedrawDisabled), _stateIsSaved(false),
-	_cursorAnimateCounter(0), _cursorAnimateTimer(0), _tooltip(nullptr), _lastMouseMoveTime(0), _globalMousePosition(-1, -1),
-	_pointerMovedSinceNavigation(false), _selectClicked(false) {
+	_cursorAnimateCounter(0), _cursorAnimateTimer(0), _tooltip(nullptr), _lastMouseMoveTime(0), _globalMousePosition(-1, -1) {
 	_theme = nullptr;
 	_useStdCursor = false;
 
@@ -86,10 +85,7 @@ GuiManager::GuiManager() : CommandSender(nullptr), _redrawStatus(kRedrawDisabled
 	initIconsSet();
 	_iconsSetChanged = false;
 
-	// A backend may already have registered a default theme (a packaged
-	// build can supply its own); keep it if so.
-	if (!ConfMan.hasDefault("gui_theme"))
-		ConfMan.registerDefault("gui_theme", "scummremastered");
+	ConfMan.registerDefault("gui_theme", "scummremastered");
 	Common::String themefile(ConfMan.get("gui_theme"));
 
 	ConfMan.registerDefault("gui_renderer", ThemeEngine::findModeConfigName(ThemeEngine::_defaultRendererMode));
@@ -130,8 +126,7 @@ void GuiManager::computeScaleFactor() {
 	const uint16 h = safeArea.height();
 
 	_scaleFactor = g_system->getHiDPIScreenFactor();
-	// hasKey() ignores registered defaults; a backend may register one.
-	if (ConfMan.hasKey("gui_scale") || ConfMan.hasDefault("gui_scale"))
+	if (ConfMan.hasKey("gui_scale"))
 		_scaleFactor *= ConfMan.getInt("gui_scale") / 100.f;
 
 	_baseHeight = (int16)((float)h / _scaleFactor);
@@ -287,13 +282,6 @@ Common::Keymap *GuiManager::getKeymap() const {
 
 	act = new Action(kStandardActionEE, _("???"));
 	act->setKeyEvent(KEYCODE_v);
-	guiMap->addAction(act);
-
-	// Activates the focused control, or clicks where the pointer is if it was
-	// moved after the focus. For controllers and remotes with arrows and one
-	// button: backends bind it where they need it.
-	act = new Action("SELT", _("Select"));
-	act->setCustomEngineActionEvent(kActionSelect);
 	guiMap->addAction(act);
 
 	return guiMap;
@@ -948,9 +936,6 @@ void GuiManager::processEvent(const Common::Event &event, Dialog *const activeDi
 
 	switch (event.type) {
 	case Common::EVENT_KEYDOWN:
-		if (event.kbd.keycode == Common::KEYCODE_UP || event.kbd.keycode == Common::KEYCODE_DOWN ||
-				event.kbd.keycode == Common::KEYCODE_LEFT || event.kbd.keycode == Common::KEYCODE_RIGHT)
-			_pointerMovedSinceNavigation = false;
 		activeDialog->handleKeyDown(event.kbd);
 		break;
 	case Common::EVENT_KEYUP:
@@ -958,42 +943,12 @@ void GuiManager::processEvent(const Common::Event &event, Dialog *const activeDi
 		break;
 	case Common::EVENT_MOUSEMOVE:
 		if (_globalMousePosition.x != mouseX || _globalMousePosition.y != event.mouse.y) {
-			// The first position the GUI learns isn't a move of the player's
-			if (_globalMousePosition.x != -1 || _globalMousePosition.y != -1)
-				_pointerMovedSinceNavigation = true;
 			_globalMousePosition.x = mouseX;
 			_globalMousePosition.y = event.mouse.y;
 			_lastMouseMoveTime = _system->getMillis(true);
 		}
 
 		activeDialog->handleMouseMoved(mouse.x, mouse.y, 0);
-		break;
-	case Common::EVENT_CUSTOM_ENGINE_ACTION_START:
-		if (event.customType != kActionSelect) {
-			activeDialog->handleOtherEvent(event);
-			break;
-		}
-		// Select clicks where the pointer is if it moved after the focus,
-		// and otherwise activates the focused control, as Return does
-		_selectClicked = _pointerMovedSinceNavigation;
-		if (_selectClicked) {
-			Common::Point pointer(_globalMousePosition.x - activeDialog->_x, _globalMousePosition.y - activeDialog->_y);
-			activeDialog->handleMouseDown(pointer.x, pointer.y, 1, 1);
-		} else {
-			activeDialog->handleKeyDown(Common::KeyState(Common::KEYCODE_RETURN, Common::ASCII_RETURN));
-		}
-		break;
-	case Common::EVENT_CUSTOM_ENGINE_ACTION_END:
-		if (event.customType != kActionSelect) {
-			activeDialog->handleOtherEvent(event);
-			break;
-		}
-		if (_selectClicked) {
-			Common::Point pointer(_globalMousePosition.x - activeDialog->_x, _globalMousePosition.y - activeDialog->_y);
-			activeDialog->handleMouseUp(pointer.x, pointer.y, 1, 1);
-		} else {
-			activeDialog->handleKeyUp(Common::KeyState(Common::KEYCODE_RETURN, Common::ASCII_RETURN));
-		}
 		break;
 		// We don't distinguish between mousebuttons (for now at least)
 	case Common::EVENT_LBUTTONDOWN:

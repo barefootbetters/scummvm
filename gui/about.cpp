@@ -22,9 +22,7 @@
 #include "engines/metaengine.h"
 #include "base/plugins.h"
 #include "base/version.h"
-#include "common/archive.h"
 #include "common/events.h"
-#include "common/stream.h"
 #include "common/system.h"
 #include "common/translation.h"
 #include "common/util.h"
@@ -89,33 +87,6 @@ static const char *const gpl_text[] = {
 
 #include "gui/credits.h"
 
-// A packaged app built from this source can ship tvapp-about.txt (UTF-8) with
-// the system archives, for example in an Android build's assets. Its lines
-// are shown first, followed by a blank line, and everything below (ScummVM's
-// version, copyright, license and credits) is unchanged. A line may start
-// with a style code (C0 normal, C1 highlighted, C2 disabled); other lines are
-// shown in the normal style.
-static Common::U32StringArray readPackagedHeader() {
-	Common::U32StringArray lines;
-	Common::SeekableReadStream *stream = SearchMan.createReadStreamForMember("tvapp-about.txt");
-	if (!stream)
-		return lines;
-
-	while (!stream->eos() && !stream->err()) {
-		Common::String line = stream->readLine();
-		if (stream->eos() && line.empty())
-			break;
-		if (!line.empty() && (line.size() < 2 || line[0] != 'C' || line[1] < '0' || line[1] > '2'))
-			line = "C0" + line;
-		lines.push_back(Common::U32String(line, Common::kUtf8));
-	}
-	delete stream;
-
-	if (!lines.empty())
-		lines.push_back(Common::U32String());
-	return lines;
-}
-
 AboutDialog::AboutDialog(bool inGame)
 	: Dialog(10, 20, 300, 174),
 	  _scrollPos(0.0f), _scrollTime(0), _willClose(false), _autoScroll(true), _inGame(inGame),
@@ -138,10 +109,6 @@ void AboutDialog::buildLines() {
 
 	for (i = 0; i < 1; i++)
 		_lines.push_back(Common::U32String());
-
-	const Common::U32StringArray header = readPackagedHeader();
-	for (const auto &line : header)
-		addLine(line);
 
 	Common::String version("C0""ScummVM ");
 	version += gScummVMVersion;

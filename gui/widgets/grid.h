@@ -44,24 +44,12 @@ enum {
 	kOpenTrayCmd = 'OPTR',
 	kItemClicked = 'LBX1',
 	kItemDoubleClickedCmd = 'LBX2',
-	kItemSizeCmd = 'SIZE',
-	// A package tile asks to be installed (a Get tile) or updated (the tray's Update)
-	kInstallPackageCmd = 'INST',
-	kUpdateButtonCmd = 'UPDT'
+	kItemSizeCmd = 'SIZE'
 };
 
 /* GridItemInfo */
 struct GridItemInfo {
-	// What the tile is: a game in the library, a package that can be
-	// installed (Get), or a game whose package has a newer version (Update)
-	enum Kind {
-		kKindInstalled,
-		kKindGet,
-		kKindUpdate
-	};
-
 	bool		isHeader, validEntry;
-	Kind		kind = kKindInstalled;
 	int 		entryID;
 	Common::String 		engineid;
 	Common::String 		gameid;
@@ -97,12 +85,10 @@ class GridItemTray: public Dialog, public CommandSender {
 	PicButtonWidget	*_playButton;
 	PicButtonWidget	*_loadButton;
 	PicButtonWidget	*_editButton;
-	ButtonWidget	*_updateButton = nullptr;
 
 	bool _mouseOutside;
 public:
-	// With canUpdate, the tray also has an Update button beside Play
-	GridItemTray(GuiObject *boss, int x, int y, int w, int h, int entryID, GridWidget *grid, bool canUpdate = false);
+	GridItemTray(GuiObject *boss, int x, int y, int w, int h, int entryID, GridWidget *grid);
 	void enableLoadButton(bool canLoad) { _loadButton->setEnabled(canLoad); }
 
 	void reflowLayout() override;
@@ -203,14 +189,6 @@ public:
 	int				_gridXSpacing;
 	int				_gridYSpacing;
 	int				_thumbnailMargin;
-	// Set when the theme gives the slot its own height
-	// (Globals.Grid.ThumbnailHeightPercent): each cover then sits at the
-	// bottom of its slot, centred, and what is drawn on a cover follows it
-	bool			_thumbnailsBottomAligned;
-	// Set when the theme also asks for a play band (Globals.Grid.PlayBand):
-	// covers then sit at the top of their slot, and below a cover shorter
-	// than the slot a band reads "Play"
-	bool			_playBand;
 
 	bool			_isTitlesVisible;
 
@@ -273,16 +251,6 @@ public:
 	void applyScrollPos(); // Updates the grid's visual elements to match current scroll position
 	void handleCommand(CommandSender *sender, uint32 cmd, uint32 data) override;
 	void reflowLayout() override;
-
-	// Let's accept the focus to prevent the search widget to get it.
-	// This prevents the launcher to start with the virtual keyboard displayed.
-	bool wantsFocus() override { return true; }
-	// The arrow keys move the selection by entry, and Return starts it
-	bool handleKeyDown(Common::KeyState state) override;
-	Common::Rect getNavigationRect() const override;
-	// The selected entry looks different while the grid has the focus
-	void receivedFocusWidget() override { markAsDirty(); }
-	void lostFocusWidget() override { markAsDirty(); }
 
 	void cancelDrag() override;
 	void cancelTickle() override;

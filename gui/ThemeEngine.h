@@ -70,8 +70,6 @@ enum DrawData {
 	kDDThumbnailBackground,
 	kDDGridItemIdle,
 	kDDGridItemHover,
-	kDDGridBackground,
-	kDDGridItemTitleFocus,
 	kDDWidgetBackgroundDefault,
 	kDDWidgetBackgroundSmall,
 	kDDWidgetBackgroundEditText,
@@ -173,8 +171,6 @@ enum TextColor {
 	kTextColorButton,
 	kTextColorButtonHover,
 	kTextColorButtonDisabled,
-	kTextColorGridItem,
-	kTextColorGridItemInverted,
 	kTextColorMAX
 };
 
@@ -236,8 +232,7 @@ public:
 		kWidgetBackgroundSlider,        ///< Background used for sliders
 		kThumbnailBackground,			///< Background used for thumbnails
 		kGridItemBackground,			///< Default Background used for grid items
-		kGridItemHighlight,				///< Highlight Background used for grid items
-		kGridBackground					///< Background of a grid, if the theme has one; else as kWidgetBackgroundBorder
+		kGridItemHighlight				///< Highlight Background used for grid items
 	};
 
 	/// Dialog background type
@@ -295,7 +290,6 @@ public:
 		kFontColorNormal = 0,       ///< The default color of the theme
 		kFontColorAlternate = 1,    ///< Alternative font color
 		kFontColorOverride = 2,     ///< Color of overwritten text
-		kFontColorGridItem = 3,     ///< Grid item titles, if the theme has colors for them; else as kFontColorNormal
 		kFontColorMax
 	};
 
@@ -470,16 +464,6 @@ public:
 	 * @return The rectangle drawn by the engine including drop shadows
 	 */
 	Common::Rect getDialogDirtyRect(const Common::Rect &r, DialogBackground bgtype);
-
-	/**
-	 * Get the area drawn by drawButton() in a given state, including drop shadows
-	 *
-	 * @param r The button's rectangle
-	 * @param state The button's state
-	 *
-	 * @return The rectangle drawn by the engine including drop shadows
-	 */
-	Common::Rect getButtonDirtyRect(const Common::Rect &r, WidgetStateInfo state);
 
 	/** @name WIDGET DRAWING METHODS */
 	//@{
@@ -709,9 +693,6 @@ public:
 	 * @param r Area to restore.
 	 */
 	void restoreBackground(Common::Rect r);
-
-	/** The layer of the dialogs being drawn, background or foreground. */
-	DrawLayer getLayerToDraw() const { return _layerToDraw; }
 
 	const Common::String &getThemeName() const { return _themeName; }
 	const Common::String &getThemeId() const { return _themeId; }

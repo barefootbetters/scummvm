@@ -61,9 +61,6 @@ public:
 
 	void setBackgroundType(ThemeEngine::WidgetBackground backgroundType);
 
-	/** Scroll so that a widget inside this container is in view. */
-	void scrollWidgetIntoView(const Widget *widget);
-
 	void handleMouseWheel(int x, int y, int direction) override;
 	void handleMouseDown(int x, int y, int button, int clickCount) override;
 	void handleMouseUp(int x, int y, int button, int clickCount) override;

@@ -114,11 +114,6 @@ public:
 	Common::U32String getSpokenDescription() const override;
 	bool handleKeyDown(Common::KeyState state) override;
 	void handleMouseWheel(int x, int y, int direction) override;
-
-	// The tab row takes the focus, and the active tab's widgets can take it too
-	bool wantsNavigationFocus() override { return true; }
-	bool hasNavigationChildren() override { return true; }
-	Common::Rect getNavigationRect() const override;
 	void handleCommand(CommandSender *sender, uint32 cmd, uint32 data) override;
 	virtual int getFirstVisible() const;
 	virtual void setFirstVisible(int tabID, bool adjustIfRoom = false);
@@ -137,12 +132,6 @@ protected:
 	uint16 getHeight() const override;
 
 	void drawWidget() override;
-	bool drawsFocusAsHighlight() override { return false; }
-	void receivedFocusWidget() override { markAsDirty(); }
-	void lostFocusWidget() override { markAsDirty(); }
-
-	/** The active tab's title, for a tab widget drawn or placed at (x, y). */
-	Common::Rect getActiveTabRect(int x, int y) const;
 
 	Widget *findWidget(int x, int y) override;
 

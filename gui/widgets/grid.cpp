@@ -89,38 +89,12 @@ void GridItemWidget::drawWidget() {
 	const int kMarginX = _grid->_gridXSpacing / 3;
 	const int kMarginY = _grid->_gridYSpacing / 3;
 
-	// The cover's rectangle, margin included. It is the slot unless the
-	// theme asks for covers at the bottom of their slot, centred: then it is
-	// the cover's own size, and the highlight, background, icons and the
-	// darkening follow it
-	const int margin = _grid->_thumbnailMargin;
-	Common::Rect cover(_x, _y, _x + thumbWidth, _y + thumbHeight);
-	// With a play band (Globals.Grid.PlayBand) the cover sits at the top of
-	// its slot instead, and a cover shorter than the slot leaves a band below
-	// it that reads "Play". A missing cover takes a square, as a cover would
-	Common::Rect band;
-	if (_grid->_thumbnailsBottomAligned && _grid->_playBand) {
-		const int coverWidth = _thumbGfx ? MIN<int>(_thumbGfx->w + 2 * margin, thumbWidth) : thumbWidth;
-		const int coverHeight = _thumbGfx ? MIN<int>(_thumbGfx->h + 2 * margin, thumbHeight) : MIN(thumbWidth, thumbHeight);
-		cover.left = _x + (thumbWidth - coverWidth) / 2;
-		cover.right = cover.left + coverWidth;
-		cover.bottom = _y + coverHeight;
-		if (thumbHeight - coverHeight >= kLineHeight + margin)
-			band = Common::Rect(_x, cover.bottom, _x + thumbWidth, _y + thumbHeight);
-	} else if (_grid->_thumbnailsBottomAligned && _thumbGfx) {
-		const int coverWidth = MIN<int>(_thumbGfx->w + 2 * margin, thumbWidth);
-		const int coverHeight = MIN<int>(_thumbGfx->h + 2 * margin, thumbHeight);
-		cover.left = _x + (thumbWidth - coverWidth) / 2;
-		cover.right = cover.left + coverWidth;
-		cover.top = _y + thumbHeight - coverHeight;
-	}
-
 	// Check if this entry is in the selected entries list
 	bool isSelected = _grid->_selectedItems[_activeEntry->entryID];
 
 	// Draw selection highlight if this entry is selected or hovered (not while dragging)
 	if (isSelected || (_isHighlighted && !_grid->_isMouseDown)) {
-		Common::Rect r(_x - kMarginX, cover.top - kMarginY,
+		Common::Rect r(_x - kMarginX, _y - kMarginY,
 					   _x + _w + kMarginX, _y + _h + kMarginY);
 		// Draw a highlighted BG on hover
 		g_gui.theme()->drawWidgetBackground(r, ThemeEngine::kGridItemHighlight);
@@ -135,16 +109,16 @@ void GridItemWidget::drawWidget() {
 		g_gui.theme()->drawWidgetBackground(r, ThemeEngine::kGridItemBackground);
 	}
 
-	// Draw Thumbnail Background, under the band too: cover and band are one card
-	g_gui.theme()->drawWidgetBackground(band.isEmpty() ? cover : Common::Rect(_x, cover.top, _x + thumbWidth, band.bottom),
+	// Draw Thumbnail Background
+	g_gui.theme()->drawWidgetBackground(Common::Rect(_x, _y, _x + thumbWidth, _y + thumbHeight),
 										ThemeEngine::kThumbnailBackground);
 
 	// Draw Thumbnail
 	if (!_thumbGfx) {
 		// Draw Title when thumbnail is missing
-		int linesInThumb = MIN(cover.height() / kLineHeight, (int)titleLines.size());
-		Common::Rect r(cover.left, cover.top + (cover.height() - linesInThumb * kLineHeight) / 2,
-					   cover.right, cover.top + (cover.height() - linesInThumb * kLineHeight) / 2 + kLineHeight);
+		int linesInThumb = MIN(thumbHeight / kLineHeight, (int)titleLines.size());
+		Common::Rect r(_x, _y + (thumbHeight - linesInThumb * kLineHeight) / 2,
+					   _x + thumbWidth, _y + (thumbHeight - linesInThumb * kLineHeight) / 2 + kLineHeight);
 		for (int i = 0; i < linesInThumb; ++i) {
 			g_gui.theme()->drawText(r, titleLines[i], ThemeEngine::kStateEnabled,
 									Graphics::kTextAlignCenter, ThemeEngine::kTextInversionNone,
@@ -153,7 +127,7 @@ void GridItemWidget::drawWidget() {
 			r.translate(0, kLineHeight);
 		}
 	} else {
-		g_gui.theme()->drawManagedSurface(Common::Point(cover.left + margin, cover.top + margin), *_thumbGfx, _thumbAlpha);
+		g_gui.theme()->drawManagedSurface(Common::Point(_x + _grid->_thumbnailMargin, _y + _grid->_thumbnailMargin), *_thumbGfx, _thumbAlpha);
 	}
 
 	Graphics::AlphaType alphaType;
@@ -161,23 +135,23 @@ void GridItemWidget::drawWidget() {
 	// Draw Platform Icon
 	Common::SharedPtr<Graphics::ManagedSurface> platGfx = _grid->platformToSurface(_activeEntry->platform, alphaType);
 	if (platGfx) {
-		Common::Point p(cover.right - platGfx->w, cover.bottom - platGfx->h);
+		Common::Point p(_x + thumbWidth - platGfx->w, _y + thumbHeight - platGfx->h);
 		g_gui.theme()->drawManagedSurface(p, *platGfx, alphaType);
 	}
 
 	// Draw Flag
 	Common::SharedPtr<Graphics::ManagedSurface> flagGfx = _grid->languageToSurface(_activeEntry->language, alphaType);
 	if (flagGfx) {
-		// SVG and PNG can resize differently so it's better to use the cover's width as reference to
+		// SVG and PNG can resize differently so it's better to use thumbWidth as reference to
 		// ensure all flags are aligned
-		Common::Point p(cover.right - (cover.width() / 5), cover.top + 5);
+		Common::Point p(_x + thumbWidth - (thumbWidth / 5), _y + 5);
 		g_gui.theme()->drawManagedSurface(p, *flagGfx, alphaType);
 	}
 
 	// Draw Demo Overlay
 	Common::SharedPtr<Graphics::ManagedSurface> demoGfx = _grid->demoToSurface(_activeEntry->extra, alphaType);
 	if (demoGfx) {
-		Common::Point p(cover.left, cover.top);
+		Common::Point p(_x, _y);
 		g_gui.theme()->drawManagedSurface(p, *demoGfx, alphaType);
 	}
 
@@ -187,36 +161,9 @@ void GridItemWidget::drawWidget() {
 	if (!validEntry) {
 		Common::SharedPtr<Graphics::ManagedSurface> darkenGfx = _grid->disabledThumbnail();
 		if (darkenGfx) {
-			// The overlay is the slot's size; darken only the cover
-			Graphics::ManagedSurface darkenCover(*darkenGfx, Common::Rect(0, 0,
-				MIN<int>(cover.width(), darkenGfx->w), MIN<int>(cover.height(), darkenGfx->h)));
-			g_gui.theme()->drawManagedSurface(Common::Point(cover.left, cover.top), darkenCover, Graphics::ALPHA_FULL);
+			Common::Point p(_x, _y);
+			g_gui.theme()->drawManagedSurface(p, *darkenGfx, Graphics::ALPHA_FULL);
 		}
-	}
-
-	// A cover that fills its slot leaves no room for a band. A game to get or
-	// to update still needs its label, so its band goes over the cover's foot
-	if (band.isEmpty() && _grid->_playBand && _activeEntry->kind != GridItemInfo::kKindInstalled) {
-		band = Common::Rect(cover.left, cover.bottom - kLineHeight - 2 * margin, cover.right, cover.bottom);
-		g_gui.theme()->drawWidgetBackground(band, ThemeEngine::kThumbnailBackground);
-	}
-
-	// Draw the play band. While the grid has the focus, the selected entry's
-	// band shows it as its title does. A package not yet installed reads
-	// "Get", and a game whose package has a newer version "Update"
-	if (!band.isEmpty()) {
-		const Common::Rect button(band.left + margin, band.top + margin, band.right - margin, band.bottom - margin);
-		const Common::U32String bandLabel = _activeEntry->kind == GridItemInfo::kKindGet ? _("Get") :
-			_activeEntry->kind == GridItemInfo::kKindUpdate ? _("Update") : _("Play");
-		if (isSelected && _grid->_hasFocus)
-			g_gui.theme()->drawText(button, bandLabel, GUI::ThemeEngine::kStateEnabled, Graphics::kTextAlignCenter,
-									GUI::ThemeEngine::kTextInversionFocus, 0, true, ThemeEngine::kFontStyleBold,
-									GUI::ThemeEngine::kFontColorGridItem);
-		else
-			g_gui.theme()->drawText(button, bandLabel,
-									validEntry ? GUI::ThemeEngine::kStateEnabled : GUI::ThemeEngine::kStateDisabled,
-									Graphics::kTextAlignCenter, GUI::ThemeEngine::kTextInversionNone, 0, true,
-									ThemeEngine::kFontStyleBold, GUI::ThemeEngine::kFontColorNormal, false);
 	}
 
 	// Draw Title
@@ -230,14 +177,10 @@ void GridItemWidget::drawWidget() {
 		}
 		// Display text in alternate color if the path is unreachable
 		// Should be ok using kStateDisabled, but the list widget uses FontColorAlternate so let's stick to that
-		GUI::ThemeEngine::FontColor color = validEntry ? GUI::ThemeEngine::kFontColorGridItem : GUI::ThemeEngine::kFontColorAlternate;
-		// While the grid has the focus, the selected entry's title shows it
-		// as a focused list's selected row does
-		const GUI::ThemeEngine::TextInversionState inversion = (isSelected && _grid->_hasFocus) ?
-			GUI::ThemeEngine::kTextInversionFocus : GUI::ThemeEngine::kTextInversionNone;
+		GUI::ThemeEngine::FontColor color = validEntry ? GUI::ThemeEngine::kFontColorNormal : GUI::ThemeEngine::kFontColorAlternate;
 		Common::Rect r(_x, _y + thumbHeight, _x + thumbWidth, _y + thumbHeight + kLineHeight);
 		for (uint k = 0; k < MIN(2U, titleLines.size()); ++k) {
-			g_gui.theme()->drawText(r, titleLines[k], GUI::ThemeEngine::kStateEnabled, Graphics::kTextAlignCenter, inversion,
+			g_gui.theme()->drawText(r, titleLines[k], GUI::ThemeEngine::kStateEnabled, Graphics::kTextAlignCenter, GUI::ThemeEngine::kTextInversionNone,
 									0, true, ThemeEngine::kFontStyleBold, color);
 			r.translate(0, kLineHeight);
 		}
@@ -373,7 +316,7 @@ void GridItemWidget::handleMouseUp(int x, int y, int button, int clickCount) {
 
 #pragma mark -
 
-GridItemTray::GridItemTray(GuiObject *boss, int x, int y, int w, int h, int entryID, GridWidget *grid, bool canUpdate)
+GridItemTray::GridItemTray(GuiObject *boss, int x, int y, int w, int h, int entryID, GridWidget *grid)
 	: Dialog(x, y, w, h), CommandSender(boss), _mouseOutside(false) {
 
 	_entryID = entryID;
@@ -389,14 +332,9 @@ GridItemTray::GridItemTray(GuiObject *boss, int x, int y, int w, int h, int entr
 	int trayPaddingX = buttonSpacingX;
 	int trayPaddingY = buttonSpacingY;
 
-	// With an update, Play takes the first half of its row and Update the second
 	_playButton = new PicButtonWidget(this, trayPaddingX, trayPaddingY,
-									  canUpdate ? buttonWidth : 2 * buttonWidth + buttonSpacingX, buttonHeight,
+									  2 * buttonWidth + buttonSpacingX, buttonHeight,
 									  _("Play"), kPlayButtonCmd);
-	if (canUpdate)
-		_updateButton = new ButtonWidget(this, trayPaddingX + buttonWidth + buttonSpacingX, trayPaddingY,
-										 buttonWidth, buttonHeight, false, _("Update"),
-										 _("Install the newer version; saves are kept"), kUpdateButtonCmd);
 	_loadButton = new PicButtonWidget(this, trayPaddingX, trayPaddingY + buttonHeight + buttonSpacingY,
 									  buttonWidth, buttonHeight,
 									  _("Saves"), kLoadButtonCmd);
@@ -424,10 +362,6 @@ void GridItemTray::handleCommand(CommandSender *sender, uint32 cmd, uint32 data)
 	case kEditButtonCmd:
 		close();
 		sendCommand(kEditButtonCmd, _entryID);
-		break;
-	case kUpdateButtonCmd:
-		close();
-		sendCommand(kUpdateButtonCmd, _entryID);
 		break;
 	case kCloseCmd:
 		close();
@@ -553,9 +487,6 @@ Common::SharedPtr<Graphics::ManagedSurface> scaleGfx(Common::SharedPtr<Graphics:
 GridWidget::GridWidget(GuiObject *boss, const Common::String &name)
 	: ContainerWidget(boss, name), CommandSender(boss) {
 
-	// The theme's grid background if it has one, else the list frame
-	setBackgroundType(ThemeEngine::kGridBackground);
-
 	_thumbnailHeight = 0;
 	_thumbnailWidth = 0;
 	_flagIconHeight = 0;
@@ -570,8 +501,6 @@ GridWidget::GridWidget(GuiObject *boss, const Common::String &name)
 	_isTitlesVisible = 0;
 	_scrollBarWidth = 0;
 	_thumbnailMargin = 0;
-	_thumbnailsBottomAligned = false;
-	_playBand = false;
 
 	_scrollWindowPaddingX = 0;
 	_scrollWindowPaddingY = 0;
@@ -1330,23 +1259,12 @@ void GridWidget::reflowLayout() {
 		_itemsPerRow = MAX((availableWidth / (_thumbnailWidth + _minGridXSpacing)), 1);
 	}
 
-	// Slots are square unless the theme sets their height as a percentage of
-	// their width (140 gives the 5:7 of a box front)
-	_thumbnailsBottomAligned = g_gui.xmlEval()->hasVar("Globals.Grid.ThumbnailHeightPercent");
-	if (_thumbnailsBottomAligned) {
-		const int heightPercent = MAX(g_gui.xmlEval()->getVar("Globals.Grid.ThumbnailHeightPercent"), 1);
-		_thumbnailHeight = _thumbnailWidth * heightPercent / 100;
-		_playBand = g_gui.xmlEval()->getVar("Globals.Grid.PlayBand", 0) != 0;
-	} else {
-		_playBand = false;
-		_thumbnailHeight = _thumbnailWidth;
-	}
+	_thumbnailHeight = _thumbnailWidth;
 	_flagIconWidth = _thumbnailWidth / 4;
 	_flagIconHeight = _flagIconWidth / 2;
 	_platformIconHeight = _platformIconWidth = _thumbnailWidth / 6;
-	// The demo overlay is drawn on the cover, so it stays square
 	_extraIconWidth = _thumbnailWidth;
-	_extraIconHeight = _thumbnailWidth;
+	_extraIconHeight = _thumbnailHeight;
 
 	if ((oldThumbnailHeight != _thumbnailHeight) ||
 		(oldThumbnailWidth != _thumbnailWidth) ||
@@ -1397,15 +1315,8 @@ void GridWidget::reflowLayout() {
 
 void GridWidget::openTrayAtSelected() {
 	if (_selectedEntry) {
-		// A package that isn't installed has no saves or options: choosing it
-		// asks for its install instead of opening a tray
-		if (_selectedEntry->kind == GridItemInfo::kKindGet) {
-			sendCommand(kInstallPackageCmd, _selectedEntry->entryID);
-			return;
-		}
 		GridItemTray *tray = new GridItemTray(this, _x + _selectedEntry->x - _gridXSpacing / 3, _y + _selectedEntry->y + _selectedEntry->h - (int)_scrollPos,
-								_gridItemWidth + 2 * (_gridXSpacing / 3), _trayHeight, _selectedEntry->entryID, this,
-								_selectedEntry->kind == GridItemInfo::kKindUpdate);
+								_gridItemWidth + 2 * (_gridXSpacing / 3), _trayHeight, _selectedEntry->entryID, this);
 		tray->enableLoadButton(_selectedEntry->canLoadGame);
 
 		tray->runModal();
@@ -1457,94 +1368,6 @@ void GridWidget::setSelected(int id) {
 			break;
 		}
 	}
-}
-
-bool GridWidget::handleKeyDown(Common::KeyState state) {
-	if (!isEnabled() || (state.flags & (Common::KBD_SHIFT | Common::KBD_CTRL | Common::KBD_ALT | Common::KBD_META)))
-		return false;
-
-	if (state.keycode == Common::KEYCODE_RETURN || state.keycode == Common::KEYCODE_KP_ENTER) {
-		if (!_selectedEntry)
-			return false;
-		// Return opens the selected entry's tray, as a click does, so that its
-		// saves and options can be reached from the keyboard too; the tray's
-		// Play starts it
-		draw();
-		openTrayAtSelected();
-		sendCommand(kItemClicked, _selectedEntry ? _selectedEntry->entryID : 0);
-		return true;
-	}
-
-	bool left = state.keycode == Common::KEYCODE_LEFT;
-	bool right = state.keycode == Common::KEYCODE_RIGHT;
-	const bool up = state.keycode == Common::KEYCODE_UP;
-	const bool down = state.keycode == Common::KEYCODE_DOWN;
-	if (!left && !right && !up && !down)
-		return false;
-	if (g_gui.useRTL())
-		SWAP(left, right);
-
-	// With nothing selected, any arrow selects the first entry
-	GridItemInfo *next = nullptr;
-	if (!_selectedEntry) {
-		for (uint i = 0; i < _sortedEntryList.size() && !next; ++i) {
-			if (!_sortedEntryList[i]->isHeader)
-				next = _sortedEntryList[i];
-		}
-	} else {
-		const GridItemInfo *cur = _selectedEntry;
-		for (uint i = 0; i < _sortedEntryList.size(); ++i) {
-			GridItemInfo *e = _sortedEntryList[i];
-			if (e->isHeader || e == cur)
-				continue;
-
-			if (left || right) {
-				// Along the row, the neighbouring entry
-				if (e->y != cur->y || (left ? e->x >= cur->x : e->x <= cur->x))
-					continue;
-				if (!next || (left ? e->x > next->x : e->x < next->x))
-					next = e;
-			} else {
-				// Across rows, the nearest row, then the entry nearest in x
-				if (up ? e->y >= cur->y : e->y <= cur->y)
-					continue;
-				if (!next) {
-					next = e;
-					continue;
-				}
-				const bool nearerRow = up ? e->y > next->y : e->y < next->y;
-				const bool sameRow = e->y == next->y;
-				if (nearerRow || (sameRow && ABS(e->x - cur->x) < ABS(next->x - cur->x)))
-					next = e;
-			}
-		}
-	}
-
-	// At the grid's edge, hand the key on, so that the focus can leave it
-	if (!next)
-		return false;
-
-	_selectedEntry = next;
-	clearSelection();
-	markSelectedItem(next->entryID, true);
-	_lastSelectedEntryID = next->entryID;
-	scrollToEntry(next->entryID, false);
-	markAsDirty();
-	return true;
-}
-
-Common::Rect GridWidget::getNavigationRect() const {
-	// The arrow keys leave the grid from its selected entry, when it is in view
-	Common::Rect r = Widget::getNavigationRect();
-	if (!_selectedEntry)
-		return r;
-
-	const int left = r.left + _selectedEntry->x;
-	const int top = r.top + _selectedEntry->y - (int)_scrollPos;
-	const Common::Rect entry(left, top, left + _selectedEntry->w, top + _selectedEntry->h);
-	if (!r.contains(entry))
-		return r;
-	return entry;
 }
 
 void GridWidget::markSelectedItem(int entryID, bool state) {
