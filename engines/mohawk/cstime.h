@@ -142,6 +142,7 @@ public:
 	Sound *_sound;
 	CSTimeGraphics *_gfx;
 	bool _needsUpdate;
+	bool _showHotspots;
 
 	CSTimeView *getView() { return _view; }
 	CSTimeCase *getCase() { return _case; }

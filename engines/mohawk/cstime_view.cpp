@@ -220,8 +220,10 @@ void CSTimeView::dragFeature(NewFeature *feature, Common::Point pos, uint mode, 
 }
 
 void CSTimeView::finishDraw() {
-	// TODO: This is a kinda stupid hack, here just for debugging.
-	((MohawkEngine_CSTime *)_vm)->getCase()->getCurrScene()->drawHotspots();
+	// Debug: Show hotspot rects
+	MohawkEngine_CSTime *vm = (MohawkEngine_CSTime *)_vm;
+	if (vm->_showHotspots)
+		vm->getCase()->getCurrScene()->drawHotspots();
 }
 
 CSTimeModule::CSTimeModule(MohawkEngine_CSTime *vm) : _vm(vm) {
