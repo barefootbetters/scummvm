@@ -28,12 +28,17 @@
 #include "mohawk/cursors.h"
 #include "mohawk/video.h"
 
+#include "backends/keymapper/action.h"
+#include "backends/keymapper/keymap.h"
+#include "backends/keymapper/standard-actions.h"
+
 #include "common/config-manager.h"
 #include "common/error.h"
 #include "common/events.h"
 #include "common/fs.h"
 #include "common/textconsole.h"
 #include "common/system.h"
+#include "common/translation.h"
 
 namespace Mohawk {
 
@@ -69,6 +74,47 @@ MohawkEngine_CSTime::~MohawkEngine_CSTime() {
 	delete _video;
 	delete _gfx;
 	delete _rnd;
+}
+
+Common::KeymapArray MohawkEngine_CSTime::initKeymaps(const char *target) {
+	using namespace Common;
+
+	Keymap *engineKeyMap = new Keymap(Keymap::kKeymapTypeGame, "cstime", "Where in Time is Carmen Sandiego?");
+
+	engineKeyMap->setPartialMatchAllowed(false);
+
+	// The game reads only the mouse buttons and the space bar. No direction
+	// is bound, so a gamepad's or a TV remote's D-pad moves the virtual mouse.
+	Action *act;
+
+	act = new Action(kStandardActionLeftClick, _("Left click"));
+	act->setLeftClickEvent();
+	act->addDefaultInputMapping("MOUSE_LEFT");
+	act->addDefaultInputMapping("JOY_A");
+	// The D-pad's center button, a TV remote's OK.
+	act->addDefaultInputMapping("JOY_CENTER");
+	engineKeyMap->addAction(act);
+
+	act = new Action(kStandardActionRightClick, _("Right click"));
+	act->setRightClickEvent();
+	act->addDefaultInputMapping("MOUSE_RIGHT");
+	act->addDefaultInputMapping("JOY_B");
+	engineKeyMap->addAction(act);
+
+	// The original cuts a speech line short with a right click, so Skip
+	// sends one.
+	act = new Action(kStandardActionSkip, _("Skip"));
+	act->setRightClickEvent();
+	act->addDefaultInputMapping("ESCAPE");
+	act->addDefaultInputMapping("JOY_Y");
+	engineKeyMap->addAction(act);
+
+	act = new Action(kStandardActionPause, _("Pause"));
+	act->setKeyEvent(KeyState(KEYCODE_SPACE, ' '));
+	act->addDefaultInputMapping("SPACE");
+	engineKeyMap->addAction(act);
+
+	return Keymap::arrayOf(engineKeyMap);
 }
 
 Common::Error MohawkEngine_CSTime::run() {

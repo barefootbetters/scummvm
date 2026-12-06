@@ -277,6 +277,11 @@ Common::KeymapArray MohawkMetaEngine::initKeymaps(const char *target) const {
 		return Mohawk::MohawkEngine_Riven::initKeymaps(target);
 	}
 #endif
+#ifdef ENABLE_CSTIME
+	if (gameId == "cstime") {
+		return Mohawk::MohawkEngine_CSTime::initKeymaps(target);
+	}
+#endif
 
 	return AdvancedMetaEngine::initKeymaps(target);
 }
