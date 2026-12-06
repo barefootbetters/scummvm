@@ -278,6 +278,10 @@ Common::KeymapArray MohawkMetaEngine::initKeymaps(const char *target) const {
 	}
 #endif
 
+	// Every other game this engine runs is a Living Books game.
+	if (gameId != "cstime")
+		return Mohawk::MohawkEngine_LivingBooks::initKeymaps(target);
+
 	return AdvancedMetaEngine::initKeymaps(target);
 }
 
