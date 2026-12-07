@@ -104,6 +104,19 @@ static Common::U32String nameString(const Common::U32String &scummvmString, cons
 	return Common::U32String::format(appFormat, appName.c_str());
 }
 
+// The title under a cover in the grid. ScummVM shows the game's description,
+// which detection writes as its name plus "(extra/platform/language)", as in
+// "Beneath a Steel Sky (v0.0372 CD/DOS)". A packaged app shows the plain name
+// instead, unless the player has renamed the game: a description that isn't
+// the name followed by a bracketed suffix is shown as it is.
+static Common::String gridTitle(const LauncherEntry &entry) {
+	if (packagedAppName().empty() || entry.title.empty())
+		return entry.description;
+	if (entry.description.hasPrefix(entry.title + " (") && entry.description.hasSuffix(")"))
+		return entry.title;
+	return entry.description;
+}
+
 enum {
 	kStartCmd = 'STRT',
 	kAboutCmd = 'ABOU',
@@ -1866,7 +1879,7 @@ void LauncherGrid::updateListing(int selPos) {
 		curDomain.domain->tryGetVal("guioptions", guioptions);
 		valid_path = (!curDomain.domain->tryGetVal("path", path) || !Common::FSNode(Common::Path::fromConfig(path)).isDirectory()) ? false : true;
 		canLoad = !Common::checkGameGUIOption(GUIO_NOLAUNCHLOAD, guioptions);
-		gridList.push_back(GridItemInfo(k++, engineid, gameid, curDomain.description, curDomain.title, extra, Common::parseLanguage(language), Common::parsePlatform(platform), valid_path, canLoad));
+		gridList.push_back(GridItemInfo(k++, engineid, gameid, gridTitle(curDomain), curDomain.title, extra, Common::parseLanguage(language), Common::parsePlatform(platform), valid_path, canLoad));
 		_domains.push_back(curDomain.key);
 		_domainTitles.push_back(curDomain.description); // Store the game description (user's name for it)
 		_packageIds.push_back(Common::String());
