@@ -333,6 +333,7 @@ bool Dialog::moveFocus(FocusDirection direction) {
 			return false;
 		setFocusWidget(w, true);
 		scrollWidgetIntoView(w);
+		g_gui.playUiSound(GuiManager::kUiSoundTick);
 		return true;
 	}
 
@@ -382,6 +383,8 @@ bool Dialog::moveFocus(FocusDirection direction) {
 
 	setFocusWidget(best, true);
 	scrollWidgetIntoView(best);
+	// The same tick as between the grid's tiles
+	g_gui.playUiSound(GuiManager::kUiSoundTick);
 	return true;
 }
 

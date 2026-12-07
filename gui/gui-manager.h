@@ -30,6 +30,9 @@
 #include "common/mutex.h"
 #include "common/path.h"
 #include "common/printman.h"
+#include "common/array.h"
+
+#include "audio/mixer.h"
 
 #include "gui/ThemeEngine.h"
 #include "gui/widget.h"
@@ -163,6 +166,20 @@ public:
 	 */
 	void setExtraIconsDirectory(const Common::Path &dir) { _extraIconsDir = dir; }
 
+	/** The GUI's own sounds */
+	enum UiSound {
+		kUiSoundTick,	///< The arrow keys moved the focus or the selection
+		kUiSoundCount
+	};
+
+	/**
+	 * Play one of the GUI's own sounds, if "gui_sounds" is on and its file
+	 * (tvapp-ui-<name>.wav, which the packaged TV build ships) is on
+	 * SearchMan; otherwise do nothing. A sound replaces the same sound still
+	 * playing, so a held arrow key doesn't stack them.
+	 */
+	void playUiSound(UiSound sound);
+
 	void displayTopDialogOnly(bool mode);
 
 	Graphics::MacWindowManager *getWM();
@@ -222,6 +239,11 @@ protected:
 	// which decides what the Select action acts on, and what its press did
 	bool _pointerMovedSinceNavigation;
 	bool _selectClicked;
+
+	// Each UI sound's file, read once; empty when it isn't there
+	Common::Array<byte> _uiSoundData[kUiSoundCount];
+	bool _uiSoundLoaded[kUiSoundCount];
+	Audio::SoundHandle _uiSoundHandles[kUiSoundCount];
 
 	struct TooltipData {
 		TooltipData() : x(-1), y(-1), wdg(nullptr) { time = 0; }

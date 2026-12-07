@@ -1530,6 +1530,7 @@ bool GridWidget::handleKeyDown(Common::KeyState state) {
 	_lastSelectedEntryID = next->entryID;
 	scrollToEntry(next->entryID, false);
 	markAsDirty();
+	g_gui.playUiSound(GuiManager::kUiSoundTick);
 	return true;
 }
 

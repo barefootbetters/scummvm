@@ -1020,6 +1020,11 @@
 						type = 'Checkbox'
 				/>
 			</layout>
+			<layout type = 'horizontal' padding = '0, 0, 0, 0' spacing = '6' align = 'center'>
+				<widget name = 'GuiSounds'
+						type = 'Checkbox'
+				/>
+			</layout>
 			<widget name = 'UpdateIconsButton'
 					type = 'Button'
 			/>

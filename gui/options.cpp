@@ -36,6 +36,7 @@
 
 #include "common/fs.h"
 #include "common/config-manager.h"
+#include "common/file.h"
 #include "common/gui_options.h"
 #include "common/rendermode.h"
 #include "common/rotationmode.h"
@@ -2217,6 +2218,7 @@ GlobalOptionsDialog::GlobalOptionsDialog(LauncherDialog *launcher)
 	_useSystemDialogsCheckbox = nullptr;
 	_guiReturnToLauncherAtExit = nullptr;
 	_guiConfirmExit = nullptr;
+	_guiSounds = nullptr;
 	_guiDisableBDFScaling = nullptr;
 	_guiKineticScrolling = nullptr;
 
@@ -2693,6 +2695,16 @@ void GlobalOptionsDialog::addGUIControls(GuiObject *boss, const Common::String &
 	);
 
 	_guiConfirmExit->setState(ConfMan.getBool("confirm_exit", _domain));
+
+	// Only a build that ships the GUI's sounds offers to switch them off
+	if (Common::File::exists("tvapp-ui-tick.wav")) {
+		_guiSounds = new CheckboxWidget(boss, prefix + "GuiSounds",
+			_("Play sounds in the menus"),
+			_("Play a short sound as the arrow keys move between games and buttons.")
+		);
+
+		_guiSounds->setState(ConfMan.getBool("gui_sounds", _domain));
+	}
 
 	_guiDisableBDFScaling = new CheckboxWidget(boss, prefix + "DisableBDFScaling",
 		_("Disable fixed font scaling"),
@@ -3174,6 +3186,10 @@ void GlobalOptionsDialog::apply() {
 
 	if (_guiConfirmExit) {
 		ConfMan.setBool("confirm_exit", _guiConfirmExit->getState(), _domain);
+	}
+
+	if (_guiSounds) {
+		ConfMan.setBool("gui_sounds", _guiSounds->getState(), _domain);
 	}
 
 	if (_guiDisableBDFScaling) {

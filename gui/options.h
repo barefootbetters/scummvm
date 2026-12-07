@@ -319,6 +319,7 @@ protected:
 	CheckboxWidget *_useSystemDialogsCheckbox;
 	CheckboxWidget *_guiReturnToLauncherAtExit;
 	CheckboxWidget *_guiConfirmExit;
+	CheckboxWidget *_guiSounds;
 	CheckboxWidget *_guiDisableBDFScaling;
 	CheckboxWidget *_guiKineticScrolling;
 

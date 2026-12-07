@@ -41,6 +41,13 @@
 #include "graphics/cursorman.h"
 #include "graphics/macgui/macwindowmanager.h"
 
+#include "audio/audiostream.h"
+#include "audio/decoders/wave.h"
+
+#include "common/debug.h"
+#include "common/file.h"
+#include "common/memstream.h"
+
 namespace Common {
 DECLARE_SINGLETON(GUI::GuiManager);
 }
@@ -73,6 +80,9 @@ GuiManager::GuiManager() : CommandSender(nullptr), _redrawStatus(kRedrawDisabled
 	_iconsSetChanged = false;
 
 	_displayTopDialogOnly = false;
+
+	for (int i = 0; i < kUiSoundCount; ++i)
+		_uiSoundLoaded[i] = false;
 
 	// Clear the cursor
 	memset(_cursor, 0xFF, sizeof(_cursor));
@@ -109,6 +119,50 @@ GuiManager::GuiManager() : CommandSender(nullptr), _redrawStatus(kRedrawDisabled
 GuiManager::~GuiManager() {
 	delete _theme;
 	delete _wm;
+}
+
+void GuiManager::playUiSound(UiSound sound) {
+	static const char *const files[kUiSoundCount] = {
+		"tvapp-ui-tick.wav"
+	};
+
+	if (sound < 0 || sound >= kUiSoundCount || !ConfMan.getBool("gui_sounds"))
+		return;
+
+	Audio::Mixer *mixer = _system->getMixer();
+	if (!mixer || !mixer->isReady())
+		return;
+
+	// Read the file the first time only; a build without it tries once
+	Common::Array<byte> &data = _uiSoundData[sound];
+	if (!_uiSoundLoaded[sound]) {
+		_uiSoundLoaded[sound] = true;
+		Common::File file;
+		if (file.open(files[sound]) && file.size() > 0) {
+			data.resize(file.size());
+			if (file.read(data.data(), data.size()) != data.size())
+				data.clear();
+		}
+		if (data.empty())
+			debug(1, "GUI: %s isn't there, so that UI sound stays silent", files[sound]);
+	}
+	if (data.empty())
+		return;
+
+	// The stream owns a copy of the few kilobytes, so nothing it reads can
+	// go away while the mixer still plays it
+	byte *copy = (byte *)malloc(data.size());
+	if (!copy)
+		return;
+	memcpy(copy, data.data(), data.size());
+	Audio::SeekableAudioStream *stream = Audio::makeWAVStream(
+		new Common::MemoryReadStream(copy, data.size(), DisposeAfterUse::YES), DisposeAfterUse::YES);
+	if (!stream)
+		return;
+
+	mixer->stopHandle(_uiSoundHandles[sound]);
+	mixer->playStream(Audio::Mixer::kSFXSoundType, &_uiSoundHandles[sound], stream);
+	debug(5, "GUI: playing %s", files[sound]);
 }
 
 void GuiManager::initIconsSet() {
