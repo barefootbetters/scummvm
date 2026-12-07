@@ -27,6 +27,7 @@
 #include "common/config-manager.h"
 #include "common/error.h"
 #include "common/events.h"
+#include "common/translation.h"
 #include "common/fs.h"
 #include "common/archive.h"
 #include "common/textconsole.h"
@@ -36,6 +37,10 @@
 #include "graphics/paletteman.h"
 
 #include "engines/util.h"
+
+#include "backends/keymapper/action.h"
+#include "backends/keymapper/keymap.h"
+#include "backends/keymapper/standard-actions.h"
 
 #include "gui/message.h"
 
@@ -112,6 +117,40 @@ MohawkEngine_LivingBooks::~MohawkEngine_LivingBooks() {
 	delete _gfx;
 	delete _rnd;
 	_bookInfoFile.clear();
+}
+
+Common::KeymapArray MohawkEngine_LivingBooks::initKeymaps(const char *target) {
+	using namespace Common;
+
+	Keymap *engineKeyMap = new Keymap(Keymap::kKeymapTypeGame, "livingbooks", "Living Books");
+
+	// The books are played with the mouse alone. No direction is bound, so a
+	// gamepad's or a TV remote's D-pad moves the virtual mouse. The arrow keys
+	// still reach the game, which turns pages with them.
+	Action *act;
+
+	act = new Action(kStandardActionLeftClick, _("Left click"));
+	act->setLeftClickEvent();
+	act->addDefaultInputMapping("MOUSE_LEFT");
+	act->addDefaultInputMapping("JOY_A");
+	// The D-pad's center button, a TV remote's OK.
+	act->addDefaultInputMapping("JOY_CENTER");
+	engineKeyMap->addAction(act);
+
+	// Escape leaves the introduction for the book's menu, and otherwise
+	// stops a playing video.
+	act = new Action(kStandardActionSkip, _("Skip"));
+	act->setKeyEvent(KeyState(KEYCODE_ESCAPE, ASCII_ESCAPE));
+	act->addDefaultInputMapping("ESCAPE");
+	act->addDefaultInputMapping("JOY_Y");
+	engineKeyMap->addAction(act);
+
+	act = new Action(kStandardActionPause, _("Pause"));
+	act->setKeyEvent(KeyState(KEYCODE_SPACE, ' '));
+	act->addDefaultInputMapping("SPACE");
+	engineKeyMap->addAction(act);
+
+	return Keymap::arrayOf(engineKeyMap);
 }
 
 Common::Error MohawkEngine_LivingBooks::run() {

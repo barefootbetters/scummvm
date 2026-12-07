@@ -77,6 +77,7 @@
 #include "backends/keymapper/keymapper.h"
 #include "backends/keymapper/keymapper-defaults.h"
 #include "backends/keymapper/standard-actions.h"
+#include "backends/keymapper/virtual-mouse.h"
 
 #include "common/archive.h"
 #include "common/config-manager.h"
@@ -490,7 +491,17 @@ void OSystem_Android::initBackend() {
 
 	JNI::setReadyForEvents(true);
 
-	_eventManager = new DefaultEventManager(this);
+	DefaultEventManager *eventManager = new DefaultEventManager(this);
+	if (JNI::isTV()) {
+		// The D-pad of a TV remote is too fast to aim with even at the
+		// slowest pointer speed, so scale the whole range down and start
+		// at its slowest step, 0.1x. The default must be registered after
+		// the event manager is created, since its virtual mouse registers
+		// its own default.
+		eventManager->getVirtualMouse()->setSpeedScale(0.4f);
+		ConfMan.registerDefault("kbdmouse_speed", 0);
+	}
+	_eventManager = eventManager;
 	_audiocdManager = new DefaultAudioCDManager();
 
 	BaseBackend::initBackend();

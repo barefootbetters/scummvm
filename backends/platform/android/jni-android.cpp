@@ -91,6 +91,7 @@ jmethodID JNI::_MID_hasTextInClipboard = 0;
 jmethodID JNI::_MID_getTextFromClipboard = 0;
 jmethodID JNI::_MID_setTextInClipboard = 0;
 jmethodID JNI::_MID_isConnectionLimited = 0;
+jmethodID JNI::_MID_isTV = 0;
 jmethodID JNI::_MID_setWindowCaption = 0;
 jmethodID JNI::_MID_showVirtualKeyboard = 0;
 jmethodID JNI::_MID_showOnScreenControls = 0;
@@ -397,6 +398,21 @@ bool JNI::isConnectionLimited() {
 	}
 
 	return limited;
+}
+
+bool JNI::isTV() {
+	JNIEnv *env = JNI::getEnv();
+	bool tv = env->CallBooleanMethod(_jobj, _MID_isTV);
+
+	if (env->ExceptionCheck()) {
+		LOGE("Failed to check whether the device is a TV");
+
+		env->ExceptionDescribe();
+		env->ExceptionClear();
+		tv = false;
+	}
+
+	return tv;
 }
 
 void JNI::setWindowCaption(const Common::U32String &caption) {
@@ -821,6 +837,7 @@ void JNI::create(JNIEnv *env, jobject self, jobject asset_manager,
 	FIND_METHOD(, getTextFromClipboard, "()Ljava/lang/String;");
 	FIND_METHOD(, setTextInClipboard, "(Ljava/lang/String;)Z");
 	FIND_METHOD(, isConnectionLimited, "()Z");
+	FIND_METHOD(, isTV, "()Z");
 	FIND_METHOD(, setWindowCaption, "(Ljava/lang/String;)V");
 	FIND_METHOD(, showVirtualKeyboard, "(Z)V");
 	FIND_METHOD(, showOnScreenControls, "(I)V");
