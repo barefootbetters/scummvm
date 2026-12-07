@@ -46,6 +46,7 @@ import java.util.zip.ZipInputStream;
  *                             download stays as &lt;id&gt;-&lt;version&gt;.zip.part (+ .part.json)
  *   packages/&lt;id&gt;/&lt;version&gt;/  an installed package (game data only)
  *   packages/&lt;id&gt;/&lt;version&gt;.files.json  its files' paths, sizes and CRC-32s, for Verify
+ *   packages/.covers/icons/   library covers from the manifest, &lt;engineid&gt;-&lt;gameid&gt;.png (Covers)
  *   packages/installed.json   id -&gt; {version, sha256, installed}
  *   packages/pending.json     an operation for ScummVM's config, applied while the ScummVM thread is stopped
  *   packages/store.log        this store's log
@@ -259,6 +260,19 @@ final class PackageStore {
 			log("Manifest loaded from " + new URL(url).getHost() + ": " + m.entries.size() + " package(s)"
 				+ (m.problems.isEmpty() ? "" : ", skipped " + m.problems));
 			return m;
+		} finally {
+			c.disconnect();
+		}
+	}
+
+	/** Fetches a small file over HTTPS (a cover), refusing one larger than max bytes. */
+	byte[] fetchSmall(String url, long max) throws IOException, RefusedException {
+		if (!PackageManifest.isHttpsUrl(url)) {
+			throw new RefusedException("the URL must be HTTPS");
+		}
+		HttpURLConnection c = open(url);
+		try {
+			return readFully(c.getInputStream(), max);
 		} finally {
 			c.disconnect();
 		}

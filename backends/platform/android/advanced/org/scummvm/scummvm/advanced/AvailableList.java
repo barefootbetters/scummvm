@@ -13,6 +13,7 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.net.URL;
 import java.util.Arrays;
+import java.util.Map;
 
 /**
  * packages/available.json: what the library shows as Get and Update tiles.
@@ -21,13 +22,17 @@ import java.util.Arrays;
  * { "format": 1,
  *   "packages": [ { "id": "...", "title": "...", "version": "...", "size": 123,
  *                   "engineid": "...", "gameid": "...",
- *                   "kind": "get" | "update" | "installed" } ] }
+ *                   "kind": "get" | "update" | "installed",
+ *                   "cover": "&lt;sha256&gt;" } ] }
  * </pre>
  *
  * Only manifest entries with an engineid and a gameid are listed, and never
  * their URLs (which hold the tester's key). The kind is worked out against
- * installed.json. ScummVM's launcher reads the file and notices when its
- * modification time changes.
+ * installed.json. cover (optional) is the SHA-256 of the cover in
+ * packages/.covers/icons/ (Covers), written there before this file, so a new
+ * or changed cover changes this file too. ScummVM's launcher reads the file
+ * and notices when its modification time changes; a change in the covers
+ * makes it load its icons again.
  *
  * Every write goes through the synchronized methods here: one writer, each
  * write atomic (PackageStore.writeJson: temp file, sync, rename).
@@ -51,8 +56,16 @@ final class AvailableList {
 		return PackageManifest.compareVersions(version, cur.optString("version")) > 0 ? "update" : "installed";
 	}
 
-	/** Writes the file from a manifest just loaded. */
-	static synchronized void write(PackageStore store, PackageManifest manifest) throws IOException {
+	/**
+	 * Writes the file from a manifest just loaded, after bringing the covers
+	 * in line with it (outside this class's lock: a cover is a download).
+	 */
+	static void write(PackageStore store, PackageManifest manifest) throws IOException {
+		writeList(store, manifest, Covers.sync(store, manifest));
+	}
+
+	private static synchronized void writeList(PackageStore store, PackageManifest manifest, Map<String, String> covers)
+		throws IOException {
 		JSONObject installed = store.readInstalled();
 		JSONArray list = new JSONArray();
 		int get = 0, update = 0;
@@ -70,6 +83,9 @@ final class AvailableList {
 				o.put("gameid", e.gameId);
 				String k = kind(installed, e.id, e.version);
 				o.put("kind", k);
+				if (covers.containsKey(e.id)) {
+					o.put("cover", covers.get(e.id));
+				}
 				get += "get".equals(k) ? 1 : 0;
 				update += "update".equals(k) ? 1 : 0;
 				list.put(o);
