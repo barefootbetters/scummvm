@@ -655,7 +655,26 @@ extern "C" int scummvm_main(int argc, const char * const argv[]) {
 
 		bool cancelled = false;
 
-		if (!ConfMan.getGameDomains().empty()) {
+		// A packaged app built from this source can set the config key
+		// "app_name" (see gui/launcher.cpp). It never had the old file access
+		// system, so the "new version" notice below doesn't apply to it: it
+		// shows a short welcome with the steps to add a game instead.
+		const Common::String appName = ConfMan.get("app_name");
+		if (!appName.empty()) {
+			const Common::U32String addFolder = Common::U32String("<") + _("Add a new folder") + Common::U32String(">");
+			GUI::MessageDialog alert(Common::U32String::format(_(
+				// I18N: %s is the app's name. Each %S is <Add a new folder>, as translated in backends/fs/android/android-saf-fs.h
+				"Welcome to %s!\n"
+				"\n"
+				"To add a game:\n"
+				"\n"
+				"  1. Select Add Game..., then Go Up until you see %S.\n"
+				"  2. Open %S, find the folder that holds your games, select Use this folder, then Allow.\n"
+				"  3. Open that folder in the list, select your game's folder, then select Choose."
+				), appName.c_str(), addFolder.c_str(), addFolder.c_str()),
+				_("OK"), Common::U32String(), Graphics::kTextAlignLeft);
+			alert.runModal();
+		} else if (!ConfMan.getGameDomains().empty()) {
 			GUI::MessageDialog alert(_(
 				// I18N: <Add a new folder> must match the translation done in backends/fs/android/android-saf-fs.h
 				"In this new version of ScummVM for Android, significant changes were made to "
