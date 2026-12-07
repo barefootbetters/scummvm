@@ -85,13 +85,14 @@ static Common::String packagedAppName() {
 	return ConfMan.get("app_name");
 }
 
-// The version line under the launcher logo.
+// The version line under the launcher logo. A packaged app leaves it blank:
+// its logo already names it, and its About dialog carries the ScummVM credit
+// and version.
 static Common::U32String launcherVersionLine() {
 	const Common::String appName = packagedAppName();
 	if (appName.empty())
 		return Common::U32String(gScummVMFullVersion);
-	// I18N: The version line of a packaged app built on ScummVM. The first %s is the app's name, the second ScummVM's version
-	return Common::U32String::format(_("%s, powered by ScummVM %s"), appName.c_str(), gScummVMVersion);
+	return Common::U32String();
 }
 
 // A string that names ScummVM: ScummVM's own when no app name is set, else
