@@ -22,6 +22,7 @@
 #include "common/events.h"
 #include "engines/engine.h"
 #include "common/translation.h"
+#include "common/fs.h"
 #include "common/zip-set.h"
 #include "gui/EventRecorder.h"
 
@@ -122,6 +123,12 @@ void GuiManager::initIconsSet() {
 #else
 	_iconsSetChanged = Common::generateZipSet(_iconsSet, "gui-icons.dat", "gui-icons*.dat");
 #endif
+
+	// Above the packs (priority 0), so its icons replace theirs
+	if (!_extraIconsDir.empty() && Common::FSNode(_extraIconsDir).isDirectory()) {
+		_iconsSet.addDirectory("extra-icons", _extraIconsDir, 1, 2);
+		_iconsSetChanged = true;
+	}
 }
 
 void GuiManager::computeScaleFactor() {

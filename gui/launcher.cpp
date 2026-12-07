@@ -1919,11 +1919,40 @@ static Common::String availableStamp() {
 								  (unsigned long long)st.st_ino, (long long)st.st_size);
 }
 
+// The covers the package store keeps (Covers.java), in packages/.covers/icons/:
+// the icon set searches them before its packs. stamp is the covers that
+// available.json lists; the icons are loaded again when it changes, and the
+// launcher is rebuilt with them (kIconsSetLoadedCmd)
+static void loadPackageCovers(const Common::String &stamp) {
+	static bool dirSet = false;
+	static Common::String loaded;
+	const Common::Path dir(packagesFolder() + ".covers/", '/');
+	if (!dirSet) {
+		// The first listing: the folder can hold covers from an earlier run
+		// even when there's no available.json (a revoked key keeps the games)
+		dirSet = true;
+		loaded = stamp;
+		g_gui.setExtraIconsDirectory(dir);
+		if (Common::FSNode(dir).isDirectory()) {
+			debug(1, "WP-145: loading the package covers");
+			g_gui.initIconsSet();
+		}
+		return;
+	}
+	if (stamp != loaded) {
+		loaded = stamp;
+		debug(1, "WP-145: the package covers changed; loading the icons again");
+		g_gui.initIconsSet();
+	}
+}
+
 void LauncherGrid::addPackageTiles(Common::Array<LauncherEntry> &domainList, Common::Array<GridItemInfo> &gridList,
 								   const Common::StringArray &paths) {
 	_availableStamp = availableStamp();
-	if (_availableStamp.empty())
+	if (_availableStamp.empty()) {
+		loadPackageCovers(Common::String());
 		return;
+	}
 	const Common::String folder = packagesFolder();
 	Common::FSNode node(Common::Path(folder + "available.json", '/'));
 	Common::SeekableReadStream *stream = node.createReadStream();
@@ -1940,10 +1969,13 @@ void LauncherGrid::addPackageTiles(Common::Array<LauncherEntry> &domainList, Com
 	}
 	const Common::JSONArray &list = root->asObject()["packages"]->asArray();
 	int added = 0, updates = 0;
+	Common::String covers;
 	for (uint i = 0; i < list.size(); ++i) {
 		if (!list[i]->isObject())
 			continue;
 		const Common::JSONObject &o = list[i]->asObject();
+		if (o.contains("id") && o["id"]->isString() && o.contains("cover") && o["cover"]->isString())
+			covers += o["id"]->asString() + ":" + o["cover"]->asString() + ";";
 		Common::String fields[5];
 		const char *const names[5] = { "id", "title", "engineid", "gameid", "kind" };
 		bool ok = true;
@@ -1984,6 +2016,7 @@ void LauncherGrid::addPackageTiles(Common::Array<LauncherEntry> &domainList, Com
 	}
 	delete root;
 	debug(1, "WP-145: %d package tile(s) to get, %d game(s) to update", added, updates);
+	loadPackageCovers(covers);
 }
 #endif
 

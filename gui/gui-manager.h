@@ -28,6 +28,7 @@
 #include "common/str.h"
 #include "common/list.h"
 #include "common/mutex.h"
+#include "common/path.h"
 #include "common/printman.h"
 
 #include "gui/ThemeEngine.h"
@@ -154,6 +155,14 @@ public:
 
 	void initIconsSet();
 
+	/**
+	 * A folder of loose icons (icons/<engineid>-<gameid>.png) that the icon
+	 * set searches before every icon pack, or an empty path for none. Takes
+	 * effect at the next initIconsSet(). The Android test build points it at
+	 * the covers its package store keeps.
+	 */
+	void setExtraIconsDirectory(const Common::Path &dir) { _extraIconsDir = dir; }
+
 	void displayTopDialogOnly(bool mode);
 
 	Graphics::MacWindowManager *getWM();
@@ -195,6 +204,7 @@ protected:
 	Common::Mutex _iconsMutex;
 	Common::SearchSet _iconsSet;
 	bool _iconsSetChanged;
+	Common::Path _extraIconsDir;
 
 	Graphics::MacWindowManager *_wm = nullptr;
 
