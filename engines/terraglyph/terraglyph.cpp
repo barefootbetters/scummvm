@@ -1508,7 +1508,7 @@ void TerraglyphEngine::checkMusicFade() {
 	// The steps: down to 90 every 2 ticks from 100, then up to 100 every 4,
 	// down again, cut short by up every 3, and down from 90 (already there).
 	_sound->cancelMusicFade();
-	_sound->fadeMusic(90, 2, false);
+	_sound->fadeMusic(80, 2, false);
 	debugC(3, kDebugScript, "fade check down 90/2:%s", changes(30).c_str());
 	_sound->fadeMusic(100, 4, true);
 	debugC(3, kDebugScript, "fade check up 100/4:%s", changes(50).c_str());
