@@ -36,7 +36,6 @@
 
 #include "common/fs.h"
 #include "common/config-manager.h"
-#include "common/file.h"
 #include "common/gui_options.h"
 #include "common/rendermode.h"
 #include "common/rotationmode.h"
@@ -2696,8 +2695,12 @@ void GlobalOptionsDialog::addGUIControls(GuiObject *boss, const Common::String &
 
 	_guiConfirmExit->setState(ConfMan.getBool("confirm_exit", _domain));
 
-	// Only a build that ships the GUI's sounds offers to switch them off
-	if (Common::File::exists("tvapp-ui-tick.wav")) {
+	// Only a build that ships the GUI's sounds offers to switch them off, and
+	// only with a theme that places the switch: a widget the theme doesn't
+	// place stops ScummVM with an error
+	int16 guiSoundsX, guiSoundsY, guiSoundsW, guiSoundsH;
+	if (GuiManager::hasUiSound(GuiManager::kUiSoundTick) &&
+			g_gui.xmlEval()->getWidgetData(prefix + "GuiSounds", guiSoundsX, guiSoundsY, guiSoundsW, guiSoundsH)) {
 		_guiSounds = new CheckboxWidget(boss, prefix + "GuiSounds",
 			_("Play sounds in the menus"),
 			_("Play a short sound as the arrow keys move between games and buttons.")

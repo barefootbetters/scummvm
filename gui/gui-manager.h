@@ -180,6 +180,9 @@ public:
 	 */
 	void playUiSound(UiSound sound);
 
+	/** Whether this build ships the given UI sound's file */
+	static bool hasUiSound(UiSound sound);
+
 	void displayTopDialogOnly(bool mode);
 
 	Graphics::MacWindowManager *getWM();

@@ -121,11 +121,33 @@ GuiManager::~GuiManager() {
 	delete _wm;
 }
 
-void GuiManager::playUiSound(UiSound sound) {
-	static const char *const files[kUiSoundCount] = {
-		"tvapp-ui-tick.wav"
-	};
+static const char *const uiSoundFiles[GuiManager::kUiSoundCount] = {
+	"tvapp-ui-tick.wav"
+};
 
+// A packaged build's assets are system archives, always on SearchMan. A
+// desktop preview passes them as extrapath instead, which SearchMan only
+// gains when a game starts, so the launcher looks there itself.
+static Common::SeekableReadStream *openUiSoundFile(GuiManager::UiSound sound) {
+	const char *name = uiSoundFiles[sound];
+	Common::SeekableReadStream *stream = SearchMan.createReadStreamForMember(name);
+	if (!stream && ConfMan.hasKey("extrapath")) {
+		Common::FSNode node = Common::FSNode(ConfMan.getPath("extrapath")).getChild(name);
+		if (node.exists() && !node.isDirectory())
+			stream = node.createReadStream();
+	}
+	return stream;
+}
+
+bool GuiManager::hasUiSound(UiSound sound) {
+	if (sound < 0 || sound >= kUiSoundCount)
+		return false;
+	Common::SeekableReadStream *stream = openUiSoundFile(sound);
+	delete stream;
+	return stream != nullptr;
+}
+
+void GuiManager::playUiSound(UiSound sound) {
 	if (sound < 0 || sound >= kUiSoundCount || !ConfMan.getBool("gui_sounds"))
 		return;
 
@@ -137,14 +159,15 @@ void GuiManager::playUiSound(UiSound sound) {
 	Common::Array<byte> &data = _uiSoundData[sound];
 	if (!_uiSoundLoaded[sound]) {
 		_uiSoundLoaded[sound] = true;
-		Common::File file;
-		if (file.open(files[sound]) && file.size() > 0) {
-			data.resize(file.size());
-			if (file.read(data.data(), data.size()) != data.size())
+		Common::SeekableReadStream *file = openUiSoundFile(sound);
+		if (file && file->size() > 0) {
+			data.resize(file->size());
+			if (file->read(data.data(), data.size()) != data.size())
 				data.clear();
 		}
+		delete file;
 		if (data.empty())
-			debug(1, "GUI: %s isn't there, so that UI sound stays silent", files[sound]);
+			debug(1, "GUI: %s isn't there, so that UI sound stays silent", uiSoundFiles[sound]);
 	}
 	if (data.empty())
 		return;
@@ -162,7 +185,7 @@ void GuiManager::playUiSound(UiSound sound) {
 
 	mixer->stopHandle(_uiSoundHandles[sound]);
 	mixer->playStream(Audio::Mixer::kSFXSoundType, &_uiSoundHandles[sound], stream);
-	debug(5, "GUI: playing %s", files[sound]);
+	debug(5, "GUI: playing %s", uiSoundFiles[sound]);
 }
 
 void GuiManager::initIconsSet() {
