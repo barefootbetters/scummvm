@@ -26,9 +26,8 @@
 
 namespace Terraglyph {
 
-// Debug channels. The names are fixed by the project's integration contract
-// (docs/02-SCUMMVM-INTEGRATION.md, section 9) so that analysis notes and
-// debugC() calls use the same vocabulary.
+// Debug channels, named so that analysis notes and debugC() calls use the
+// same vocabulary.
 enum TerraglyphDebugChannels {
 	kDebugResource = 1, // archive and file loading (TGIFILE.ART, MMFW)
 	kDebugGraphics,     // cel decoding and rendering
@@ -39,7 +38,7 @@ enum TerraglyphDebugChannels {
 
 // Engine generations. The three generations share one code lineage but use
 // different archive, config and video formats, so the engine dispatches on
-// this value (docs/02-SCUMMVM-INTEGRATION.md, section 3).
+// this value.
 enum TerraglyphGeneration {
 	kGen1 = 1, // Showdown, Phantom: TGIFILE.ART, object.ini, .dat audio
 	kGen2 = 2, // Jinx, Activity Challenge: MMFW archives (.MMF, .MMA, .MMP, .mms)
