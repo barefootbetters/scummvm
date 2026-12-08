@@ -189,6 +189,14 @@ public:
 	 */
 	virtual Common::Rect getNavigationRect() const;
 
+	/**
+	 * The area the arrow keys aim at when the focus comes to this widget from
+	 * another, in screen coordinates. By default, the same as
+	 * getNavigationRect(); a widget that leaves from a part of itself, such
+	 * as the grid's selected entry, is still entered as a whole.
+	 */
+	virtual Common::Rect getNavigationTargetRect() const { return getNavigationRect(); }
+
 	/** Whether the focus came from the arrow keys rather than a click. */
 	bool hasFocusFromNavigation() const { return _hasFocus && _focusFromNavigation; }
 
