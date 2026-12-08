@@ -44,6 +44,76 @@ enum {
 	kHelpCmd = 'Help',
 };
 
+namespace {
+
+/**
+ * The browser's file list. In a directory browser the files are shown but
+ * can't be chosen, so the arrow keys skip them, the list's arrow focus always
+ * shows on a directory when there is one, and leaving the list with the
+ * arrows drops the selection: Choose then takes the directory whose path is
+ * shown. Without
+ * this, the arrows could never leave a list that ends in a file, and a remote
+ * could never reach the buttons.
+ */
+class BrowserListWidget : public ListWidget {
+public:
+	BrowserListWidget(Dialog *boss, const Common::String &name, bool dirBrowser)
+		: ListWidget(boss, name), _dirBrowser(dirBrowser) {}
+
+	/** Show a new listing, with which of its rows can be selected */
+	void setListing(const Common::U32StringArray &list, const Common::Array<bool> &selectable) {
+		_selectable = selectable;
+		setList(list);
+		scrollTo(0);
+		selectForNavigation();
+	}
+
+	bool handleKeyDown(Common::KeyState state) override {
+		if (ListWidget::handleKeyDown(state))
+			return true;
+
+		// The list handed the arrow on, and the dialog moves the focus out
+		if (_dirBrowser && (state.keycode == Common::KEYCODE_UP || state.keycode == Common::KEYCODE_DOWN))
+			setSelected(-1);
+		return false;
+	}
+
+protected:
+	void receivedFocusWidget() override {
+		ListWidget::receivedFocusWidget();
+		selectForNavigation();
+	}
+
+	/**
+	 * With the focus from the arrow keys and nothing selected, as on arriving
+	 * or after a new listing, select the first directory, so that the focus
+	 * shows and Return opens it. A click selects for itself. The browser's list
+	 * is never filtered, so a row is its own data index.
+	 */
+	void selectForNavigation() {
+		if (!_dirBrowser || !hasFocusFromNavigation() || _selectedItem >= 0)
+			return;
+
+		int item = findSelectableItem(0, 1);
+		if (item < 0)
+			return;
+		_selectedItem = item;
+		markSelectedItem(item, true);
+		scrollToCurrent();
+		sendCommand(kListSelectionChangedCmd, item);
+	}
+
+	bool isItemSelectable(int item) const override {
+		return item < 0 || item >= (int)_selectable.size() || _selectable[item];
+	}
+
+private:
+	bool _dirBrowser;
+	Common::Array<bool> _selectable;
+};
+
+} // End of anonymous namespace
+
 /* We want to use this as a general directory selector at some point... possible uses
  * - to select the data dir for a game
  * - to select the place where save games are stored
@@ -67,7 +137,7 @@ BrowserDialog::BrowserDialog(const Common::U32String &title, bool dirBrowser)
 	_currentPath = new EditTextWidget(this, "Browser.Path", Common::U32String(), Common::U32String(), 0, kPathEditedCmd);
 
 	// Add file list
-	_fileList = new ListWidget(this, "Browser.List");
+	_fileList = new BrowserListWidget(this, "Browser.List", dirBrowser);
 	_fileList->setNumberingMode(kListNumberingOff);
 	_fileList->setEditable(false);
 
@@ -210,8 +280,11 @@ void BrowserDialog::updateListing() {
 
 	// Populate the ListWidget
 	Common::U32StringArray list;
+	Common::Array<bool> selectable;
 	Common::U32String color = ListWidget::getThemeColor(ThemeEngine::kFontColorNormal);
 	for (auto &node : _nodeContent) {
+		selectable.push_back(!_isDirBrowser || node.isDirectory());
+
 		if (_isDirBrowser) {
 			if (node.isDirectory())
 				color = ListWidget::getThemeColor(ThemeEngine::kFontColorNormal);
@@ -225,8 +298,7 @@ void BrowserDialog::updateListing() {
 			list.push_back(color + ListWidget::escapeString(Common::U32String(node.getName())));
 	}
 
-	_fileList->setList(list);
-	_fileList->scrollTo(0);
+	((BrowserListWidget *)_fileList)->setListing(list, selectable);
 
 	// Finally, redraw
 	g_gui.scheduleTopDialogRedraw();
