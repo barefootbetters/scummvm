@@ -41,6 +41,13 @@
 #include "graphics/cursorman.h"
 #include "graphics/macgui/macwindowmanager.h"
 
+#include "audio/audiostream.h"
+#include "audio/decoders/wave.h"
+
+#include "common/debug.h"
+#include "common/file.h"
+#include "common/memstream.h"
+
 namespace Common {
 DECLARE_SINGLETON(GUI::GuiManager);
 }
@@ -73,6 +80,9 @@ GuiManager::GuiManager() : CommandSender(nullptr), _redrawStatus(kRedrawDisabled
 	_iconsSetChanged = false;
 
 	_displayTopDialogOnly = false;
+
+	for (int i = 0; i < kUiSoundCount; ++i)
+		_uiSoundLoaded[i] = false;
 
 	// Clear the cursor
 	memset(_cursor, 0xFF, sizeof(_cursor));
@@ -109,6 +119,73 @@ GuiManager::GuiManager() : CommandSender(nullptr), _redrawStatus(kRedrawDisabled
 GuiManager::~GuiManager() {
 	delete _theme;
 	delete _wm;
+}
+
+static const char *const uiSoundFiles[GuiManager::kUiSoundCount] = {
+	"tvapp-ui-tick.wav"
+};
+
+// A packaged build's assets are system archives, always on SearchMan. A
+// desktop preview passes them as extrapath instead, which SearchMan only
+// gains when a game starts, so the launcher looks there itself.
+static Common::SeekableReadStream *openUiSoundFile(GuiManager::UiSound sound) {
+	const char *name = uiSoundFiles[sound];
+	Common::SeekableReadStream *stream = SearchMan.createReadStreamForMember(name);
+	if (!stream && ConfMan.hasKey("extrapath")) {
+		Common::FSNode node = Common::FSNode(ConfMan.getPath("extrapath")).getChild(name);
+		if (node.exists() && !node.isDirectory())
+			stream = node.createReadStream();
+	}
+	return stream;
+}
+
+bool GuiManager::hasUiSound(UiSound sound) {
+	if (sound < 0 || sound >= kUiSoundCount)
+		return false;
+	Common::SeekableReadStream *stream = openUiSoundFile(sound);
+	delete stream;
+	return stream != nullptr;
+}
+
+void GuiManager::playUiSound(UiSound sound) {
+	if (sound < 0 || sound >= kUiSoundCount || !ConfMan.getBool("gui_sounds"))
+		return;
+
+	Audio::Mixer *mixer = _system->getMixer();
+	if (!mixer || !mixer->isReady())
+		return;
+
+	// Read the file the first time only; a build without it tries once
+	Common::Array<byte> &data = _uiSoundData[sound];
+	if (!_uiSoundLoaded[sound]) {
+		_uiSoundLoaded[sound] = true;
+		Common::SeekableReadStream *file = openUiSoundFile(sound);
+		if (file && file->size() > 0) {
+			data.resize(file->size());
+			if (file->read(data.data(), data.size()) != data.size())
+				data.clear();
+		}
+		delete file;
+		if (data.empty())
+			debug(1, "GUI: %s isn't there, so that UI sound stays silent", uiSoundFiles[sound]);
+	}
+	if (data.empty())
+		return;
+
+	// The stream owns a copy of the few kilobytes, so nothing it reads can
+	// go away while the mixer still plays it
+	byte *copy = (byte *)malloc(data.size());
+	if (!copy)
+		return;
+	memcpy(copy, data.data(), data.size());
+	Audio::SeekableAudioStream *stream = Audio::makeWAVStream(
+		new Common::MemoryReadStream(copy, data.size(), DisposeAfterUse::YES), DisposeAfterUse::YES);
+	if (!stream)
+		return;
+
+	mixer->stopHandle(_uiSoundHandles[sound]);
+	mixer->playStream(Audio::Mixer::kSFXSoundType, &_uiSoundHandles[sound], stream);
+	debug(5, "GUI: playing %s", uiSoundFiles[sound]);
 }
 
 void GuiManager::initIconsSet() {

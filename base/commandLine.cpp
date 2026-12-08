@@ -404,6 +404,9 @@ void registerDefaults() {
 	// Open dialogs with a control focused, for devices driven by the arrows
 	// of a remote control or a gamepad
 	ConfMan.registerDefault("gui_dpad_focus", false);
+	// Play the GUI's own sounds (a tick as the arrows move the focus), for a
+	// packaged build that ships them; see GuiManager::playUiSound()
+	ConfMan.registerDefault("gui_sounds", false);
 	ConfMan.registerDefault("grid_items_per_row", 4);
 	ConfMan.registerDefault("gui_kinetic_scrolling", true);
 	// Specify threshold for scanning directories in the launcher

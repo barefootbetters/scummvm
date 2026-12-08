@@ -2217,6 +2217,7 @@ GlobalOptionsDialog::GlobalOptionsDialog(LauncherDialog *launcher)
 	_useSystemDialogsCheckbox = nullptr;
 	_guiReturnToLauncherAtExit = nullptr;
 	_guiConfirmExit = nullptr;
+	_guiSounds = nullptr;
 	_guiDisableBDFScaling = nullptr;
 	_guiKineticScrolling = nullptr;
 
@@ -2693,6 +2694,20 @@ void GlobalOptionsDialog::addGUIControls(GuiObject *boss, const Common::String &
 	);
 
 	_guiConfirmExit->setState(ConfMan.getBool("confirm_exit", _domain));
+
+	// Only a build that ships the GUI's sounds offers to switch them off, and
+	// only with a theme that places the switch: a widget the theme doesn't
+	// place stops ScummVM with an error
+	int16 guiSoundsX, guiSoundsY, guiSoundsW, guiSoundsH;
+	if (GuiManager::hasUiSound(GuiManager::kUiSoundTick) &&
+			g_gui.xmlEval()->getWidgetData(prefix + "GuiSounds", guiSoundsX, guiSoundsY, guiSoundsW, guiSoundsH)) {
+		_guiSounds = new CheckboxWidget(boss, prefix + "GuiSounds",
+			_("Play sounds in the menus"),
+			_("Play a short sound as the arrow keys move between games and buttons.")
+		);
+
+		_guiSounds->setState(ConfMan.getBool("gui_sounds", _domain));
+	}
 
 	_guiDisableBDFScaling = new CheckboxWidget(boss, prefix + "DisableBDFScaling",
 		_("Disable fixed font scaling"),
@@ -3174,6 +3189,10 @@ void GlobalOptionsDialog::apply() {
 
 	if (_guiConfirmExit) {
 		ConfMan.setBool("confirm_exit", _guiConfirmExit->getState(), _domain);
+	}
+
+	if (_guiSounds) {
+		ConfMan.setBool("gui_sounds", _guiSounds->getState(), _domain);
 	}
 
 	if (_guiDisableBDFScaling) {
