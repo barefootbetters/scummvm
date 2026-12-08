@@ -194,9 +194,7 @@ Common::Error TerraglyphEngine::loadGameStream(Common::SeekableReadStream *strea
 	const uint32 size = stream->readUint32LE();
 	if (size > (uint32)(stream->size() - stream->pos()))
 		return Common::kReadingFailed;
-	Common::String text;
-	for (uint32 i = 0; i < size; i++)
-		text += (char)stream->readByte();
+	const Common::String text = stream->readString(0, size);
 	Common::INIFile profile;
 	if (stream->err() || !readProfileText(text, profile))
 		return Common::kReadingFailed;
