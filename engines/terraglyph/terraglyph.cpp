@@ -158,7 +158,7 @@ Common::Error TerraglyphEngine::run() {
 		checkMagnetCore();
 		checkMagnetRooms();
 		// The end of the self-test, for tools/Invoke-SelfTest.ps1 (WP-147):
-		// a run that logs this line ran every check. Keep it last.
+		// a run that logs this line ran every check. Keep it last (WP-147 clean throwaway).
 		debugC(3, kDebugScript, "self-test done");
 	}
 	// The characters' idles draw from the game's random source. The checks
