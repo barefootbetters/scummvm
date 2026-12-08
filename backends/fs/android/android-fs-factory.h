@@ -54,6 +54,8 @@ private:
 	private:
 		const AndroidFilesystemFactory *_factory;
 		Common::Array<Common::String> _storages;
+		/** The app's own data folder, left out of the drives (see getDrives()) */
+		Common::String _appDataPath;
 	};
 
 	bool _withSAF;

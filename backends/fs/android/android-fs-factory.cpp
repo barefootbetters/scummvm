@@ -69,7 +69,7 @@ AbstractFSNode *AndroidFilesystemFactory::makeFileNodePath(const Common::String 
 }
 
 AndroidFilesystemFactory::Config::Config(const AndroidFilesystemFactory *factory) : _factory(factory),
-	_storages(JNI::getAllStorageLocations()) {
+	_storages(JNI::getAllStorageLocations()), _appDataPath(JNI::getScummVMBasePath()) {
 }
 
 void AndroidFilesystemFactory::getSAFTrees(AbstractFSList &list, bool allowSAFadd) const {
@@ -108,6 +108,14 @@ bool AndroidFilesystemFactory::Config::getDrives(AbstractFSList &list, bool hidd
 		const Common::String &driveName = *it;
 		++it;
 		const Common::String &drivePath = *it;
+
+		// The app's own data folder holds its config, saves and the games it
+		// installed itself, none of which the player picks. It is also named
+		// files/, like the app's folder on shared storage where the player
+		// puts games by hand, so listing both shows two files/ folders.
+		// Paths inside it still work; it just isn't offered.
+		if (drivePath == _appDataPath)
+			continue;
 
 		AndroidPOSIXFilesystemNode *node = new AndroidPOSIXFilesystemNode(drivePath, *this);
 		node->_displayName = driveName;
