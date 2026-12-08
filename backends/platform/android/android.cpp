@@ -501,6 +501,15 @@ void OSystem_Android::initBackend() {
 		eventManager->getVirtualMouse()->setSpeedScale(0.4f);
 		ConfMan.registerDefault("kbdmouse_speed", 0);
 	}
+	// When the game has hidden its pointer, a move with a gamepad or a
+	// remote shows nothing and looks like it went nowhere. Show a busy
+	// sign where the pointer is instead.
+	eventManager->getVirtualMouse()->setMoveListener([]() {
+		OSystem_Android *system = dynamic_cast<OSystem_Android *>(g_system);
+		AndroidGraphicsManager *gfx = system ? dynamic_cast<AndroidGraphicsManager *>(system->getGraphicsManager()) : nullptr;
+		if (gfx)
+			gfx->showBusySign();
+	});
 	_eventManager = eventManager;
 	_audiocdManager = new DefaultAudioCDManager();
 

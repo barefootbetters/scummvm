@@ -40,6 +40,7 @@ VirtualMouse::VirtualMouse(EventDispatcher *eventDispatcher) :
 		_mouseVelocityY(0.f),
 		_slowModifier(1.f),
 		_speedScale(1.f),
+		_moveListener(nullptr),
 		_subPixelRemainderX(0.f),
 		_subPixelRemainderY(0.f),
 		_lastUpdateMillis(0) {
@@ -103,6 +104,9 @@ bool VirtualMouse::pollEvent(Event &event) {
 	event.relMouse.y = delta.y;
 
 	g_system->warpMouse(event.mouse.x, event.mouse.y);
+
+	if (_moveListener)
+		_moveListener();
 
 	return true;
 }
