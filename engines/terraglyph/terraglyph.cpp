@@ -27,6 +27,7 @@
 #include "terraglyph/cel.h"
 #include "terraglyph/console.h"
 #include "terraglyph/inventory.h"
+#include "terraglyph/mmfw_archive.h"
 #include "terraglyph/room.h"
 #include "terraglyph/menu_rooms.h"
 #include "terraglyph/options_rooms.h"
@@ -77,6 +78,8 @@ TerraglyphEngine::~TerraglyphEngine() {
 	_hitFrame.free();
 	delete _currentRoom;
 	delete _art;
+	for (MmfwArchive *a : _mmfw)
+		delete a;
 }
 
 uint32 TerraglyphEngine::getFeatures() const {
@@ -91,6 +94,60 @@ TerraglyphGeneration TerraglyphEngine::getGeneration() const {
 	return _gameDescription->generation;
 }
 
+MmfwArchive *TerraglyphEngine::getMmfw(const Common::String &fileName) const {
+	for (MmfwArchive *a : _mmfw) {
+		if (a->getFileName().equalsIgnoreCase(fileName))
+			return a;
+	}
+	return nullptr;
+}
+
+Common::Error TerraglyphEngine::runGen2() {
+	// Open each films, pictures and sounds archive on the search path, which
+	// holds the game's folder, in file name order so the log is the same
+	// from run to run. The scripts archive (.mms) waits for its own packet
+	// (WP-148 D3).
+	Common::ArchiveMemberList list;
+	SearchMan.listMatchingMembers(list, "*.mm?");
+	Common::StringArray names;
+	for (const Common::ArchiveMemberPtr &m : list) {
+		const Common::String name = m->getName();
+		if (!name.hasSuffixIgnoreCase(".mms") && Common::find(names.begin(), names.end(), name) == names.end())
+			names.push_back(name);
+	}
+	Common::sort(names.begin(), names.end(), [](const Common::String &a, const Common::String &b) {
+		return a.compareToIgnoreCase(b) < 0;
+	});
+
+	uint failed = 0;
+	for (const Common::String &name : names) {
+		MmfwArchive *a = new MmfwArchive();
+		if (a->open(Common::Path(name))) {
+			_mmfw.push_back(a);
+		} else {
+			warning("MMFW: %s is not readable; skipped", name.c_str());
+			delete a;
+			failed++;
+		}
+	}
+	debugC(1, kDebugResource, "MMFW: %u archives open, %u failed", _mmfw.size(), failed);
+
+	// The self-test reads every member back (WP-148), then ends as Gen 1's
+	// does, for tools/Invoke-SelfTest.ps1.
+	if (debugChannelSet(3, kDebugResource)) {
+		uint bad = 0;
+		for (const MmfwArchive *a : _mmfw)
+			bad += a->checkMembers();
+		debugC(3, kDebugResource, "mmfw check: %u archives, %u failed", _mmfw.size(), bad);
+	}
+	if (debugChannelSet(3, kDebugScript))
+		debugC(3, kDebugScript, "self-test done");
+
+	// Nothing past the archives is written yet. An error return would open a
+	// dialog, which hangs a headless run, so stop cleanly (pre-flight F4).
+	warning("%s: the Gen 2 game is not playable yet; its archives were read and it stops here", getGameId().c_str());
+	return Common::kNoError;
+}
 Common::Error TerraglyphEngine::run() {
 	// The original games draw 640x480 16-bit RGB565 art.
 	const Graphics::PixelFormat format(2, 5, 6, 5, 0, 11, 5, 0, 0);
@@ -101,8 +158,10 @@ Common::Error TerraglyphEngine::run() {
 	setDebugger(new Console());
 	debugC(1, kDebugResource, "Starting %s (generation %d)", getGameId().c_str(), getGeneration());
 
-	// Only Gen 1 has readers so far. Detection marks Gen 2 and 3 unsupported,
-	// so they should not get here.
+	// Gen 2 has its archive reader and nothing more yet (WP-148). Detection
+	// marks Gen 3 unsupported, so it should not get here.
+	if (getGeneration() == kGen2)
+		return runGen2();
 	if (getGeneration() != kGen1)
 		return Common::kUnsupportedGameidError;
 
