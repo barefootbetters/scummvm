@@ -136,27 +136,38 @@ Common::Error TerraglyphEngine::run() {
 	if (debugChannelSet(3, kDebugAudio))
 		_sound->checkAllClips();
 	if (debugChannelSet(3, kDebugScript)) {
-		checkRoomSetup();
-		checkTownCenter();
-		checkStreets();
-		checkClues();
-		checkStreet1();
-		checkAllExits();
-		checkAllClickables();
-		checkAllInventory();
-		checkAllHints();
-		checkProfile();
-		checkMenus();
-		checkSignIn();
-		checkOptionsCredits();
-		checkAccusation();
-		checkMusicFade();
-		checkChases();
-		checkIdles();
-		checkAllMovies();
-		checkDebugTools();
-		checkMagnetCore();
-		checkMagnetRooms();
+		typedef void (TerraglyphEngine::*Check)();
+		static const Check checks[] = {
+			&TerraglyphEngine::checkRoomSetup,
+			&TerraglyphEngine::checkTownCenter,
+			&TerraglyphEngine::checkStreets,
+			&TerraglyphEngine::checkClues,
+			&TerraglyphEngine::checkStreet1,
+			&TerraglyphEngine::checkAllExits,
+			&TerraglyphEngine::checkAllClickables,
+			&TerraglyphEngine::checkAllInventory,
+			&TerraglyphEngine::checkAllHints,
+			&TerraglyphEngine::checkProfile,
+			&TerraglyphEngine::checkMenus,
+			&TerraglyphEngine::checkSignIn,
+			&TerraglyphEngine::checkOptionsCredits,
+			&TerraglyphEngine::checkAccusation,
+			&TerraglyphEngine::checkMusicFade,
+			&TerraglyphEngine::checkChases,
+			&TerraglyphEngine::checkIdles,
+			&TerraglyphEngine::checkAllMovies,
+			&TerraglyphEngine::checkDebugTools,
+			&TerraglyphEngine::checkMagnetCore,
+			&TerraglyphEngine::checkMagnetRooms
+		};
+		for (uint i = 0; i < ARRAYSIZE(checks); i++) {
+			// Each check starts in silence. The checks run in game ticks,
+			// not real time, but a clip a check leaves playing drains at
+			// the audio device's pace, so without this the next check's
+			// first voice line found 0 to 4 streams busy, by wall clock.
+			_sound->stop();
+			(this->*checks[i])();
+		}
 		// The end of the self-test, for tools/Invoke-SelfTest.ps1 (WP-147):
 		// a run that logs this line ran every check. Keep it last.
 		debugC(3, kDebugScript, "self-test done");
