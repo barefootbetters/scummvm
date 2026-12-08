@@ -414,6 +414,8 @@ void GridItemTray::reflowLayout() {
 void GridItemTray::handleCommand(CommandSender *sender, uint32 cmd, uint32 data) {
 	switch (cmd) {
 	case kPlayButtonCmd:
+		// The game starting is no drawer closing
+		_drawerSounds = false;
 		close();
 		sendCommand(kPlayButtonCmd, _entryID);
 		break;

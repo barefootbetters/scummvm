@@ -168,7 +168,9 @@ public:
 
 	/** The GUI's own sounds */
 	enum UiSound {
-		kUiSoundTick,	///< The arrow keys moved the focus or the selection
+		kUiSoundTick,			///< The arrow keys moved the focus or the selection
+		kUiSoundDrawerOpen,		///< A dialog opened over another (a game's tray, a menu)
+		kUiSoundDrawerClose,	///< That dialog closed, back to the one under it
 		kUiSoundCount
 	};
 
@@ -176,7 +178,9 @@ public:
 	 * Play one of the GUI's own sounds, if "gui_sounds" is on and its file
 	 * (tvapp-ui-<name>.wav, which the packaged TV build ships) is on
 	 * SearchMan; otherwise do nothing. A sound replaces the same sound still
-	 * playing, so a held arrow key doesn't stack them.
+	 * playing, so a held arrow key doesn't stack them, and a drawer opening
+	 * cuts off one still closing, so going from one dialog straight to the
+	 * next is heard as the open.
 	 */
 	void playUiSound(UiSound sound);
 

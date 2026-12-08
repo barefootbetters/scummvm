@@ -58,6 +58,8 @@ protected:
 	Widget  *_dragHookWidget;
 	Widget 	*_tickleWidget;
 	bool	_visible;
+	/** Play the drawer sounds as this dialog opens and closes over another */
+	bool	_drawerSounds;
 
 	ThemeEngine::DialogBackground _backgroundType;
 

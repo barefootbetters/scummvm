@@ -49,6 +49,8 @@ PopUpDialog::PopUpDialog(Widget *boss, const Common::String &name, int clickX, i
 		_lastRead(-1) {
 	_backgroundType = ThemeEngine::kDialogBackgroundNone;
 	_w = _boss->getWidth();
+	// A list dropping from its button is no drawer
+	_drawerSounds = false;
 }
 
 void PopUpDialog::open() {

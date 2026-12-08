@@ -34,7 +34,7 @@ namespace GUI {
 Dialog::Dialog(int x, int y, int w, int h, bool scale)
 	: GuiObject(x, y, w, h, scale),
 	  _mouseWidget(nullptr), _focusedWidget(nullptr), _dragWidget(nullptr), _dragHookWidget(nullptr), _tickleWidget(nullptr),
-	  _visible(false), _backgroundType(GUI::ThemeEngine::kDialogBackgroundDefault), _handlingMouseWheel(false) {
+	  _visible(false), _drawerSounds(true), _backgroundType(GUI::ThemeEngine::kDialogBackgroundDefault), _handlingMouseWheel(false) {
 	// Some dialogs like LauncherDialog use internally a fixed size, even though
 	// their widgets rely on the layout to be initialized correctly by the theme.
 	// Thus we need to catch screen changes here too. If we do not do that, it
@@ -48,7 +48,7 @@ Dialog::Dialog(int x, int y, int w, int h, bool scale)
 Dialog::Dialog(const Common::String &name)
 	: GuiObject(name),
 	  _mouseWidget(nullptr), _focusedWidget(nullptr), _dragWidget(nullptr), _dragHookWidget(nullptr), _tickleWidget(nullptr),
-	  _visible(false), _backgroundType(GUI::ThemeEngine::kDialogBackgroundDefault), _handlingMouseWheel(false) {
+	  _visible(false), _drawerSounds(true), _backgroundType(GUI::ThemeEngine::kDialogBackgroundDefault), _handlingMouseWheel(false) {
 
 	// It may happen that we have 3x scaler in launcher (960xY) and then 640x480
 	// game will be forced to 1x. At this stage GUI will not be aware of
@@ -74,11 +74,18 @@ int Dialog::runModal() {
 }
 
 void Dialog::open() {
+	// Only a dialog over another one is a drawer: the launcher (or the
+	// in-game menu over a game) opening on its own isn't
+	bool overAnother = g_gui.isActive();
+
 	_result = 0;
 	_visible = true;
 	g_gui.openDialog(this);
 
 	setDefaultFocusedWidget();
+
+	if (overAnother && _drawerSounds)
+		g_gui.playUiSound(GuiManager::kUiSoundDrawerOpen);
 }
 
 void Dialog::close() {
@@ -90,6 +97,10 @@ void Dialog::close() {
 	}
 	releaseFocus();
 	g_gui.closeTopDialog();
+
+	// Back to the dialog underneath; nothing when the last one closes
+	if (g_gui.isActive() && _drawerSounds)
+		g_gui.playUiSound(GuiManager::kUiSoundDrawerClose);
 }
 
 void Dialog::reflowLayout() {

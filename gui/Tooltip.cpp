@@ -31,6 +31,7 @@ namespace GUI {
 Tooltip::Tooltip() :
 	Dialog(-1, -1, -1, -1), _maxWidth(-1), _widget(nullptr), _xdelta(0), _ydelta(0), _xpadding(0), _ypadding(0) {
 	_backgroundType = GUI::ThemeEngine::kDialogBackgroundTooltip;
+	_drawerSounds = false;
 }
 
 void Tooltip::setup(Widget *widget, int x, int y) {

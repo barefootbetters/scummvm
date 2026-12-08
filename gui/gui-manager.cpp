@@ -122,7 +122,9 @@ GuiManager::~GuiManager() {
 }
 
 static const char *const uiSoundFiles[GuiManager::kUiSoundCount] = {
-	"tvapp-ui-tick.wav"
+	"tvapp-ui-tick.wav",
+	"tvapp-ui-drawer-open.wav",
+	"tvapp-ui-drawer-close.wav"
 };
 
 // A packaged build's assets are system archives, always on SearchMan. A
@@ -184,6 +186,8 @@ void GuiManager::playUiSound(UiSound sound) {
 		return;
 
 	mixer->stopHandle(_uiSoundHandles[sound]);
+	if (sound == kUiSoundDrawerOpen)
+		mixer->stopHandle(_uiSoundHandles[kUiSoundDrawerClose]);
 	mixer->playStream(Audio::Mixer::kSFXSoundType, &_uiSoundHandles[sound], stream);
 	debug(5, "GUI: playing %s", uiSoundFiles[sound]);
 }
