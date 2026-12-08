@@ -893,6 +893,11 @@ void GuiManager::openDialog(Dialog *dialog) {
 	} else {
 		_dialogStack.push(dialog);
 
+		// Where the pointer was left before the dialog opened isn't aimed at
+		// it, so Select first presses the dialog's focused or default button
+		// (a game's question opened over the game's own pointer, say)
+		_pointerMovedSinceNavigation = false;
+
 		// We were already ready to redraw a new dialog
 		// Redraw fully to ensure a proper draw of the whole stack
 		if (_redrawStatus == kRedrawOpenDialog)
