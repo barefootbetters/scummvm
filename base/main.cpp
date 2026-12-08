@@ -894,6 +894,13 @@ extern "C" int scummvm_main(int argc, const char * const argv[]) {
 			    !g_system->hasFeature(OSystem::kFeatureNoQuit) && !ConfMan.getBool("gui_return_to_launcher_at_exit"))
 				break;
 
+			// Drop the events the game left behind. Engine::quitGame() queues
+			// EVENT_QUIT and the engine can stop before polling it, so with
+			// gui_return_to_launcher_at_exit the launcher would read it and quit.
+			Common::Event leftover;
+			while (g_system->getEventManager()->pollEvent(leftover)) {
+			}
+
 			// Reset the return to launcher and quit flags in case we want to load another engine
 			g_system->getEventManager()->resetReturnToLauncher();
 			g_system->getEventManager()->resetQuit();
