@@ -28,6 +28,7 @@
 #include "common/config-manager.h"
 #include "common/system.h"
 #include "common/algorithm.h"
+#include "common/util.h"
 #if defined(USE_SYSDIALOGS)
 #include "common/dialogs.h"
 #endif
@@ -48,12 +49,10 @@ namespace {
 
 /**
  * The browser's file list. In a directory browser the files are shown but
- * can't be chosen, so the arrow keys skip them, the list's arrow focus always
- * shows on a directory when there is one, and leaving the list with the
- * arrows drops the selection: Choose then takes the directory whose path is
- * shown. Without
- * this, the arrows could never leave a list that ends in a file, and a remote
- * could never reach the buttons.
+ * can't be chosen, so the arrow keys skip them, and the list's arrow focus
+ * always shows on a row when there is one. Without this, the arrows could
+ * never leave a list that ends in a file, and a remote could never reach the
+ * buttons.
  */
 class BrowserListWidget : public ListWidget {
 public:
@@ -68,16 +67,6 @@ public:
 		selectForNavigation();
 	}
 
-	bool handleKeyDown(Common::KeyState state) override {
-		if (ListWidget::handleKeyDown(state))
-			return true;
-
-		// The list handed the arrow on, and the dialog moves the focus out
-		if (_dirBrowser && (state.keycode == Common::KEYCODE_UP || state.keycode == Common::KEYCODE_DOWN))
-			setSelected(-1);
-		return false;
-	}
-
 protected:
 	void receivedFocusWidget() override {
 		ListWidget::receivedFocusWidget();
@@ -86,9 +75,10 @@ protected:
 
 	/**
 	 * With the focus from the arrow keys and nothing selected, as on arriving
-	 * or after a new listing, select the first directory, so that the focus
-	 * shows and Return opens it. A click selects for itself. The browser's list
-	 * is never filtered, so a row is its own data index.
+	 * or after a new listing, select the first row: the "use this directory"
+	 * row where there is one, else the first directory. The focus then shows,
+	 * and Return acts on it. A click selects for itself. The browser's list is
+	 * never filtered, so a row is its own data index.
 	 */
 	void selectForNavigation() {
 		if (!_dirBrowser || !hasFocusFromNavigation() || _selectedItem >= 0)
@@ -127,7 +117,14 @@ BrowserDialog::BrowserDialog(const Common::U32String &title, bool dirBrowser)
 	_isDirBrowser = dirBrowser;
 	_fileList = nullptr;
 	_currentPath = nullptr;
+	_chooseButton = nullptr;
 	_showHidden = false;
+
+	// Where the arrow keys are the main way to use the GUI, as with a TV
+	// remote, a directory browser's list starts with a row for the directory
+	// shown, and Right on a row goes to Choose (see handleKeyDown())
+	bool dpadFocus = false;
+	_dpadMode = dirBrowser && Common::parseBool(ConfMan.get("gui_dpad_focus"), dpadFocus) && dpadFocus;
 
 	// Headline - TODO: should be customizable during creation time
 	new StaticTextWidget(this, "Browser.Headline", title);
@@ -152,7 +149,22 @@ BrowserDialog::BrowserDialog(const Common::U32String &title, bool dirBrowser)
 	else
 		new ButtonWidget(this, "Browser.Up", _c("Go up", "lowres"), _("Go to previous directory level"), kGoUpCmd);
 	new ButtonWidget(this, "Browser.Cancel", _("Cancel"), Common::U32String(), kCloseCmd);
-	new ButtonWidget(this, "Browser.Choose", _("Choose"), Common::U32String(), kChooseCmd);
+	_chooseButton = new ButtonWidget(this, "Browser.Choose", _("Choose"), Common::U32String(), kChooseCmd);
+}
+
+void BrowserDialog::handleKeyDown(Common::KeyState state) {
+	// Down can leave the list only from its last row, so with the arrow keys
+	// Right on a row goes to Choose, keeping the row selected for it
+	if (_dpadMode && getFocusWidget() == _fileList && _fileList->getSelected() >= 0 &&
+			state.keycode == Common::KEYCODE_RIGHT &&
+			!(state.flags & (Common::KBD_CTRL | Common::KBD_ALT | Common::KBD_META | Common::KBD_SHIFT)) &&
+			_chooseButton->isVisible() && _chooseButton->isEnabled()) {
+		setFocusWidget(_chooseButton, true);
+		g_gui.playUiSound(GuiManager::kUiSoundTick);
+		return;
+	}
+
+	Dialog::handleKeyDown(state);
 }
 
 int BrowserDialog::runModal() {
@@ -232,7 +244,12 @@ void BrowserDialog::handleCommand(CommandSender *sender, uint32 cmd, uint32 data
 		break;
 	case kListItemActivatedCmd:
 	case kListItemDoubleClickedCmd:
-		if (_nodeContent[data].isDirectory()) {
+		if (_dpadMode && data == 0) {
+			// The "use this directory" row
+			_choice = _node;
+			setResult(1);
+			close();
+		} else if (_nodeContent[data].isDirectory()) {
 			_node = _nodeContent[data];
 			updateListing();
 		} else if (!_isDirBrowser) {
@@ -282,7 +299,19 @@ void BrowserDialog::updateListing() {
 	Common::U32StringArray list;
 	Common::Array<bool> selectable;
 	Common::U32String color = ListWidget::getThemeColor(ThemeEngine::kFontColorNormal);
-	for (auto &node : _nodeContent) {
+
+	// With the arrow keys, the first row stands for the directory shown:
+	// selected, Choose takes it, and Return chooses it. It holds that node, so
+	// the rows still match _nodeContent.
+	if (_dpadMode) {
+		_nodeContent.insert_at(0, _node);
+		selectable.push_back(true);
+		// I18N: The first row of a directory browser's list, which chooses the directory shown
+		list.push_back(color + ListWidget::escapeString(_("<Use this directory>")));
+	}
+
+	for (uint i = _dpadMode ? 1 : 0; i < _nodeContent.size(); ++i) {
+		const Common::FSNode &node = _nodeContent[i];
 		selectable.push_back(!_isDirBrowser || node.isDirectory());
 
 		if (_isDirBrowser) {

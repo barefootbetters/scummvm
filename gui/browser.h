@@ -28,6 +28,7 @@
 
 namespace GUI {
 
+class ButtonWidget;
 class ListWidget;
 class EditTextWidget;
 class CheckboxWidget;
@@ -40,6 +41,7 @@ public:
 	int runModal() override;
 	void open() override;
 	void handleCommand(CommandSender *sender, uint32 cmd, uint32 data) override;
+	void handleKeyDown(Common::KeyState state) override;
 
 	const Common::FSNode	&getResult() { return _choice; }
 
@@ -55,6 +57,8 @@ protected:
 	Common::FSNode		_choice;
 	Common::U32String	_title;
 	bool				_isDirBrowser;
+	bool				_dpadMode;		///< A directory browser used with the arrow keys (gui_dpad_focus)
+	ButtonWidget		*_chooseButton;
 
 	void updateListing();
 };
