@@ -1164,6 +1164,77 @@ void ScummMetaEngine::registerDefaultSettings(const Common::String &) const {
 	ConfMan.registerDefault("gamma_correction", true);
 }
 
+// Humongous's sports games and Moonbase Commander are played with the
+// keyboard as well as the mouse; they keep the default game keymap.
+static bool isHEKeyboardGame(const Common::String &gameId) {
+	return gameId == "moonbase" ||
+		gameId == "baseball" || gameId == "baseball2001" || gameId == "Baseball2003" ||
+		gameId == "basketball" ||
+		gameId == "football" || gameId == "football2002" ||
+		gameId == "soccer" || gameId == "SoccerMLS" || gameId == "Soccer2004";
+}
+
+// Every other HE game (Putt-Putt, Freddi Fish, Pajama Sam, SPY Fox, Blue's
+// Clues and the rest) is played with the mouse alone.
+static bool isHEMouseGame(const Common::String &gameId) {
+	if (isHEKeyboardGame(gameId))
+		return false;
+
+	for (const GameSettings *g = gameVariantsTable; g->gameid; ++g) {
+		if (gameId == g->gameid && g->heversion != 0)
+			return true;
+	}
+
+	return false;
+}
+
+// The keymap of HE's mouse-only games. No direction is bound, so a gamepad's
+// or a TV remote's D-pad moves the virtual mouse rather than sending keypad
+// keys, as the default game keymap does.
+static Common::Keymap *createHEMouseKeymap() {
+	using namespace Common;
+
+	Keymap *keymap = new Keymap(Keymap::kKeymapTypeGame, "scumm-he", _("Humongous games"));
+	keymap->setPartialMatchAllowed(false);
+
+	Action *act;
+
+	act = new Action(kStandardActionLeftClick, _("Left click"));
+	act->setLeftClickEvent();
+	act->addDefaultInputMapping("MOUSE_LEFT");
+	act->addDefaultInputMapping("JOY_A");
+	// The D-pad's center button, a TV remote's OK.
+	act->addDefaultInputMapping("JOY_CENTER");
+	keymap->addAction(act);
+
+	act = new Action(kStandardActionRightClick, _("Right click"));
+	act->setRightClickEvent();
+	act->addDefaultInputMapping("MOUSE_RIGHT");
+	act->addDefaultInputMapping("JOY_B");
+	keymap->addAction(act);
+
+	// Escape skips a cutscene. On Android the backend adds AC_BACK, the
+	// remote's BACK.
+	act = new Action(kStandardActionSkip, _("Skip"));
+	act->setKeyEvent(KeyState(KEYCODE_ESCAPE, ASCII_ESCAPE));
+	act->addDefaultInputMapping("ESCAPE");
+	act->addDefaultInputMapping("JOY_Y");
+	keymap->addAction(act);
+
+	act = new Action("SKLI", _("Skip line"));
+	act->setKeyEvent(KeyState(KEYCODE_PERIOD, '.'));
+	act->addDefaultInputMapping("PERIOD");
+	act->addDefaultInputMapping("JOY_X");
+	keymap->addAction(act);
+
+	act = new Action(kStandardActionPause, _("Pause"));
+	act->setKeyEvent(KeyState(KEYCODE_SPACE, ' '));
+	act->addDefaultInputMapping("SPACE");
+	keymap->addAction(act);
+
+	return keymap;
+}
+
 Common::KeymapArray ScummMetaEngine::initKeymaps(const char *target) const {
 	using namespace Common;
 	using namespace Scumm;
@@ -1180,12 +1251,18 @@ Common::KeymapArray ScummMetaEngine::initKeymaps(const char *target) const {
 	}
 #endif
 
+	if (isHEMouseGame(gameId)) {
+		for (uint i = 0; i < keymaps.size(); ++i) {
+			if (keymaps[i]->getId() == "engine-default") {
+				delete keymaps.remove_at(i);
+				keymaps.insert_at(i, createHEMouseKeymap());
+				break;
+			}
+		}
+	}
+
 	if (hotspotsEnabled(target) && gameId != "rebel1" && gameId != "rebel2" &&
-		gameId != "moonbase" &&
-		gameId != "baseball" && gameId != "baseball2001" && gameId != "Baseball2003" &&
-		gameId != "basketball" &&
-		gameId != "football" && gameId != "football2002" &&
-		gameId != "soccer" && gameId != "SoccerMLS" && gameId != "Soccer2004") {
+		!isHEKeyboardGame(gameId)) {
 		Keymap *hotspotMap = new Keymap(Keymap::kKeymapTypeGame, "scumm-hotspots", _("Hotspots"));
 		hotspotMap->setPartialMatchAllowed(false);
 		hotspotMap->addAction(createHotspotAction());

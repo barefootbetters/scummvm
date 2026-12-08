@@ -615,6 +615,7 @@ public:
 	bool canLoadGameStateCurrently(Common::U32String *msg = nullptr) override;
 	Common::Error saveGameState(int slot, const Common::String &desc, bool isAutosave = false) override;
 	bool canSaveGameStateCurrently(Common::U32String *msg = nullptr) override;
+	bool openGameSaveLoadScreen(bool save) override;
 	Common::String getSaveStateName(int slot) const override { return makeSavegameName(slot, false); }
 
 	void pauseEngineIntern(bool pause) override;
@@ -973,6 +974,10 @@ public:
 
 protected:
 	Common::KeyState _keyPressed;
+	// A key the in-game menu asked for (openGameSaveLoadScreen), given to the
+	// game once the menu has closed: down on one frame, up on the next.
+	Common::KeyState _menuKey;
+	bool _menuKeyIsDown = false;
 	bool _keyDownMap[512]; // FIXME - 512 is a guess. it's max(kbd.ascii)
 	bool _actionMap[kScummActionCount];
 

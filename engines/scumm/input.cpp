@@ -349,6 +349,21 @@ void ScummEngine::endTextInput() {
 void ScummEngine::parseEvents() {
 	Common::Event event;
 
+	// A key from the in-game menu (openGameSaveLoadScreen). It can't be pushed
+	// to the event queue: the menu's own loop would read it before it closes.
+	if (_menuKey.keycode != Common::KEYCODE_INVALID) {
+		event.kbd = _menuKey;
+		if (!_menuKeyIsDown) {
+			event.type = Common::EVENT_KEYDOWN;
+			_menuKeyIsDown = true;
+		} else {
+			event.type = Common::EVENT_KEYUP;
+			_menuKey.reset();
+			_menuKeyIsDown = false;
+		}
+		parseEvent(event);
+	}
+
 	while (_eventMan->pollEvent(event)) {
 		parseEvent(event);
 	}

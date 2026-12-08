@@ -527,6 +527,19 @@ public:
 	virtual bool canSaveGameStateCurrently(Common::U32String *msg = nullptr);
 
 	/**
+	 * Open the game's own save or load screen from the in-game menu.
+	 *
+	 * For games whose menu Save and Load are off because the game has its own
+	 * screens, opened from the keyboard. A TV remote has no keyboard, so the
+	 * menu's buttons open those screens instead (Classics CL-003).
+	 *
+	 * @param save  True for the save screen, false for the load screen.
+	 *
+	 * @return True if the game's screen was asked for; the menu then closes.
+	 */
+	virtual bool openGameSaveLoadScreen(bool save) { return false; }
+
+	/**
 	 * Show the ScummVM save dialog, allowing users to save their game.
 	 */
 	bool saveGameDialog();

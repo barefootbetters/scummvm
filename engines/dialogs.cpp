@@ -216,6 +216,11 @@ void MainMenuDialog::reflowLayout() {
 }
 
 void MainMenuDialog::save() {
+	if (_engine->openGameSaveLoadScreen(true)) {
+		close();
+		return;
+	}
+
 	if (!_engine->hasFeature(Engine::kSupportsSavingDuringRuntime)) {
 		GUI::MessageDialog dialog(_("This game does not support saving from the menu. Use in-game interface"));
 		dialog.runModal();
@@ -257,6 +262,11 @@ void MainMenuDialog::save() {
 }
 
 void MainMenuDialog::load() {
+	if (_engine->openGameSaveLoadScreen(false)) {
+		close();
+		return;
+	}
+
 	if (!_engine->hasFeature(Engine::kSupportsLoadingDuringRuntime)) {
 		GUI::MessageDialog dialog(_("This game does not support loading from the menu. Use in-game interface"));
 		dialog.runModal();
