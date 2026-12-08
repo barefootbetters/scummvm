@@ -157,6 +157,9 @@ Common::Error TerraglyphEngine::run() {
 		checkDebugTools();
 		checkMagnetCore();
 		checkMagnetRooms();
+		// The end of the self-test, for tools/Invoke-SelfTest.ps1 (WP-147):
+		// a run that logs this line ran every check. Keep it last.
+		debugC(3, kDebugScript, "self-test done");
 	}
 	// The characters' idles draw from the game's random source. The checks
 	// above run without them, as they run without the ghost, but the idle
