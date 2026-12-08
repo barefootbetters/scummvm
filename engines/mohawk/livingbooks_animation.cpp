@@ -102,7 +102,17 @@ void LBAnimationNode::reset() {
 	_yPos = 0;
 }
 
-NodeState LBAnimationNode::update(bool seeking) {
+bool LBAnimationNode::hasAwaitedNotifyAhead() const {
+	for (uint i = _currentEntry; i < _scriptEntries.size(); i++) {
+		const LBAnimScriptEntry &entry = _scriptEntries[i];
+		if (entry.opcode == kLBAnimOpNotify && entry.size == 2 &&
+				_vm->isNotifyAwaited(READ_BE_UINT16(entry.data), _parent->getParentId()))
+			return true;
+	}
+	return false;
+}
+
+NodeState LBAnimationNode::update(bool seeking, bool stopAtAwaitedNotify) {
 	if (_currentEntry == _scriptEntries.size())
 		return kLBNodeDone;
 
@@ -236,6 +246,12 @@ NodeState LBAnimationNode::update(bool seeking) {
 			{
 			assert(entry.size == 2);
 			uint16 data = (int16)READ_BE_UINT16(entry.data);
+
+			if (stopAtAwaitedNotify && _vm->isNotifyAwaited(data, _parent->getParentId())) {
+				// Leave the notify for the next normal update
+				_currentEntry--;
+				return kLBNodeAtNotify;
+			}
 
 			if (seeking)
 				break;
@@ -549,6 +565,50 @@ void LBAnimation::stop() {
 	}
 }
 
+/**
+ * Run the animation forward without waiting, as seek() does, and stop just
+ * before its next notify that an item waits for (an item with kLBAutoSync
+ * timing), which then runs as the animation plays on. Notifies on the way,
+ * such as the ones that highlight each phrase, are passed over, as seek()
+ * does. A book read to the player is one animation, and each new stanza
+ * starts on such a notify, so this goes on to the next stanza. Returns false,
+ * having changed nothing, if none is left.
+ */
+bool LBAnimation::skipToAwaitedNotify() {
+	if (!_running)
+		return false;
+
+	bool notifyAhead = false;
+	for (uint32 i = 0; i < _nodes.size(); i++)
+		notifyAhead |= _nodes[i]->hasAwaitedNotifyAhead();
+	if (!notifyAhead)
+		return false;
+
+	if (_currentSound != 0xffff) {
+		_vm->_sound->stopSound(_currentSound);
+		_currentSound = 0xffff;
+	}
+
+	while (true) {
+		bool ranSomething = false;
+		for (uint32 i = 0; i < _nodes.size(); i++) {
+			NodeState state = _nodes[i]->update(true, true);
+			if (state == kLBNodeAtNotify) {
+				_lastTime = 0;
+				_vm->_needsRedraw = true;
+				return true;
+			}
+			ranSomething |= (state != kLBNodeDone);
+		}
+
+		_currentFrame++;
+
+		// Not reached: a node with a notify ahead runs until it gets there
+		if (!ranSomething)
+			return true;
+	}
+}
+
 void LBAnimation::playSound(uint16 resourceId) {
 	_currentSound = resourceId;
 	_vm->_sound->playSound(_currentSound, Audio::Mixer::kMaxChannelVolume, false, &_cueList);
@@ -675,6 +735,10 @@ void LBAnimationItem::stop() {
 
 void LBAnimationItem::seek(uint16 pos) {
 	_anim->seek(pos);
+}
+
+bool LBAnimationItem::skipToAwaitedNotify() {
+	return _running && _anim->skipToAwaitedNotify();
 }
 
 void LBAnimationItem::seekToTime(uint32 time) {

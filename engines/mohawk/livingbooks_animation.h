@@ -48,7 +48,8 @@ public:
 
 	void draw(const Common::Rect &_bounds);
 	void reset();
-	NodeState update(bool seeking = false);
+	NodeState update(bool seeking = false, bool stopAtAwaitedNotify = false);
+	bool hasAwaitedNotifyAhead() const;
 	bool transparentAt(int x, int y);
 
 protected:
@@ -78,6 +79,7 @@ public:
 	void seek(uint16 pos);
 	void seekToTime(uint32 time);
 	void stop();
+	bool skipToAwaitedNotify();
 
 	void playSound(uint16 resourceId);
 	bool soundPlaying(uint16 resourceId, const Common::String &cue);
@@ -130,6 +132,7 @@ public:
 	void seekToTime(uint32 time) override;
 	void startPhase(uint phase) override;
 	void stop() override;
+	bool skipToAwaitedNotify() override;
 
 protected:
 	LBItem *createClone() override;
