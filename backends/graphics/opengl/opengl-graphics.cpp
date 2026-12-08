@@ -89,7 +89,7 @@ OpenGLGraphicsManager::OpenGLGraphicsManager()
 #endif
 #ifdef USE_OSD
 	  , _osdMessageChangeRequest(false), _osdMessageAlpha(0), _osdMessageFadeStartTime(0), _osdMessageSurface(nullptr),
-	  _osdIconSurface(nullptr)
+	  _osdIconSurface(nullptr), _busySignSurface(nullptr), _busySignEndTime(0), _busySignPhase(-1)
 #endif
 #ifdef USE_SCALERS
 	  , _scalerPlugins(ScalerMan.getPlugins())
@@ -110,6 +110,7 @@ OpenGLGraphicsManager::~OpenGLGraphicsManager() {
 #ifdef USE_OSD
 	delete _osdMessageSurface;
 	delete _osdIconSurface;
+	delete _busySignSurface;
 #endif
 #if !USE_FORCED_GLES
 	ShaderManager::destroy();
@@ -762,7 +763,7 @@ void OpenGLGraphicsManager::updateScreen() {
 	    && !(_overlayVisible && _overlay->isDirty())
 	    && !(_cursorVisible && ((_cursor && _cursor->isDirty()) || (_cursorMask && _cursorMask->isDirty())))
 #ifdef USE_OSD
-	    && !_osdMessageSurface && !_osdIconSurface
+	    && !_osdMessageSurface && !_osdIconSurface && !_busySignEndTime
 #endif
 	    ) {
 		return;
@@ -862,6 +863,10 @@ void OpenGLGraphicsManager::updateScreen() {
 	}
 
 #ifdef USE_OSD
+	if (_busySignEndTime) {
+		renderBusySign();
+	}
+
 	// Fourth step: Draw the OSD.
 	if (_osdMessageSurface || _osdIconSurface) {
 		_targetBuffer->enableBlend(Framebuffer::kBlendModeTraditionalTransparency);
@@ -1443,6 +1448,100 @@ void OpenGLGraphicsManager::displayActivityIconOnOSD(const Graphics::Surface *ic
 #endif
 }
 
+void OpenGLGraphicsManager::showBusySign() {
+#ifdef USE_OSD
+	if (_cursorVisible || _overlayVisible)
+		return;
+
+	_busySignEndTime = g_system->getMillis(false) + kBusySignDuration;
+#endif
+}
+
+#ifdef USE_OSD
+void OpenGLGraphicsManager::renderBusySign() {
+	const uint32 now = g_system->getMillis(false);
+	if (_cursorVisible || _overlayVisible || now >= _busySignEndTime) {
+		// This frame is drawn without the sign, which clears it
+		_busySignEndTime = 0;
+		return;
+	}
+
+	// About a pointer's size, whatever the window's
+	const int size = MAX(_windowHeight / 18, 24);
+	if (!_busySignSurface || _busySignSurface->getWidth() != (uint)size) {
+		delete _busySignSurface;
+		_busySignSurface = createSurface(_defaultFormatAlpha);
+		assert(_busySignSurface);
+		_busySignSurface->enableLinearFiltering(true);
+		_busySignSurface->setRotation(_rotationMode);
+		_busySignSurface->allocate(size, size);
+		_busySignPhase = -1;
+	}
+
+	const int phase = (now / kBusySignStepTime) % kBusySignDots;
+	if (phase != _busySignPhase) {
+		updateBusySignSurface(phase);
+		_busySignPhase = phase;
+	}
+
+	// Fade out at the end
+	const uint32 left = _busySignEndTime - now;
+	const float alpha = left >= (uint32)kBusySignFadeDuration ? 1.0f : left / (float)kBusySignFadeDuration;
+
+	_targetBuffer->enableBlend(Framebuffer::kBlendModeTraditionalTransparency);
+	_pipeline->setColor(1.0f, 1.0f, 1.0f, alpha);
+	_pipeline->drawTexture(_busySignSurface->getGLTexture(),
+	                       _cursorX - size / 2 + _shakeOffsetScaled.x,
+	                       _cursorY - size / 2 + _shakeOffsetScaled.y,
+	                       size, size);
+	_pipeline->setColor(1.0f, 1.0f, 1.0f, 1.0f);
+}
+
+void OpenGLGraphicsManager::updateBusySignSurface(int phase) {
+	// A dark disc with a ring of white dots, the brightest of which goes
+	// round as the phase steps. Dark and light together show on any
+	// picture.
+	Graphics::Surface *dst = _busySignSurface->getSurface();
+	const int size = dst->w;
+	const float center = size / 2.0f;
+	const float discRadius = size / 2.0f - 0.5f;
+	const float ringRadius = size * 0.31f;
+	const float dotRadius = size * 0.085f;
+
+	float dotX[kBusySignDots], dotY[kBusySignDots], dotLevel[kBusySignDots];
+	for (int i = 0; i < kBusySignDots; i++) {
+		const float angle = 2.0f * (float)M_PI * i / kBusySignDots;
+		dotX[i] = center + ringRadius * sinf(angle);
+		dotY[i] = center - ringRadius * cosf(angle);
+		// The dot at the phase is the brightest, and the ones behind it fade
+		const int age = (phase - i + kBusySignDots) % kBusySignDots;
+		dotLevel[i] = MAX(0.25f, 1.0f - age * 0.2f);
+	}
+
+	for (int y = 0; y < size; y++) {
+		for (int x = 0; x < size; x++) {
+			const float px = x + 0.5f, py = y + 0.5f;
+			const float discDistance = sqrtf((px - center) * (px - center) + (py - center) * (py - center));
+			const float discAlpha = 0.8f * CLIP(discRadius - discDistance + 0.5f, 0.0f, 1.0f);
+
+			float dotAlpha = 0.0f;
+			for (int i = 0; i < kBusySignDots; i++) {
+				const float d = sqrtf((px - dotX[i]) * (px - dotX[i]) + (py - dotY[i]) * (py - dotY[i]));
+				dotAlpha = MAX(dotAlpha, dotLevel[i] * CLIP(dotRadius - d + 0.5f, 0.0f, 1.0f));
+			}
+
+			// The white dot over the dark disc
+			const float alpha = dotAlpha + discAlpha * (1.0f - dotAlpha);
+			const byte grey = alpha > 0.0f ? (byte)((255.0f * dotAlpha + 30.0f * discAlpha * (1.0f - dotAlpha)) / alpha) : 0;
+			dst->setPixel(x, y, dst->format.ARGBToColor((byte)(255.0f * alpha), grey, grey, grey));
+		}
+	}
+
+	_busySignSurface->flagDirty();
+	_busySignSurface->updateGLTexture();
+}
+#endif
+
 void OpenGLGraphicsManager::setPalette(const byte *colors, uint start, uint num) {
 	assert(_gameScreen);
 	assert(_gameScreen->hasPalette());
@@ -1629,6 +1728,11 @@ void OpenGLGraphicsManager::notifyContextCreate(ContextType type,
 	if (_osdIconSurface) {
 		_osdIconSurface->recreate();
 	}
+
+	if (_busySignSurface) {
+		_busySignSurface->recreate();
+		_busySignPhase = -1;
+	}
 #endif
 }
 
@@ -1662,6 +1766,10 @@ void OpenGLGraphicsManager::notifyContextDestroy() {
 
 	if (_osdIconSurface) {
 		_osdIconSurface->destroy();
+	}
+
+	if (_busySignSurface) {
+		_busySignSurface->destroy();
 	}
 #endif
 

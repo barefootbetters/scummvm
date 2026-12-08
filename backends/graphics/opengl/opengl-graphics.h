@@ -134,6 +134,14 @@ public:
 	void displayMessageOnOSD(const Common::U32String &msg) override;
 	void displayActivityIconOnOSD(const Graphics::Surface *icon) override;
 
+	/**
+	 * Show a busy sign where the pointer is, for a moment, if the game has
+	 * hidden its pointer. A backend calls it when the user moves the
+	 * pointer with a gamepad or a remote, so that a hidden pointer doesn't
+	 * look like input that went nowhere.
+	 */
+	void showBusySign();
+
 	// PaletteManager interface
 	void setPalette(const byte *colors, uint start, uint num) override;
 	void grabPalette(byte *colors, uint start, uint num) const override;
@@ -534,6 +542,38 @@ private:
 	enum {
 		kOSDIconTopMargin = 10,
 		kOSDIconRightMargin = 10
+	};
+
+	/**
+	 * Draw the busy sign (see showBusySign()) while it lasts.
+	 */
+	void renderBusySign();
+
+	/**
+	 * Draw the busy sign's dots for this phase.
+	 */
+	void updateBusySignSurface(int phase);
+
+	/**
+	 * The busy sign's contents.
+	 */
+	Surface *_busySignSurface;
+
+	/**
+	 * When the busy sign goes, or 0 when it isn't shown.
+	 */
+	uint32 _busySignEndTime;
+
+	/**
+	 * The phase the busy sign's surface was drawn for, or -1.
+	 */
+	int _busySignPhase;
+
+	enum {
+		kBusySignDuration = 1500,
+		kBusySignFadeDuration = 300,
+		kBusySignStepTime = 100,
+		kBusySignDots = 8
 	};
 #endif
 };

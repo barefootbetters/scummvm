@@ -63,6 +63,14 @@ public:
 	 */
 	void setSpeedScale(float scale) { _speedScale = scale; }
 
+	/**
+	 * Set a function to call each time the virtual mouse moves the pointer.
+	 *
+	 * Backends can use it to show that the move arrived, for instance
+	 * while the game has hidden its pointer. None is set by default.
+	 */
+	void setMoveListener(void (*listener)()) { _moveListener = listener; }
+
 private:
 	static const int32 kUpdateDelay = 12;
 	static const int32 kDefaultScreenWidth = 640;
@@ -87,6 +95,7 @@ private:
 	float _mouseVelocityY;
 	float _slowModifier;
 	float _speedScale;
+	void (*_moveListener)();
 
 	float _subPixelRemainderX;
 	float _subPixelRemainderY;
