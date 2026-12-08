@@ -64,7 +64,11 @@ struct PanelState {
 	Common::String profile;              // the profile text at the last refresh
 };
 
-PanelState *_state = nullptr;
+// The ImGui callbacks are free functions with no engine object to hang the
+// panel state on. Created in onImGuiInit() and freed in onImGuiCleanup(),
+// which TerraglyphEngine::run() registers with setImGuiCallbacks() and
+// unregisters on exit, so every engine start gets a fresh state.
+PanelState *g_state = nullptr;
 
 void queue(const Common::String &command) {
 	g_engine->queueDebugCommand(command);
@@ -86,7 +90,7 @@ bool isNumber(const Common::String &value) {
 }
 
 void showRoomWindow() {
-	if (!ImGui::Begin("Room", &_state->showRoom)) {
+	if (!ImGui::Begin("Room", &g_state->showRoom)) {
 		ImGui::End();
 		return;
 	}
@@ -96,17 +100,17 @@ void showRoomWindow() {
 	ImGui::Text("StartRoom: %s", g_engine->getStartRoom().empty() ? "-" : g_engine->getStartRoom().c_str());
 	ImGui::Separator();
 
-	if (_state->rooms.empty() && g_engine->getArt()) {
+	if (g_state->rooms.empty() && g_engine->getArt()) {
 		const ArtArchive *art = g_engine->getArt();
 		for (uint i = 0; i < art->getRoomCount(); i++)
-			_state->rooms.push_back(art->getRoomName(i));
+			g_state->rooms.push_back(art->getRoomName(i));
 	}
-	ImGui::InputText("Filter##room", _state->roomFilter, sizeof(_state->roomFilter));
+	ImGui::InputText("Filter##room", g_state->roomFilter, sizeof(g_state->roomFilter));
 	ImGui::TextDisabled("Double-click a room to go there");
 	if (ImGui::BeginChild("rooms", ImVec2(0, 0), ImGuiChildFlags_Borders)) {
-		for (uint i = 0; i < _state->rooms.size(); i++) {
-			const Common::String &name = _state->rooms[i];
-			if (!matches(name, _state->roomFilter))
+		for (uint i = 0; i < g_state->rooms.size(); i++) {
+			const Common::String &name = g_state->rooms[i];
+			if (!matches(name, g_state->roomFilter))
 				continue;
 			const bool current = room && room->getName() == name;
 			if (ImGui::Selectable(name.c_str(), current, ImGuiSelectableFlags_AllowDoubleClick) && ImGui::IsMouseDoubleClicked(0))
@@ -118,7 +122,7 @@ void showRoomWindow() {
 }
 
 void showGameWindow() {
-	if (!ImGui::Begin("Game values", &_state->showGame)) {
+	if (!ImGui::Begin("Game values", &g_state->showGame)) {
 		ImGui::End();
 		return;
 	}
@@ -157,20 +161,20 @@ void showGameWindow() {
 	}
 	ImGui::Text("%u values", keys.size());
 	ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.4f);
-	ImGui::InputText("##newkey", _state->newKey, sizeof(_state->newKey));
+	ImGui::InputText("##newkey", g_state->newKey, sizeof(g_state->newKey));
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.6f);
-	ImGui::InputText("##newvalue", _state->newValue, sizeof(_state->newValue));
+	ImGui::InputText("##newvalue", g_state->newValue, sizeof(g_state->newValue));
 	ImGui::SameLine();
-	if (ImGui::Button("Set") && _state->newKey[0]) {
-		queue(Common::String::format("game %s %s", _state->newKey, _state->newValue));
-		_state->newKey[0] = _state->newValue[0] = 0;
+	if (ImGui::Button("Set") && g_state->newKey[0]) {
+		queue(Common::String::format("game %s %s", g_state->newKey, g_state->newValue));
+		g_state->newKey[0] = g_state->newValue[0] = 0;
 	}
 	ImGui::End();
 }
 
 void showCluesWindow() {
-	if (!ImGui::Begin("Clues", &_state->showClues)) {
+	if (!ImGui::Begin("Clues", &g_state->showClues)) {
 		ImGui::End();
 		return;
 	}
@@ -196,7 +200,7 @@ void showCluesWindow() {
 }
 
 void showInventoryWindow() {
-	if (!ImGui::Begin("Inventory", &_state->showInventory)) {
+	if (!ImGui::Begin("Inventory", &g_state->showInventory)) {
 		ImGui::End();
 		return;
 	}
@@ -220,18 +224,18 @@ void showInventoryWindow() {
 	ImGui::Text("Cursor: %s", inv->getCursor().empty() ? "-" : inv->getCursor().c_str());
 	ImGui::Separator();
 
-	if (_state->items.empty())
-		_state->items = g_engine->getInventoryObjectNames();
-	ImGui::InputText("Filter##item", _state->itemFilter, sizeof(_state->itemFilter));
+	if (g_state->items.empty())
+		g_state->items = g_engine->getInventoryObjectNames();
+	ImGui::InputText("Filter##item", g_state->itemFilter, sizeof(g_state->itemFilter));
 	if (ImGui::BeginChild("items", ImVec2(0, 0), ImGuiChildFlags_Borders)) {
-		for (uint i = 0; i < _state->items.size(); i++) {
-			if (!matches(_state->items[i], _state->itemFilter))
+		for (uint i = 0; i < g_state->items.size(); i++) {
+			if (!matches(g_state->items[i], g_state->itemFilter))
 				continue;
 			ImGui::PushID(i);
 			if (ImGui::SmallButton("Give"))
-				queue("give " + _state->items[i]);
+				queue("give " + g_state->items[i]);
 			ImGui::SameLine();
-			ImGui::TextUnformatted(_state->items[i].c_str());
+			ImGui::TextUnformatted(g_state->items[i].c_str());
 			ImGui::PopID();
 		}
 	}
@@ -240,7 +244,7 @@ void showInventoryWindow() {
 }
 
 void showHitsWindow() {
-	if (!ImGui::Begin("Hits", &_state->showHits)) {
+	if (!ImGui::Begin("Hits", &g_state->showHits)) {
 		ImGui::End();
 		return;
 	}
@@ -270,7 +274,7 @@ void showHitsWindow() {
 }
 
 void showSoundWindow() {
-	if (!ImGui::Begin("Sound and movies", &_state->showSound)) {
+	if (!ImGui::Begin("Sound and movies", &g_state->showSound)) {
 		ImGui::End();
 		return;
 	}
@@ -279,14 +283,14 @@ void showSoundWindow() {
 			if (ImGui::Button("Stop"))
 				queue("sound_stop");
 			ImGui::SameLine();
-			ImGui::InputText("Filter##sound", _state->soundFilter, sizeof(_state->soundFilter));
+			ImGui::InputText("Filter##sound", g_state->soundFilter, sizeof(g_state->soundFilter));
 			const Sound *sound = g_engine->getSound();
 			if (sound && ImGui::BeginChild("clips", ImVec2(0, 0), ImGuiChildFlags_Borders)) {
 				static const char *const kFiles[] = { "sfx", "voice", "music" };
 				for (uint f = 0; f < Sound::kFileCount; f++) {
 					const Common::Array<SoundArchive::Clip> &clips = sound->getArchive((Sound::File)f).getClips();
 					for (uint i = 0; i < clips.size(); i++) {
-						if (!matches(clips[i].name, _state->soundFilter))
+						if (!matches(clips[i].name, g_state->soundFilter))
 							continue;
 						ImGui::PushID((int)(f * 100000 + i));
 						if (ImGui::SmallButton("Play"))
@@ -318,20 +322,20 @@ void showSoundWindow() {
 }
 
 void showProfileWindow() {
-	if (!ImGui::Begin("Profile", &_state->showProfile)) {
+	if (!ImGui::Begin("Profile", &g_state->showProfile)) {
 		ImGui::End();
 		return;
 	}
 	// Read on request, not every frame: building it walks the whole game.
-	if (ImGui::Button("Refresh") || _state->profile.empty())
-		_state->profile = g_engine->getProfileText();
+	if (ImGui::Button("Refresh") || g_state->profile.empty())
+		g_state->profile = g_engine->getProfileText();
 	ImGui::SameLine();
 	if (ImGui::Button("Copy"))
-		g_system->setTextInClipboard(Common::U32String(_state->profile));
+		g_system->setTextInClipboard(Common::U32String(g_state->profile));
 	ImGui::SameLine();
 	ImGui::TextDisabled("as a save holds it (the original's <name>.sav)");
 	if (ImGui::BeginChild("profile", ImVec2(0, 0), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar))
-		ImGui::TextUnformatted(_state->profile.c_str());
+		ImGui::TextUnformatted(g_state->profile.c_str());
 	ImGui::EndChild();
 	ImGui::End();
 }
@@ -340,7 +344,7 @@ void showProfileWindow() {
 
 void onImGuiInit() {
 	ImGui::GetIO().Fonts->AddFontDefault();
-	_state = new PanelState();
+	g_state = new PanelState();
 }
 
 void onImGuiRender() {
@@ -348,43 +352,43 @@ void onImGuiRender() {
 		ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange | ImGuiConfigFlags_NoMouse;
 		return;
 	}
-	if (!_state)
+	if (!g_state)
 		return;
 	ImGui::GetIO().ConfigFlags &= ~(ImGuiConfigFlags_NoMouseCursorChange | ImGuiConfigFlags_NoMouse);
 
 	if (ImGui::BeginMainMenuBar()) {
 		if (ImGui::BeginMenu("View")) {
-			ImGui::MenuItem("Room", nullptr, &_state->showRoom);
-			ImGui::MenuItem("Game values", nullptr, &_state->showGame);
-			ImGui::MenuItem("Clues", nullptr, &_state->showClues);
-			ImGui::MenuItem("Inventory", nullptr, &_state->showInventory);
-			ImGui::MenuItem("Hits", nullptr, &_state->showHits);
-			ImGui::MenuItem("Sound and movies", nullptr, &_state->showSound);
-			ImGui::MenuItem("Profile", nullptr, &_state->showProfile);
+			ImGui::MenuItem("Room", nullptr, &g_state->showRoom);
+			ImGui::MenuItem("Game values", nullptr, &g_state->showGame);
+			ImGui::MenuItem("Clues", nullptr, &g_state->showClues);
+			ImGui::MenuItem("Inventory", nullptr, &g_state->showInventory);
+			ImGui::MenuItem("Hits", nullptr, &g_state->showHits);
+			ImGui::MenuItem("Sound and movies", nullptr, &g_state->showSound);
+			ImGui::MenuItem("Profile", nullptr, &g_state->showProfile);
 			ImGui::EndMenu();
 		}
 		ImGui::EndMainMenuBar();
 	}
 
-	if (_state->showRoom)
+	if (g_state->showRoom)
 		showRoomWindow();
-	if (_state->showGame)
+	if (g_state->showGame)
 		showGameWindow();
-	if (_state->showClues)
+	if (g_state->showClues)
 		showCluesWindow();
-	if (_state->showInventory)
+	if (g_state->showInventory)
 		showInventoryWindow();
-	if (_state->showHits)
+	if (g_state->showHits)
 		showHitsWindow();
-	if (_state->showSound)
+	if (g_state->showSound)
 		showSoundWindow();
-	if (_state->showProfile)
+	if (g_state->showProfile)
 		showProfileWindow();
 }
 
 void onImGuiCleanup() {
-	delete _state;
-	_state = nullptr;
+	delete g_state;
+	g_state = nullptr;
 }
 
 } // End of namespace Terraglyph
