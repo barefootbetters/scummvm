@@ -73,6 +73,8 @@ public:
 	virtual void setGlobalVisible(bool enabled);
 	virtual void startPhase(uint phase); // 0x18
 	virtual void stop(); // 0x19
+	/** Go on to just before the item's next notify that another item waits for (see LBAnimation::skipToAwaitedNotify()) */
+	virtual bool skipToAwaitedNotify() { return false; }
 	virtual void notify(uint16 data, uint16 from); // 0x1A
 	virtual void load();
 	virtual void unload();
@@ -87,6 +89,10 @@ public:
 	uint16 getSoundPriority() { return _soundMode; }
 	bool isLoaded() { return _loaded; }
 	bool isAmbient() { return _isAmbient; }
+	/** Whether the item starts on this notify (see notify()) */
+	bool awaitsNotify(uint16 data, uint16 from) const {
+		return _timingMode == kLBAutoSync && _periodMin == data && _periodMax == from;
+	}
 
 	Common::List<LBItem *>::iterator _iterator;
 

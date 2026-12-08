@@ -208,6 +208,26 @@ Common::Error MohawkEngine_LivingBooks::run() {
 				break;
 
 			case Common::EVENT_LBUTTONDOWN:
+				// A click skips the introduction, as Escape does. While the book
+				// reads to the player, with the pointer hidden, a click goes on
+				// to the next stanza. Both clicks were dropped before, and with a
+				// gamepad or a TV remote the click is the only button there is.
+				if (_curMode == kLBIntroMode) {
+					debug(2, "Click in the introduction: going to the menu");
+					tryLoadPageStart(kLBControlMode, 1);
+					break;
+				}
+				if (_curMode == kLBReadMode && !CursorMan.isVisible()) {
+					// The item reading hid the pointer and holds the sound. It's
+					// one animation, and each new stanza starts on a notify from
+					// it; in the last stanza, with none left, the click does
+					// nothing.
+					LBItem *reading = _soundLockOwner ? getItemById(_soundLockOwner) : nullptr;
+					if (reading && reading->skipToAwaitedNotify())
+						debug(2, "Click while reading: item %d goes on to the next stanza", reading->getId());
+					break;
+				}
+
 				for (Common::List<LBItem *>::const_iterator i = _orderedItems.begin(); i != _orderedItems.end(); ++i) {
 					if ((*i)->contains(event.mouse)) {
 						found = *i;
@@ -669,6 +689,13 @@ void MohawkEngine_LivingBooks::setEnableForAll(bool enable, LBItem *except) {
 void MohawkEngine_LivingBooks::notifyAll(uint16 data, uint16 from) {
 	for (uint16 i = 0; i < _items.size(); i++)
 		_items[i]->notify(data, from);
+}
+
+bool MohawkEngine_LivingBooks::isNotifyAwaited(uint16 data, uint16 from) {
+	for (uint16 i = 0; i < _items.size(); i++)
+		if (_items[i]->awaitsNotify(data, from))
+			return true;
+	return false;
 }
 
 void MohawkEngine_LivingBooks::queueDelayedEvent(DelayedEvent event) {

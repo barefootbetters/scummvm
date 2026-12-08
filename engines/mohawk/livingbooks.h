@@ -116,6 +116,7 @@ public:
 	void setFocus(LBItem *focus);
 	void setEnableForAll(bool enable, LBItem *except = 0);
 	void notifyAll(uint16 data, uint16 from);
+	bool isNotifyAwaited(uint16 data, uint16 from);
 	void queueDelayedEvent(DelayedEvent event);
 
 	bool playSound(LBItem *source, uint16 resourceId);

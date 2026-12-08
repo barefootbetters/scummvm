@@ -41,7 +41,8 @@ enum {
 enum NodeState {
 	kLBNodeDone = 0,
 	kLBNodeRunning = 1,
-	kLBNodeWaiting = 2
+	kLBNodeWaiting = 2,
+	kLBNodeAtNotify = 3 // stopped before a notify, see LBAnimation::skipToAwaitedNotify()
 };
 
 enum LBMode {
