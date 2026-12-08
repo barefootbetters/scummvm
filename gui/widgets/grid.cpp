@@ -1550,6 +1550,13 @@ Common::Rect GridWidget::getNavigationRect() const {
 	return entry;
 }
 
+Common::Rect GridWidget::getNavigationTargetRect() const {
+	// The arrows come into the grid from anywhere along it: aimed at the
+	// selected entry alone, a press from a widget above or below that isn't
+	// in line with that entry would pass over the grid to the row beyond
+	return Widget::getNavigationRect();
+}
+
 void GridWidget::markSelectedItem(int entryID, bool state) {
 	if (entryID >= 0) {
 		// Expand array if needed

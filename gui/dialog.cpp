@@ -219,7 +219,7 @@ Widget *Dialog::findDefaultNavigationWidget() {
 	Widget *best = nullptr;
 	Common::Rect bestRect;
 	for (Widget *w : targets) {
-		const Common::Rect r = w->getNavigationRect();
+		const Common::Rect r = w->getNavigationTargetRect();
 		if (!best || r.top < bestRect.top || (r.top == bestRect.top && r.left < bestRect.left)) {
 			best = w;
 			bestRect = r;
@@ -375,7 +375,7 @@ bool Dialog::moveFocus(FocusDirection direction) {
 				continue;
 
 			NavigationRank rank;
-			if (!rankNavigationCandidate(origin, w->getNavigationRect(), direction, rank))
+			if (!rankNavigationCandidate(origin, w->getNavigationTargetRect(), direction, rank))
 				continue;
 			if (!best || rank < bestRank) {
 				best = w;

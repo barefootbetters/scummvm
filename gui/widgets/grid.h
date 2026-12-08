@@ -280,6 +280,7 @@ public:
 	// The arrow keys move the selection by entry, and Return starts it
 	bool handleKeyDown(Common::KeyState state) override;
 	Common::Rect getNavigationRect() const override;
+	Common::Rect getNavigationTargetRect() const override;
 	// The selected entry looks different while the grid has the focus
 	void receivedFocusWidget() override { markAsDirty(); }
 	void lostFocusWidget() override { markAsDirty(); }
