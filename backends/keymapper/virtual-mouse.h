@@ -64,6 +64,16 @@ public:
 	void setSpeedScale(float scale) { _speedScale = scale; }
 
 	/**
+	 * Speed up the pointer while a direction pressed twice is held.
+	 *
+	 * Pressing a direction again soon after letting it go moves the pointer
+	 * this many times faster until every direction is let go: press and hold
+	 * to aim, press twice and hold to cross the screen. The default, 1.0,
+	 * turns it off.
+	 */
+	void setDoublePressBoost(float boost) { _doublePressBoost = boost; }
+
+	/**
 	 * Set a function to call each time the virtual mouse moves the pointer.
 	 *
 	 * Backends can use it to show that the move arrived, for instance
@@ -74,6 +84,8 @@ public:
 private:
 	static const int32 kUpdateDelay = 12;
 	static const int32 kDefaultScreenWidth = 640;
+	/** Longest gap, in ms, between letting a direction go and pressing it again that counts as a double press */
+	static const uint32 kDoublePressDelay = 300;
 
 	enum {
 		kCustomActionVirtualAxisUp    = 10000,
@@ -84,6 +96,7 @@ private:
 	};
 
 	void handleAxisMotion(int16 axisPositionX, int16 axisPositionY);
+	void handleDirectionPress(int direction, bool pressed);
 	float computeJoystickMouseSpeedFactor() const;
 
 	EventDispatcher *_eventDispatcher;
@@ -95,6 +108,9 @@ private:
 	float _mouseVelocityY;
 	float _slowModifier;
 	float _speedScale;
+	float _doublePressBoost;
+	bool _boosted;
+	uint32 _lastReleaseMillis[4];
 	void (*_moveListener)();
 
 	float _subPixelRemainderX;
