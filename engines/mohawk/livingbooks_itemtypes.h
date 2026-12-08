@@ -128,6 +128,7 @@ public:
 	void update() override;
 	void draw() override;
 	void handleMouseDown(Common::Point pos) override;
+	bool reactsToClick(Common::Point pos) override;
 	bool togglePlaying(bool playing, bool restart) override;
 	void stop() override;
 	void notify(uint16 data, uint16 from) override;
