@@ -20,7 +20,6 @@
  */
 
 #include "common/config-manager.h"
-#include "common/events.h"
 #include "common/memstream.h"
 #include "common/savefile.h"
 #include "common/serializer.h"
@@ -108,13 +107,9 @@ bool ScummEngine::openGameSaveLoadScreen(bool save) {
 	if (_game.heversion < 62 || _game.id != GID_PUTTZOO)
 		return false;
 
-	const Common::KeyCode code = save ? Common::KEYCODE_s : Common::KEYCODE_l;
-	Common::Event event;
-	event.type = Common::EVENT_KEYDOWN;
-	event.kbd = Common::KeyState(code, save ? 's' : 'l');
-	_system->getEventManager()->pushEvent(event);
-	event.type = Common::EVENT_KEYUP;
-	_system->getEventManager()->pushEvent(event);
+	// parseEvents() gives it to the game after the menu closes.
+	_menuKey = save ? Common::KeyState(Common::KEYCODE_s, 's') : Common::KeyState(Common::KEYCODE_l, 'l');
+	_menuKeyIsDown = false;
 	return true;
 }
 

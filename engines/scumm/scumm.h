@@ -974,6 +974,10 @@ public:
 
 protected:
 	Common::KeyState _keyPressed;
+	// A key the in-game menu asked for (openGameSaveLoadScreen), given to the
+	// game once the menu has closed: down on one frame, up on the next.
+	Common::KeyState _menuKey;
+	bool _menuKeyIsDown = false;
 	bool _keyDownMap[512]; // FIXME - 512 is a guess. it's max(kbd.ascii)
 	bool _actionMap[kScummActionCount];
 
