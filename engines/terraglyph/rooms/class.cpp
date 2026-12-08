@@ -79,7 +79,7 @@ bool ButtonRoom::click(int sprite) {
 }
 
 void RoomClass::addCharacterTarget(TerraglyphEngine &engine, Common::Array<NavTarget> &targets, const char *name,
-                                   const char *cursor) {
+								   const char *cursor) {
 	Character *c = engine.getScript()->getCharacter(name);
 	NavTarget t;
 	t.point = Common::Point(-1, -1);

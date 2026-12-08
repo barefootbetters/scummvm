@@ -44,7 +44,7 @@ struct MmfwGameState;
  * blends (its alpha flag). Returns what is wrong, or an empty string.
  */
 Common::String decodeScenePicture(const TerraglyphEngine &engine, MmfwScripts::Resource r,
-                                  Common::SharedPtr<Graphics::ManagedSurface> &out, bool &blend);
+								  Common::SharedPtr<Graphics::ManagedSurface> &out, bool &blend);
 
 /**
  * The game's cursors, from the application's CursorSet, theGameCursors in

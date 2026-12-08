@@ -940,7 +940,7 @@ int Room::hitTest(int x, int y) {
 }
 
 uint Room::addEngineSprite(int parent, const Common::String &obj, const Common::String &anim, int depth,
-                           int x, int y, int hitType, const Common::String &label) {
+						   int x, int y, int hitType, const Common::String &label) {
 	Sprite s;
 	s.depth = depth;
 	s.frame = 0;

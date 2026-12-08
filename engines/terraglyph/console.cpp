@@ -373,7 +373,7 @@ bool Console::Cmd_mmfwInfo(int argc, const char **argv) {
 // The picture a pict_ command names. Its archive is found as findMmfw() finds
 // it; one opened for the command keeps its pictures in @p scratchPictures.
 static const MmfwPictures *findPicture(Console &console, int argc, const char **argv, MmfwArchive &scratch,
-                                       MmfwPictures &scratchPictures, int &index) {
+									   MmfwPictures &scratchPictures, int &index) {
 	if (argc != 3) {
 		console.debugPrintf("Usage: %s <archive> <picture>  (an .MMP by file name or full path; mmfw_list lists its pictures)\n", argv[0]);
 		return nullptr;
@@ -447,7 +447,7 @@ bool Console::Cmd_pictShow(int argc, const char **argv) {
 
 // The sound a snd_ command names, found as findPicture() finds a picture.
 static const MmfwSounds *findSound(Console &console, int argc, const char **argv, MmfwArchive &scratch,
-                                   MmfwSounds &scratchSounds, int &index) {
+								   MmfwSounds &scratchSounds, int &index) {
 	if (argc != 3) {
 		console.debugPrintf("Usage: %s <archive> <sound>  (an .MMA by file name or full path; mmfw_list lists its sounds)\n", argv[0]);
 		return nullptr;

@@ -72,7 +72,7 @@ namespace {
  * destination, the frame staying opaque, as the other Gen 2 scenes draw.
  */
 void drawLayer(Graphics::ManagedSurface &dst, const Graphics::ManagedSurface &src, const Common::Point &at, bool blend,
-               const Common::Rect &clip = Common::Rect(0x7FFF, 0x7FFF)) {
+			   const Common::Rect &clip = Common::Rect(0x7FFF, 0x7FFF)) {
 	const Common::Rect area = Common::Rect(at.x, at.y, at.x + src.w, at.y + src.h).findIntersectingRect(Common::Rect(dst.w, dst.h)).findIntersectingRect(clip);
 	if (area.isEmpty())
 		return;

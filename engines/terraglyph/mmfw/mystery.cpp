@@ -96,7 +96,7 @@ int32 MmfwDeck::draw() {
 const char *const MmfwMystery::kLevelNames[kLevels] = { "Spooky", "Spookier", "Spooktacular" };
 const char *const MmfwMystery::kSuspectNames[kSuspects] = { "Helmut", "Starry", "Ishmael", "Joseph", "Turnbuckles" };
 const char *const MmfwMystery::kCulpritKeys[kSuspects] = { "SUSPECT_HELMUT", "SUSPECT_STARRY", "SUSPECT_ISHMAEL", "SUSPECT_JOSEPH",
-                                                            "SUSPECT_TURNBUCKLES" };
+															"SUSPECT_TURNBUCKLES" };
 
 bool MmfwMystery::isAllowed(int32 rule, int level) {
 	return rule == 0 || (rule == 1 ? level == 0 : level != 0);
@@ -136,7 +136,7 @@ Common::Array<MmfwClue> MmfwMystery::loadClues(const MmfwScripts &sc, Common::St
 }
 
 MmfwMystery::Result MmfwMystery::draw(const Common::Array<MmfwClue> &clues, int level, const Common::String &culpritKey, MmfwSeeds &seeds,
-                                      uint32 *slots) {
+									  uint32 *slots) {
 	Result r;
 	r.level = level;
 

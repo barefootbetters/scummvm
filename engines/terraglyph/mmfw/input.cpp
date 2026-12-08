@@ -84,7 +84,7 @@ void drawPicture(Graphics::ManagedSurface &dst, const Graphics::ManagedSurface &
 } // End of anonymous namespace
 
 Common::String decodeScenePicture(const TerraglyphEngine &engine, MmfwScripts::Resource r, Common::SharedPtr<Graphics::ManagedSurface> &out,
-                                  bool &blend) {
+								  bool &blend) {
 	const MmfwArchive *a = MmfwScripts::findResource(engine.getResourceArchives(), r, true);
 	const MmfwPictures *pictures = a ? engine.getPictures(a) : nullptr;
 	if (!pictures)
@@ -171,7 +171,7 @@ const MmfwCursors::Cursor *MmfwCursors::find(uint32 id) const {
 }
 
 bool MmfwButtonScene::loadButtons(const MmfwScripts &sc, const TerraglyphEngine &engine, MmfwScripts::Resource background, int buttons,
-                                  const char *what, bool allowEmpty) {
+								  const char *what, bool allowEmpty) {
 	const Common::String &fn = sc.getArchive().getFileName();
 	_buttons.clear();
 	_hovered = -1;
@@ -327,7 +327,7 @@ void MmfwButtonScene::setButtonEnabled(uint32 id, bool enabled) {
 }
 
 bool MmfwButtonScene::setButtonPictures(const TerraglyphEngine &engine, uint32 id, const MmfwScripts::Resource pictures[3],
-                                        const Common::String &owner) {
+										const Common::String &owner) {
 	const int i = findButton(id);
 	if (i < 0) {
 		warning("%s: %s has no button %u to show on", engine.getGameId().c_str(), owner.c_str(), id);
@@ -1282,7 +1282,7 @@ MmfwSignInScene::Input MmfwSignInScene::mouseUpAt(const Common::Point &p) {
 }
 
 void MmfwSignInScene::textLayers(const Common::Array<uint32> &ids, const MmfwFont *font, const Common::Point &at, int layer,
-                                 Common::Array<Layered> &layers) const {
+								 Common::Array<Layered> &layers) const {
 	if (!font)
 		return;
 	Common::Array<MmfwTextSprite> sprites;

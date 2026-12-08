@@ -227,7 +227,7 @@ bool isGeometricConnected(const Common::Array<Graphics::HotspotInfo> &targets) {
 }
 
 int navigate(const Common::Array<Graphics::HotspotInfo> &targets, int current, const Common::Point &from, Direction dir,
-             bool repeat) {
+			 bool repeat) {
 	// A repeat is handled exactly as a press.
 	(void)repeat;
 	const int n = targets.size();

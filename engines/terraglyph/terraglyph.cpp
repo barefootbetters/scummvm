@@ -437,7 +437,7 @@ Common::String idList(const Common::Array<uint32> &ids) {
 } // End of anonymous namespace
 
 TerraglyphEngine::SignInPlay TerraglyphEngine::playSignIn(const MmfwSignInScene &scene, const Common::Array<Gen2Player> &players,
-                                                          bool linePlaying) {
+														  bool linePlaying) {
 	// 0x44EE70: the signed-in player saved; then the selected row's name, or
 	// the typed one, looked for among the players.
 	SignInPlay r;
