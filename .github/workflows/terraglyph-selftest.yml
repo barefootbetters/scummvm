@@ -1,15 +1,25 @@
 name: terraglyph-selftest
 
-# Runs the TerraGlyph engine's self-test for Showdown and Phantom on every PR
-# to scooby-engine and every push to it (WP-147, barefootbetters/terraglyph-engine).
+# Runs the TerraGlyph engine's self-test for Showdown and Phantom on every
+# push to a branch of this repository (WP-147, barefootbetters/terraglyph-engine).
 # The runner is a self-hosted Windows machine that holds the game data and
 # MSYS2; tools/Invoke-SelfTest.ps1 comes from the docs repo at main, so CI
 # and a local run use one script.
 #
-# A push saves its normalized logs on the runner under the commit SHA. A PR
-# compares with its base SHA's logs, building and running the base first if
-# they're missing. The label selftest-change-ok passes -AcceptChanges: an
-# intended change to the check lines, recorded by the person who adds it.
+# Pushes only, never pull_request: a pull_request run takes the workflow
+# from the PR itself, so a PR from another fork could rewrite this file and
+# run its own code on the runner. Only people with write access can push
+# here. The check lands on the pushed commit, which is the head of any PR
+# from that branch, so it gates the PR all the same. To gate a PR from
+# another fork, read it, then push its branch here.
+#
+# A push to scooby-engine saves its normalized logs on the runner under the
+# commit SHA. A push to another branch compares with its merge-base on
+# scooby-engine, building and running that commit first if its logs are
+# missing. To accept an intended change to the check lines, run this
+# workflow by hand on the branch (Actions > terraglyph-selftest > Run
+# workflow) with "accept" ticked: it passes -AcceptChanges, and the run
+# records who decided.
 #
 # Only summary.md and diff.txt leave the runner. The logs quote the games'
 # room, object and clue names.
@@ -17,18 +27,20 @@ name: terraglyph-selftest
 # See docs/reference/self-test.md in barefootbetters/terraglyph-engine.
 
 on:
-  pull_request:
-    branches: [scooby-engine]
-    # labeled/unlabeled: adding selftest-change-ok re-runs the job with it.
-    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
-    branches: [scooby-engine]
+    branches-ignore: [master, classics]
+  workflow_dispatch:
+    inputs:
+      accept:
+        description: 'Accept changed check lines (-AcceptChanges): the change is intended'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: terraglyph-selftest-${{ github.event.pull_request.number || github.sha }}
+  group: terraglyph-selftest-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -42,10 +54,6 @@ env:
 
 jobs:
   terraglyph-selftest:
-    # Never run code from another fork's PR on this machine. The fork's
-    # Actions setting "Require approval for all outside collaborators" is the
-    # second lock.
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, windows, terraglyph-gamedata]
     timeout-minutes: 120
     defaults:
@@ -55,9 +63,26 @@ jobs:
       - name: Check out the engine at the head
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           path: head
+          # Full history without file contents, to find the merge-base.
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
+
+      - name: Find the base
+        id: base
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ref = $env:GITHUB_REF_NAME
+          if ($ref -eq 'scooby-engine') {
+            Write-Host 'A push to scooby-engine: no base; its logs become the baseline.'
+            "sha=" | Add-Content $env:GITHUB_OUTPUT
+          } else {
+            $sha = (git -C head merge-base HEAD origin/scooby-engine).Trim()
+            if ($LASTEXITCODE -ne 0 -or -not $sha) { throw "No merge-base with origin/scooby-engine." }
+            Write-Host "Base: the merge-base with scooby-engine, $sha"
+            "sha=$sha" | Add-Content $env:GITHUB_OUTPUT
+          }
 
       - name: Check out the self-test script (docs repo)
         uses: actions/checkout@v5
@@ -69,22 +94,23 @@ jobs:
           persist-credentials: false
 
       - name: Check out the engine at the base
-        if: github.event_name == 'pull_request'
+        if: steps.base.outputs.sha != ''
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ steps.base.outputs.sha }}
           path: base
           persist-credentials: false
 
       - name: Build and test
         env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          ACCEPT: ${{ contains(github.event.pull_request.labels.*.name, 'selftest-change-ok') }}
+          HEAD_SHA: ${{ github.sha }}
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+          ACCEPT: ${{ github.event_name == 'workflow_dispatch' && inputs.accept }}
         run: |
           $ErrorActionPreference = 'Stop'
           $script = Join-Path $env:GITHUB_WORKSPACE 'docs\tools\Invoke-SelfTest.ps1'
           $out = Join-Path $env:GITHUB_WORKSPACE 'out'
+          Remove-Item -Recurse -Force $out, (Join-Path $env:GITHUB_WORKSPACE 'out-base') -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force $out | Out-Null
 
           # Build a checkout out of tree in a build folder the runner keeps
@@ -117,34 +143,40 @@ jobs:
           }
 
           $baseline = ''
-          $marker = Select-String -Path (Join-Path $env:GITHUB_WORKSPACE 'base\engines\terraglyph\terraglyph.cpp') -SimpleMatch '"self-test done"' -Quiet -ErrorAction SilentlyContinue
-          if ($env:GITHUB_EVENT_NAME -eq 'pull_request' -and -not $marker) {
-            # Only the PR that adds the marker has a base without it.
-            Write-Host "The base $env:BASE_SHA predates the self-test done marker; no baseline, so changed lines are not checked."
-            "> The base predates the ``self-test done`` marker (WP-147): no baseline, changed lines not checked." | Add-Content $env:GITHUB_STEP_SUMMARY
-          } elseif ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
-            $baseline = Join-Path $env:TG_STATE "baselines\$env:BASE_SHA"
-            if (-not (Test-Path (Join-Path $baseline 'showdown.normalized.log')) -or -not (Test-Path (Join-Path $baseline 'phantom.normalized.log'))) {
-              Write-Host "No baseline for the base $env:BASE_SHA; building and running it first."
-              $exe = Build-Engine (Join-Path $env:GITHUB_WORKSPACE 'base') 'base'
-              $baseOut = Join-Path $env:GITHUB_WORKSPACE 'out-base'
-              & pwsh -NoProfile -File $script -ScummVM $exe -GameRoot $env:TG_GAMES -OutDir $baseOut
-              if ($LASTEXITCODE -ne 0) {
-                Copy-Item (Join-Path $baseOut 'summary.md') (Join-Path $out 'base-summary.md') -ErrorAction SilentlyContinue
-                throw "The base $env:BASE_SHA fails its own self-test; no baseline to compare with."
+          if ($env:BASE_SHA) {
+            $marker = Select-String -Path (Join-Path $env:GITHUB_WORKSPACE 'base\engines\terraglyph\terraglyph.cpp') -SimpleMatch '"self-test done"' -Quiet
+            if (-not $marker) {
+              # Only a branch cut before the marker (WP-147) has such a base.
+              Write-Host "The base $env:BASE_SHA predates the self-test done marker; no baseline, so changed lines are not checked."
+              "> The base predates the ``self-test done`` marker (WP-147): no baseline, changed lines not checked." | Add-Content $env:GITHUB_STEP_SUMMARY
+            } else {
+              $baseline = Join-Path $env:TG_STATE "baselines\$env:BASE_SHA"
+              if (-not (Test-Path (Join-Path $baseline 'showdown.normalized.log')) -or -not (Test-Path (Join-Path $baseline 'phantom.normalized.log'))) {
+                Write-Host "No baseline for the base $env:BASE_SHA; building and running it first."
+                $exe = Build-Engine (Join-Path $env:GITHUB_WORKSPACE 'base') 'base'
+                $baseOut = Join-Path $env:GITHUB_WORKSPACE 'out-base'
+                & pwsh -NoProfile -File $script -ScummVM $exe -GameRoot $env:TG_GAMES -OutDir $baseOut
+                if ($LASTEXITCODE -ne 0) {
+                  Copy-Item (Join-Path $baseOut 'summary.md') (Join-Path $out 'base-summary.md') -ErrorAction SilentlyContinue
+                  throw "The base $env:BASE_SHA fails its own self-test; no baseline to compare with."
+                }
+                Save-Baseline $baseOut $env:BASE_SHA
               }
-              Save-Baseline $baseOut $env:BASE_SHA
             }
           }
 
           $exe = Build-Engine (Join-Path $env:GITHUB_WORKSPACE 'head') 'head'
           $runArgs = @('-NoProfile', '-File', $script, '-ScummVM', $exe, '-GameRoot', $env:TG_GAMES, '-OutDir', $out)
           if ($baseline) { $runArgs += @('-Baseline', $baseline) }
-          if ($env:ACCEPT -eq 'true') { $runArgs += '-AcceptChanges'; Write-Host 'selftest-change-ok: changed lines are reported, not failed.' }
+          if ($env:ACCEPT -eq 'true') {
+            $runArgs += '-AcceptChanges'
+            Write-Host "accept: changed lines are reported, not failed (run by $env:GITHUB_ACTOR)."
+            "> Run by hand by $env:GITHUB_ACTOR with **accept**: changed lines are reported, not failed." | Add-Content $env:GITHUB_STEP_SUMMARY
+          }
           & pwsh @runArgs
           $code = $LASTEXITCODE
           Get-Content (Join-Path $out 'summary.md') -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
-          if ($code -eq 0 -and $env:GITHUB_EVENT_NAME -eq 'push') { Save-Baseline $out $env:HEAD_SHA }
+          if ($code -eq 0 -and $env:GITHUB_REF_NAME -eq 'scooby-engine') { Save-Baseline $out $env:HEAD_SHA }
           exit $code
 
       - name: Upload summary and diff
