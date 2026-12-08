@@ -57,7 +57,7 @@ namespace Terraglyph {
 TerraglyphEngine *g_engine;
 
 TerraglyphEngine::TerraglyphEngine(OSystem *syst, const TerraglyphGameDescription *gameDesc) : Engine(syst),
-	_gameDescription(gameDesc), _randomSource("Scooby"), _art(nullptr), _currentRoom(nullptr), _tickBase(0), _ticksDone(0), _hover(-1), _lastHover(-1), _sound(nullptr), _script(nullptr), _inventory(nullptr) {
+	_gameDescription(gameDesc), _randomSource("Terraglyph"), _art(nullptr), _currentRoom(nullptr), _tickBase(0), _ticksDone(0), _hover(-1), _lastHover(-1), _sound(nullptr), _script(nullptr), _inventory(nullptr) {
 	g_engine = this;
 
 	// Gen 1 discs keep the game files in a "scooby" directory, and detection
