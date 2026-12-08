@@ -4489,6 +4489,18 @@ void ScummEngine::versionDialog() {
 }
 
 void ScummEngine::confirmExitDialog() {
+	// Humongous's Windows games asked with Yes and No buttons. Buttons can be
+	// answered without a keyboard, which a TV remote doesn't have: OK presses
+	// Yes, the default, and BACK (Escape) presses No.
+	if (_game.heversion != 0) {
+		GUI::MessageDialog d(_("Are you sure you want to quit?"), _("Yes"), _("No"));
+
+		if (runDialog(d) == GUI::kMessageOK) {
+			quitGame();
+		}
+		return;
+	}
+
 	ConfirmDialog d(this, 6);
 
 	if (runDialog(d)) {
