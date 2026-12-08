@@ -53,9 +53,9 @@ static const int kOrders[3][BradGameRoom::kMaxPieces] = {
 };
 static const int kLinks0[][2] = { { 0, 2 }, { 0, 4 }, { 0, 5 }, { 1, 3 }, { 2, 3 }, { 2, 4 }, { 3, 4 }, { 3, 5 } };
 static const int kLinks1[][2] = { { 0, 2 }, { 0, 3 }, { 0, 4 }, { 0, 5 }, { 0, 6 }, { 1, 3 }, { 1, 5 },
-                                  { 1, 7 }, { 2, 4 }, { 2, 5 }, { 2, 7 }, { 3, 5 }, { 4, 5 }, { 4, 6 } };
+								  { 1, 7 }, { 2, 4 }, { 2, 5 }, { 2, 7 }, { 3, 5 }, { 4, 5 }, { 4, 6 } };
 static const int kLinks2[][2] = { { 0, 1 }, { 0, 2 }, { 0, 3 }, { 0, 6 }, { 0, 7 }, { 0, 8 }, { 0, 9 }, { 1, 8 }, { 1, 9 }, { 2, 3 },
-                                  { 3, 6 }, { 4, 5 }, { 4, 6 }, { 4, 7 }, { 4, 8 }, { 5, 6 }, { 6, 7 }, { 6, 9 }, { 8, 9 } };
+								  { 3, 6 }, { 4, 5 }, { 4, 6 }, { 4, 7 }, { 4, 8 }, { 5, 6 }, { 6, 7 }, { 6, 9 }, { 8, 9 } };
 
 static int pieceIndex(const Common::String &anim) {
 	// 0x41EA60: the sequence's last digit, less one; 0 is the tenth.

@@ -54,7 +54,7 @@ void ArtArchive::close() {
 }
 
 bool ArtArchive::readBlocks(Common::SeekableReadStream &file, uint32 fileSize, const char *kind,
-                            Common::Array<Block> &blocks) {
+							Common::Array<Block> &blocks) {
 	const uint32 count = file.readUint32LE();
 	if (file.err() || file.eos() || count > (fileSize - (uint32)file.pos()) / 4) {
 		warning("TGIFILE.ART: bad %s count %u", kind, count);

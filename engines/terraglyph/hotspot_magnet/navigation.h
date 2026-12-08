@@ -67,7 +67,7 @@ enum Direction {
  * other, left and right step through the targets in reading order instead.
  */
 int navigate(const Common::Array<Graphics::HotspotInfo> &targets, int current, const Common::Point &from, Direction dir,
-             bool repeat);
+			 bool repeat);
 
 /**
  * Whether the direction choices alone, without the reading-order fallback,

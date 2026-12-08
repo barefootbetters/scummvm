@@ -99,7 +99,7 @@ bool TerraglyphEngine::findMagnetPoint(int sprite, const Common::Array<Common::P
 }
 
 void TerraglyphEngine::buildMagnetTargets(Common::Array<Graphics::HotspotInfo> &targets, Common::Array<MagnetTarget> &ids,
-                                          Common::Array<MagnetTarget> *unpointed) {
+										  Common::Array<MagnetTarget> *unpointed) {
 	targets.clear();
 	ids.clear();
 	if (unpointed)
@@ -287,8 +287,8 @@ int TerraglyphEngine::targetAt(const Common::Array<MagnetTarget> &ids, const Com
 }
 
 int TerraglyphEngine::magnetCurrent(const Common::Array<Graphics::HotspotInfo> &targets, const Common::Array<MagnetTarget> &ids,
-                                    const MagnetTarget *selection, const Common::Point &cursor, const Common::Point &warp,
-                                    bool &dropped) {
+									const MagnetTarget *selection, const Common::Point &cursor, const Common::Point &warp,
+									bool &dropped) {
 	dropped = false;
 	if (selection) {
 		// The selection holds while it's listed, its point is still where the

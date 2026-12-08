@@ -247,7 +247,7 @@ Common::String Cel::getHash() const {
 }
 
 static void checkCelTable(const Common::String &name, const Common::Array<byte> &block,
-                          uint32 countOffset, uint32 tableOffset, uint &cels, uint &bad) {
+						  uint32 countOffset, uint32 tableOffset, uint &cels, uint &bad) {
 	const uint32 blockSize = block.size();
 	if (blockSize < tableOffset + 4) {
 		debugC(3, kDebugGraphics, "cel %s: block too small BAD", name.c_str());
