@@ -852,8 +852,12 @@ bool LauncherDialog::doGameDetection(const Common::Path &path) {
 			selectTarget(editDialog.getDomain());
 			g_gui.scheduleTopDialogRedraw();
 		} else {
-			// User aborted, remove the new domain again
+			// User aborted, remove the new domain again. Write the config to
+			// disk too: building the edit dialog may already have, with the new
+			// domain in it (an engine's registerDefaultSettings() can flush),
+			// and the game would then come back on the next start.
 			ConfMan.removeGameDomain(domain);
+			ConfMan.flushToDisk();
 		}
 
 	}
