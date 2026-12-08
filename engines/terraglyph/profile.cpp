@@ -373,7 +373,10 @@ void TerraglyphEngine::deletePlayer(int slot) {
 
 Common::Error TerraglyphEngine::loadGameState(int slot) {
 	// A player's save signs them in; another save signs nobody in, so
-	// nothing is written for it.
+	// nothing is written for it. A failed load keeps the player who was
+	// signed in.
+	const Common::String oldName = _playerName;
+	const int oldSlot = _playerSlot;
 	_playerName.clear();
 	_playerSlot = -1;
 	if (getMetaEngine()) {
@@ -386,6 +389,10 @@ Common::Error TerraglyphEngine::loadGameState(int slot) {
 	_loadingSave = true;
 	const Common::Error err = Engine::loadGameState(slot);
 	_loadingSave = false;
+	if (err.getCode() != Common::kNoError) {
+		_playerName = oldName;
+		_playerSlot = oldSlot;
+	}
 	return err;
 }
 
