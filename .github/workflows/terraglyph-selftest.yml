@@ -18,8 +18,11 @@ name: terraglyph-selftest
 # scooby-engine, building and running that commit first if its logs are
 # missing. To accept an intended change to the check lines, run this
 # workflow by hand on the branch (Actions > terraglyph-selftest > Run
-# workflow) with "accept" ticked: it passes -AcceptChanges, and the run
-# records who decided.
+# workflow) with "accept" ticked. That run passes -AcceptChanges and, if it
+# passes, records the acceptance on the runner under the commit SHA, with
+# who decided. It then re-runs the commit's push check, which finds the
+# record and goes green. A PR counts the push check only: GitHub doesn't
+# count a manual run's check toward a PR's required checks.
 #
 # Only summary.md and diff.txt leave the runner. The logs quote the games'
 # room, object and clue names.
@@ -40,7 +43,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: terraglyph-selftest-${{ github.ref }}
+  # Per event, so an accept run and the push re-run it starts don't cancel
+  # each other.
+  group: terraglyph-selftest-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 env:
@@ -168,15 +173,28 @@ jobs:
           $exe = Build-Engine (Join-Path $env:GITHUB_WORKSPACE 'head') 'head'
           $runArgs = @('-NoProfile', '-File', $script, '-ScummVM', $exe, '-GameRoot', $env:TG_GAMES, '-OutDir', $out)
           if ($baseline) { $runArgs += @('-Baseline', $baseline) }
+          # An accepted change: a manual run with accept ticked, or a push
+          # run on a commit such a run accepted. Acceptance is per commit.
+          $acceptRecord = Join-Path $env:TG_STATE "accepted\$env:HEAD_SHA.txt"
           if ($env:ACCEPT -eq 'true') {
             $runArgs += '-AcceptChanges'
             Write-Host "accept: changed lines are reported, not failed (run by $env:GITHUB_ACTOR)."
             "> Run by hand by $env:GITHUB_ACTOR with **accept**: changed lines are reported, not failed." | Add-Content $env:GITHUB_STEP_SUMMARY
+          } elseif (Test-Path $acceptRecord) {
+            $runArgs += '-AcceptChanges'
+            $by = (Get-Content $acceptRecord -Raw).Trim()
+            Write-Host "accept: this commit's changed lines were accepted ($by)."
+            "> Changed lines on this commit were accepted: $by." | Add-Content $env:GITHUB_STEP_SUMMARY
           }
           & pwsh @runArgs
           $code = $LASTEXITCODE
           Get-Content (Join-Path $out 'summary.md') -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
           if ($code -eq 0 -and $env:GITHUB_REF_NAME -eq 'scooby-engine') { Save-Baseline $out $env:HEAD_SHA }
+          if ($code -eq 0 -and $env:ACCEPT -eq 'true') {
+            New-Item -ItemType Directory -Force (Split-Path $acceptRecord) | Out-Null
+            "by $env:GITHUB_ACTOR in run $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID, $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm')) UTC" | Set-Content $acceptRecord
+            Write-Host "Acceptance recorded: $acceptRecord"
+          }
           exit $code
 
       - name: Upload summary and diff
@@ -190,3 +208,26 @@ jobs:
             out/base-summary.md
           if-no-files-found: ignore
           retention-days: 14
+
+  # After an accept run passes, re-run the commit's push check so the PR's
+  # required check reads the acceptance. On a GitHub-hosted runner: it only
+  # calls the API.
+  rerun-push-check:
+    needs: terraglyph-selftest
+    if: github.event_name == 'workflow_dispatch' && inputs.accept && needs.terraglyph-selftest.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Re-run the push check on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          id=$(gh run list -R "$GITHUB_REPOSITORY" -w terraglyph-selftest.yml -e push -c "$SHA" -L 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -z "$id" ]; then
+            echo "::warning::No push run for $SHA to re-run. Push the branch, or re-run its check from the PR."
+            exit 0
+          fi
+          gh run rerun "$id" -R "$GITHUB_REPOSITORY"
+          echo "Re-ran push run $id for $SHA." | tee -a "$GITHUB_STEP_SUMMARY"
