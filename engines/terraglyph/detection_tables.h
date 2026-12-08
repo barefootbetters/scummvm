@@ -34,8 +34,9 @@ const PlainGameDescriptor terraglyphGames[] = {
 // whole file. Values are from the English Windows discs unless a localized
 // release is noted on the entry.
 //
-// Only Gen 1 is being implemented, so Gen 2 and Gen 3 entries are detected
-// but marked unsupported until their archive readers exist.
+// Gen 1 is implemented. Jinx (Gen 2) is unstable: it opens its archives and
+// stops (WP-148). The other Gen 2 and Gen 3 entries are detected but marked
+// unsupported until their readers exist.
 const TerraglyphGameDescription gameDescriptions[] = {
 	{
 		{
@@ -89,7 +90,7 @@ const TerraglyphGameDescription gameDescriptions[] = {
 			           "Mummy.MMP", "acd69eec416b74a5f2aade1c06e441ef", 107393012),
 			Common::EN_ANY,
 			Common::kPlatformWindows,
-			ADGF_UNSUPPORTED,
+			ADGF_UNSTABLE,
 			GUIO1(GUIO_NOMIDI)
 		},
 		kGen2

@@ -23,6 +23,7 @@
 #define TERRAGLYPH_H
 
 #include "common/scummsys.h"
+#include "common/array.h"
 #include "common/error.h"
 #include "common/random.h"
 #include "common/str.h"
@@ -44,6 +45,7 @@ namespace Terraglyph {
 
 class ArtArchive;
 class Inventory;
+class MmfwArchive;
 class Music;
 class RoomClass;
 class Room;
@@ -63,6 +65,8 @@ private:
 	const TerraglyphGameDescription *_gameDescription;
 	Common::RandomSource _randomSource;
 	ArtArchive *_art;
+	Common::Array<MmfwArchive *> _mmfw; // Gen 2 archives, by file name order
+	Common::Error runGen2();
 	Common::INIFile _objectIni;
 	Room *_currentRoom;
 	uint32 _tickBase;  // getMillis() when the room started
@@ -243,6 +247,12 @@ public:
 	 * Returns the Gen 1 art file, or nullptr until run() opens it
 	 */
 	ArtArchive *getArt() const { return _art; }
+
+	/**
+	 * Returns an open Gen 2 MMFW archive by file name, ignoring case, or
+	 * nullptr
+	 */
+	MmfwArchive *getMmfw(const Common::String &fileName) const;
 
 	/**
 	 * Returns the Gen 1 sound files, or nullptr until run() opens them

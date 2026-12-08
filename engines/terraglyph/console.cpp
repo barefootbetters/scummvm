@@ -23,6 +23,7 @@
 #include "terraglyph/art_archive.h"
 #include "terraglyph/inventory.h"
 #include "terraglyph/debug_tools.h"
+#include "terraglyph/mmfw_archive.h"
 #include "terraglyph/room.h"
 #include "terraglyph/terraglyph.h"
 #include "terraglyph/sound.h"
@@ -32,6 +33,8 @@ namespace Terraglyph {
 Console::Console() : GUI::Debugger() {
 	registerCmd("art_list", WRAP_METHOD(Console, Cmd_artList));
 	registerCmd("art_info", WRAP_METHOD(Console, Cmd_artInfo));
+	registerCmd("mmfw_list", WRAP_METHOD(Console, Cmd_mmfwList));
+	registerCmd("mmfw_info", WRAP_METHOD(Console, Cmd_mmfwInfo));
 	registerCmd("room", WRAP_METHOD(Console, Cmd_room));
 	registerCmd("sound_list", WRAP_METHOD(Console, Cmd_soundList));
 	registerCmd("sound_play", WRAP_METHOD(Console, Cmd_soundPlay));
@@ -270,6 +273,69 @@ bool Console::Cmd_artInfo(int argc, const char **argv) {
 	return true;
 }
 
+// The Gen 2 archive the commands name: one the engine has open, else the file
+// opened for the command, through the search path or as a full path, so a
+// Gen 1 launch can look into Jinx's archives too. Returns nullptr after
+// saying why.
+static const MmfwArchive *findMmfw(Console &console, const char *name, MmfwArchive &scratch) {
+	const MmfwArchive *a = g_engine->getMmfw(name);
+	if (a)
+		return a;
+	if (scratch.open(Common::Path(name)))
+		return &scratch;
+	const Common::FSNode node(Common::Path(name, Common::Path::kNativeSeparator));
+	if (node.exists() && !node.isDirectory() && scratch.open(node))
+		return &scratch;
+	console.debugPrintf("%s is not an open or readable MMFW archive (see the log for why)\n", name);
+	return nullptr;
+}
+
+bool Console::Cmd_mmfwList(int argc, const char **argv) {
+	if (argc != 2 && argc != 3) {
+		debugPrintf("Usage: %s <archive> [prefix]  (an .MMF, .MMP or .MMA by file name or full path)\n", argv[0]);
+		return true;
+	}
+
+	MmfwArchive scratch;
+	const MmfwArchive *a = findMmfw(*this, argv[1], scratch);
+	if (!a)
+		return true;
+
+	const Common::String prefix = argc > 2 ? argv[2] : "";
+	uint shown = 0;
+	for (uint i = 0; i < a->getMemberCount(); i++) {
+		const MmfwArchive::Member &m = a->getMemberAt(i);
+		if (!m.name.hasPrefixIgnoreCase(prefix))
+			continue;
+		debugPrintf("%5u  %-32s 0x%08x %9u\n", i, m.name.c_str(), m.offset, m.size);
+		shown++;
+	}
+	debugPrintf("%u of %u members (%s, ID 0x%04x)\n", shown, a->getMemberCount(), a->getTag().c_str(), a->getArchiveId());
+	return true;
+}
+
+bool Console::Cmd_mmfwInfo(int argc, const char **argv) {
+	if (argc != 3) {
+		debugPrintf("Usage: %s <archive> <member name>\n", argv[0]);
+		return true;
+	}
+
+	MmfwArchive scratch;
+	const MmfwArchive *a = findMmfw(*this, argv[1], scratch);
+	if (!a)
+		return true;
+
+	const int i = a->findMember(argv[2]);
+	if (i < 0) {
+		debugPrintf("%s is not in %s\n", argv[2], a->getFileName().c_str());
+		return true;
+	}
+	const MmfwArchive::Member &m = a->getMemberAt(i);
+	debugPrintf("%s: member %d of %u in %s (%s, %s, ID 0x%04x), offset 0x%08x, %u bytes\n", m.name.c_str(), i,
+	            a->getMemberCount(), a->getFileName().c_str(), a->getTag().c_str(),
+	            a->isBigEndian() ? "big-endian" : "little-endian", a->getArchiveId(), m.offset, m.size);
+	return true;
+}
 bool Console::Cmd_room(int argc, const char **argv) {
 	if (argc != 2) {
 		debugPrintf("Usage: %s <ROOM_ name>; art_list ROOM_ lists them\n", argv[0]);
