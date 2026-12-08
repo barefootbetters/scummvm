@@ -500,6 +500,10 @@ void OSystem_Android::initBackend() {
 		// its own default.
 		eventManager->getVirtualMouse()->setSpeedScale(0.4f);
 		ConfMan.registerDefault("kbdmouse_speed", 0);
+		// 0.1x aims well but is slow to cross the screen. Pressing a
+		// direction twice and holding it moves the pointer 4x as fast,
+		// about as fast as 0.4x.
+		eventManager->getVirtualMouse()->setDoublePressBoost(4.f);
 	}
 	// When the game has hidden its pointer, a move with a gamepad or a
 	// remote shows nothing and looks like it went nowhere. Show a busy

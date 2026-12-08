@@ -40,10 +40,14 @@ VirtualMouse::VirtualMouse(EventDispatcher *eventDispatcher) :
 		_mouseVelocityY(0.f),
 		_slowModifier(1.f),
 		_speedScale(1.f),
+		_doublePressBoost(1.f),
+		_boosted(false),
 		_moveListener(nullptr),
 		_subPixelRemainderX(0.f),
 		_subPixelRemainderY(0.f),
 		_lastUpdateMillis(0) {
+	for (int i = 0; i < 4; ++i)
+		_lastReleaseMillis[i] = 0;
 	ConfMan.registerDefault("kbdmouse_speed", 3);
 	ConfMan.registerDefault("joystick_deadzone", 3);
 
@@ -122,6 +126,7 @@ bool VirtualMouse::notifyEvent(const Event &event) {
 			return true; // Ignore axis reset events if we are already going in the other direction
 		}
 
+		handleDirectionPress(0, event.joystick.position != 0);
 		handleAxisMotion(_inputAxisPositionX, -event.joystick.position);
 		return true;
 	case kCustomActionVirtualAxisDown:
@@ -129,6 +134,7 @@ bool VirtualMouse::notifyEvent(const Event &event) {
 			return true;
 		}
 
+		handleDirectionPress(1, event.joystick.position != 0);
 		handleAxisMotion(_inputAxisPositionX, event.joystick.position);
 		return true;
 	case kCustomActionVirtualAxisLeft:
@@ -136,6 +142,7 @@ bool VirtualMouse::notifyEvent(const Event &event) {
 			return true;
 		}
 
+		handleDirectionPress(2, event.joystick.position != 0);
 		handleAxisMotion(-event.joystick.position, _inputAxisPositionY);
 		return true;
 	case kCustomActionVirtualAxisRight:
@@ -143,6 +150,7 @@ bool VirtualMouse::notifyEvent(const Event &event) {
 			return true;
 		}
 
+		handleDirectionPress(3, event.joystick.position != 0);
 		handleAxisMotion(event.joystick.position, _inputAxisPositionY);
 		return true;
 	case kCustomActionVirtualMouseSlow:
@@ -197,11 +205,31 @@ void VirtualMouse::handleAxisMotion(int16 axisPositionX, int16 axisPositionY) {
 	if (magnitude >= deadZone) {
 		float scalingFactor = 1.0f / magnitude * (magnitude - deadZone) / (JOYAXIS_MAX - deadZone);
 		float speedFactor = computeJoystickMouseSpeedFactor() * _speedScale;
+		if (_boosted)
+			speedFactor *= _doublePressBoost;
 		_mouseVelocityX = analogX * scalingFactor * speedFactor;
 		_mouseVelocityY = analogY * scalingFactor * speedFactor;
 	} else {
 		_mouseVelocityX = 0.f;
 		_mouseVelocityY = 0.f;
+	}
+}
+
+void VirtualMouse::handleDirectionPress(int direction, bool pressed) {
+	const uint32 now = g_system->getMillis(true);
+
+	if (!pressed) {
+		_lastReleaseMillis[direction] = now;
+		return;
+	}
+
+	// Decide the speed when the pointer starts moving, and keep it while any
+	// direction is held: a second direction, or a held key's repeats, change
+	// nothing. A direction pressed again soon after it was let go is a
+	// double press.
+	if (_inputAxisPositionX == 0 && _inputAxisPositionY == 0) {
+		_boosted = _doublePressBoost != 1.f && _lastReleaseMillis[direction] != 0 &&
+			now - _lastReleaseMillis[direction] <= kDoublePressDelay;
 	}
 }
 
