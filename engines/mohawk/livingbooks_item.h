@@ -61,6 +61,8 @@ public:
 	virtual void draw() { } // 0x9
 	virtual void handleKeyChar(Common::Point pos) { } // 0xA
 	virtual void handleMouseDown(Common::Point pos); // 0xB
+	/** Whether a click at this point does anything: the item has a script for a mouse event (or, for live text, a word is there) */
+	virtual bool reactsToClick(Common::Point pos);
 	virtual void handleMouseMove(Common::Point pos); // 0xC
 	virtual void handleMouseUp(Common::Point pos); // 0xD
 	virtual bool togglePlaying(bool playing, bool restart = false); // 0xF

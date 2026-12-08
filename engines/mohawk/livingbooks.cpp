@@ -210,8 +210,10 @@ Common::Error MohawkEngine_LivingBooks::run() {
 			case Common::EVENT_LBUTTONDOWN:
 				// A click skips the introduction, as Escape does. While the book
 				// reads to the player, with the pointer hidden, a click goes on
-				// to the next stanza. Both clicks were dropped before, and with a
-				// gamepad or a TV remote the click is the only button there is.
+				// to the next stanza, and once it has read the page, a click on
+				// nothing turns the page (below). Those clicks did nothing
+				// before, and with a gamepad or a TV remote the click is the
+				// only button there is.
 				if (_curMode == kLBIntroMode) {
 					debug(2, "Click in the introduction: going to the menu");
 					tryLoadPageStart(kLBControlMode, 1);
@@ -235,7 +237,20 @@ Common::Error MohawkEngine_LivingBooks::run() {
 					}
 				}
 
-				if (found && CursorMan.isVisible())
+				if (!CursorMan.isVisible())
+					break;
+
+				if (_curMode == kLBReadMode && (!found || !found->reactsToClick(event.mouse))) {
+					// Once the book has read the page, a click that nothing on
+					// the page takes turns to the next page, as the Right arrow
+					// does. With a remote, aiming at the small next-page button
+					// is slow, and the rest of the paper does nothing.
+					debug(2, "Click on nothing after reading: going to the next page");
+					nextPage();
+					break;
+				}
+
+				if (found)
 					found->handleMouseDown(event.mouse);
 				break;
 

@@ -116,6 +116,31 @@ void LBItem::update() {
 	}
 }
 
+bool LBItem::reactsToClick(Common::Point pos) {
+	if (!_loaded || !_enabled || !_globalEnabled)
+		return false;
+
+	for (uint i = 0; i < _scriptEntries.size(); i++) {
+		switch (_scriptEntries[i]->event) {
+		case kLBEventMouseDown:
+		case kLBEventMouseUp:
+		case kLBEventDragStart:
+		case kLBEventMouseUpIn:
+		case kLBEventMouseUpOut:
+		case kLBEventMouseTrackIn:
+		case kLBEventMouseTrackMove:
+		case kLBEventMouseTrackMoveIn:
+		case kLBEventMouseTrackMoveOut:
+		case kLBEventMouseTrackOut:
+			return true;
+		default:
+			break;
+		}
+	}
+
+	return false;
+}
+
 void LBItem::handleMouseDown(Common::Point pos) {
 	if (!_loaded || !_enabled || !_globalEnabled)
 		return;

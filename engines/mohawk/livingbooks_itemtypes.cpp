@@ -496,6 +496,21 @@ void LBLiveTextItem::drawWord(uint word, uint yPos) {
 	_vm->_gfx->copyAnimImageSectionToScreen(_resourceId, srcRect, dstRect);
 }
 
+bool LBLiveTextItem::reactsToClick(Common::Point pos) {
+	if (LBItem::reactsToClick(pos))
+		return true;
+	if (!_loaded || !_enabled || !_globalEnabled || _playing)
+		return false;
+
+	// A click on a word reads it (see handleMouseDown())
+	pos.x -= _rect.left;
+	pos.y -= _rect.top;
+	for (uint i = 0; i < _words.size(); i++)
+		if (_words[i].bounds.contains(pos))
+			return true;
+	return false;
+}
+
 void LBLiveTextItem::handleMouseDown(Common::Point pos) {
 	if (!_loaded || !_enabled || !_globalEnabled || _playing)
 		return LBItem::handleMouseDown(pos);
