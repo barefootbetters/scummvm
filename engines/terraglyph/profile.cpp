@@ -33,6 +33,7 @@
 #include "common/memstream.h"
 #include "common/savefile.h"
 #include "common/textconsole.h"
+#include "common/translation.h"
 #include "engines/metaengine.h"
 
 #include "terraglyph/formats/art_archive.h"
@@ -151,7 +152,14 @@ bool TerraglyphEngine::readProfileText(const Common::String &text, Common::INIFi
 
 bool TerraglyphEngine::canSaveGameStateCurrently(Common::U32String *msg) {
 	// Not while a scene or an exit plays, nor before a room is up.
-	return _currentRoom && _script && _inventory && !_startRoom.empty() && !_script->isBusy() && !_inventory->isInputBlocked();
+	if (!_currentRoom || !_script || !_inventory || _startRoom.empty())
+		return false;
+	if (_script->isBusy() || _inventory->isInputBlocked()) {
+		if (msg)
+			*msg = _("The game can't be saved while a scene is playing");
+		return false;
+	}
+	return true;
 }
 
 bool TerraglyphEngine::canSaveAutosaveCurrently() {
@@ -161,7 +169,14 @@ bool TerraglyphEngine::canSaveAutosaveCurrently() {
 }
 
 bool TerraglyphEngine::canLoadGameStateCurrently(Common::U32String *msg) {
-	return _currentRoom && _script && _inventory && !_script->isBusy() && !_inventory->isInputBlocked();
+	if (!_currentRoom || !_script || !_inventory)
+		return false;
+	if (_script->isBusy() || _inventory->isInputBlocked()) {
+		if (msg)
+			*msg = _("The game can't be loaded while a scene is playing");
+		return false;
+	}
+	return true;
 }
 
 // ---------------------------------------------------------------------------
