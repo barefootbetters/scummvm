@@ -32,17 +32,18 @@
 #include "common/fs.h"
 #include "common/memstream.h"
 #include "common/textconsole.h"
+#include "common/translation.h"
 #include "engines/metaengine.h"
 
-#include "terraglyph/art_archive.h"
+#include "terraglyph/formats/art_archive.h"
 #include "terraglyph/detection.h"
-#include "terraglyph/inventory.h"
-#include "terraglyph/room.h"
-#include "terraglyph/room_class.h"
-#include "terraglyph/room_script.h"
+#include "terraglyph/graphics/inventory.h"
+#include "terraglyph/graphics/room.h"
+#include "terraglyph/rooms/class.h"
+#include "terraglyph/rooms/script.h"
 #include "terraglyph/terraglyph.h"
-#include "terraglyph/signin_room.h"
-#include "terraglyph/sound.h"
+#include "terraglyph/rooms/common/signin.h"
+#include "terraglyph/audio/sound.h"
 
 namespace Terraglyph {
 
@@ -74,7 +75,7 @@ void TerraglyphEngine::buildProfile(Common::INIFile &profile) {
 	profile.setKey("Difficulty", "Game", Common::String::format("%d", _difficulty));
 	for (int id = 0; id < kMovieIds; id++)
 		profile.setKey(Common::String::format("MovieHistory%d", id), "Game", _seenMovies.contains(id) ? "Yes" : "No");
-	// Each room's section (room_setup.cpp).
+	// Each room's section (setup.cpp).
 	saveRoomKeys(profile);
 	for (Common::HashMap<Common::String, bool, Common::IgnoreCase_Hash, Common::IgnoreCase_EqualTo>::const_iterator it = _takenExits.begin();
 	     it != _takenExits.end(); ++it)
@@ -105,7 +106,7 @@ bool TerraglyphEngine::applyProfile(const Common::INIFile &profile) {
 		if (profile.getKey(Common::String::format("MovieHistory%d", id), "Game", v) && v == "Yes")
 			_seenMovies[id] = true;
 	}
-	// Each room's keys (room_setup.cpp).
+	// Each room's keys (setup.cpp).
 	loadRoomKeys(profile);
 	_takenExits.clear();
 	_script->resetClickableStates();
@@ -150,7 +151,14 @@ bool TerraglyphEngine::readProfileText(const Common::String &text, Common::INIFi
 
 bool TerraglyphEngine::canSaveGameStateCurrently(Common::U32String *msg) {
 	// Not while a scene or an exit plays, nor before a room is up.
-	return _currentRoom && _script && _inventory && !_startRoom.empty() && !_script->isBusy() && !_inventory->isInputBlocked();
+	if (!_currentRoom || !_script || !_inventory || _startRoom.empty())
+		return false;
+	if (_script->isBusy() || _inventory->isInputBlocked()) {
+		if (msg)
+			*msg = _("The game can't be saved while a scene is playing");
+		return false;
+	}
+	return true;
 }
 
 bool TerraglyphEngine::canSaveAutosaveCurrently() {
@@ -160,7 +168,14 @@ bool TerraglyphEngine::canSaveAutosaveCurrently() {
 }
 
 bool TerraglyphEngine::canLoadGameStateCurrently(Common::U32String *msg) {
-	return _currentRoom && _script && _inventory && !_script->isBusy() && !_inventory->isInputBlocked();
+	if (!_currentRoom || !_script || !_inventory)
+		return false;
+	if (_script->isBusy() || _inventory->isInputBlocked()) {
+		if (msg)
+			*msg = _("The game can't be loaded while a scene is playing");
+		return false;
+	}
+	return true;
 }
 
 Common::Error TerraglyphEngine::saveGameStream(Common::WriteStream *stream, bool isAutosave) {
@@ -179,9 +194,7 @@ Common::Error TerraglyphEngine::loadGameStream(Common::SeekableReadStream *strea
 	const uint32 size = stream->readUint32LE();
 	if (size > (uint32)(stream->size() - stream->pos()))
 		return Common::kReadingFailed;
-	Common::String text;
-	for (uint32 i = 0; i < size; i++)
-		text += (char)stream->readByte();
+	const Common::String text = stream->readString(0, size);
 	Common::INIFile profile;
 	if (stream->err() || !readProfileText(text, profile))
 		return Common::kReadingFailed;
@@ -358,7 +371,10 @@ void TerraglyphEngine::deletePlayer(int slot) {
 
 Common::Error TerraglyphEngine::loadGameState(int slot) {
 	// A player's save signs them in; another save signs nobody in, so
-	// nothing is written for it.
+	// nothing is written for it. A failed load keeps the player who was
+	// signed in.
+	const Common::String oldName = _playerName;
+	const int oldSlot = _playerSlot;
 	_playerName.clear();
 	_playerSlot = -1;
 	if (getMetaEngine()) {
@@ -371,6 +387,10 @@ Common::Error TerraglyphEngine::loadGameState(int slot) {
 	_loadingSave = true;
 	const Common::Error err = Engine::loadGameState(slot);
 	_loadingSave = false;
+	if (err.getCode() != Common::kNoError) {
+		_playerName = oldName;
+		_playerSlot = oldSlot;
+	}
 	return err;
 }
 

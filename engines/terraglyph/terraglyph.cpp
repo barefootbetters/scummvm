@@ -21,22 +21,22 @@
 
 #include "terraglyph/terraglyph.h"
 #ifdef USE_IMGUI
-#include "terraglyph/debug_panel.h"
+#include "terraglyph/debugger/panel.h"
 #endif
-#include "terraglyph/art_archive.h"
-#include "terraglyph/cel.h"
+#include "terraglyph/formats/art_archive.h"
+#include "terraglyph/formats/cel.h"
 #include "terraglyph/console.h"
-#include "terraglyph/inventory.h"
-#include "terraglyph/room.h"
-#include "terraglyph/menu_rooms.h"
-#include "terraglyph/options_rooms.h"
-#include "terraglyph/accusation_rooms.h"
-#include "terraglyph/room_class.h"
-#include "terraglyph/room_script.h"
-#include "terraglyph/room_setup.h"
-#include "terraglyph/signin_room.h"
-#include "terraglyph/sound.h"
-#include "terraglyph/toolbar_rooms.h"
+#include "terraglyph/graphics/inventory.h"
+#include "terraglyph/graphics/room.h"
+#include "terraglyph/rooms/common/menu.h"
+#include "terraglyph/rooms/common/options.h"
+#include "terraglyph/rooms/common/accusation.h"
+#include "terraglyph/rooms/class.h"
+#include "terraglyph/rooms/script.h"
+#include "terraglyph/rooms/common/setup/setup.h"
+#include "terraglyph/rooms/common/signin.h"
+#include "terraglyph/audio/sound.h"
+#include "terraglyph/toolbar.h"
 #include "common/algorithm.h"
 #include "common/config-manager.h"
 #include "common/file.h"
@@ -57,7 +57,7 @@ namespace Terraglyph {
 TerraglyphEngine *g_engine;
 
 TerraglyphEngine::TerraglyphEngine(OSystem *syst, const TerraglyphGameDescription *gameDesc) : Engine(syst),
-	_gameDescription(gameDesc), _randomSource("Scooby"), _art(nullptr), _currentRoom(nullptr), _tickBase(0), _ticksDone(0), _hover(-1), _lastHover(-1), _sound(nullptr), _script(nullptr), _inventory(nullptr) {
+	_gameDescription(gameDesc), _randomSource("Terraglyph"), _art(nullptr), _currentRoom(nullptr), _tickBase(0), _ticksDone(0), _hover(-1), _lastHover(-1), _sound(nullptr), _script(nullptr), _inventory(nullptr) {
 	g_engine = this;
 
 	// Gen 1 discs keep the game files in a "scooby" directory, and detection
