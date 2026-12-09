@@ -862,7 +862,23 @@ class GameReceiver {
 		f.delete();
 	}
 
-	private static void closeQuietly(java.io.Closeable c) {
+	// Separate for each type: Socket and ZipFile are Closeable only from API 19
+
+	private static void closeQuietly(OutputStream c) {
+		try {
+			c.close();
+		} catch (IOException ignored) {
+		}
+	}
+
+	private static void closeQuietly(Socket c) {
+		try {
+			c.close();
+		} catch (IOException ignored) {
+		}
+	}
+
+	private static void closeQuietly(ZipFile c) {
 		if (c == null) {
 			return;
 		}
