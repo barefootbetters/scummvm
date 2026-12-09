@@ -25,6 +25,7 @@
 #include "gui/dialog.h"
 #include "common/str.h"
 #include "common/str-array.h"
+#include "common/ustr.h"
 
 namespace GUI {
 
@@ -42,6 +43,8 @@ public:
 
 private:
 	void addTabs(const char * const *tabs);
+	bool addPackagedTabs();
+	void addTab(const Common::U32String &name, const Common::U32String &text, const char *imagePack);
 	TabWidget *_tab;
 };
 

@@ -19,6 +19,8 @@
  *
  */
 
+#include "common/archive.h"
+#include "common/stream.h"
 #include "common/translation.h"
 #include "gui/helpdialog.h"
 #include "gui/gui-manager.h"
@@ -116,12 +118,14 @@ _s(
 	};
 
 
-	addTabs(helpTabs);
-	// Now add backend-specific tabs if any
-	const char * const *backendTabs = g_system->buildHelpDialogData();
+	if (!addPackagedTabs()) {
+		addTabs(helpTabs);
+		// Now add backend-specific tabs if any
+		const char * const *backendTabs = g_system->buildHelpDialogData();
 
-	if (backendTabs)
-		addTabs(backendTabs);
+		if (backendTabs)
+			addTabs(backendTabs);
+	}
 
 	_tab->setActiveTab(0);
 
@@ -140,13 +144,52 @@ void HelpDialog::addTabs(const char * const *tabData) {
 
 		Common::U32String tabText(_(*tabData++));
 
-		_tab->addTab(tabName, "HelpContentDialog");
-
-		RichTextWidget *rt = new RichTextWidget(_tab, "HelpContentDialog.RichTextWidget", tabText);
-
-		if (imagePack)
-			rt->setImageArchive(imagePack);
+		addTab(tabName, tabText, imagePack);
 	}
+}
+
+void HelpDialog::addTab(const Common::U32String &name, const Common::U32String &text, const char *imagePack) {
+	_tab->addTab(name, "HelpContentDialog");
+
+	RichTextWidget *rt = new RichTextWidget(_tab, "HelpContentDialog.RichTextWidget", text);
+
+	if (imagePack)
+		rt->setImageArchive(imagePack);
+}
+
+// A packaged app built from this source can ship tvapp-help.txt (UTF-8) with
+// the system archives, for example in an Android build's assets. A line
+// "# Name" starts a tab of that name, and the lines under it, up to the next
+// such line, are the tab's text, in the same Markdown as ScummVM's own help.
+// Lines before the first tab are ignored. Its tabs replace ScummVM's and the
+// backend's. Without the file, or with no tab in it, ScummVM's help is shown.
+bool HelpDialog::addPackagedTabs() {
+	Common::SeekableReadStream *stream = SearchMan.createReadStreamForMember("tvapp-help.txt");
+	if (!stream)
+		return false;
+
+	Common::StringArray names;
+	Common::StringArray texts;
+	while (!stream->eos() && !stream->err()) {
+		Common::String line = stream->readLine();
+		if (stream->eos() && line.empty())
+			break;
+		if (line.hasPrefix("# ")) {
+			Common::String name = line.substr(2);
+			name.trim();
+			names.push_back(name);
+			texts.push_back(Common::String());
+		} else if (!names.empty()) {
+			texts.back() += line;
+			texts.back() += '\n';
+		}
+	}
+	delete stream;
+
+	for (uint i = 0; i < names.size(); i++)
+		addTab(Common::U32String(names[i], Common::kUtf8), Common::U32String(texts[i], Common::kUtf8), nullptr);
+
+	return !names.empty();
 }
 
 void HelpDialog::handleCommand(CommandSender *sender, uint32 cmd, uint32 data) {
