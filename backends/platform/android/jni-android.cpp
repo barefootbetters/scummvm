@@ -103,6 +103,7 @@ jmethodID JNI::_MID_getScummVMConfigPath;
 jmethodID JNI::_MID_getScummVMLogPath;
 jmethodID JNI::_MID_setCurrentGame = 0;
 jmethodID JNI::_MID_installPackage = 0;
+jmethodID JNI::_MID_receiveGames = 0;
 jmethodID JNI::_MID_notifyHTTPService = 0;
 jmethodID JNI::_MID_getTTSManager = 0;
 jmethodID JNI::_MID_getMIDIDevices = 0;
@@ -619,6 +620,33 @@ void JNI::installPackage(const Common::String &id) {
 	env->DeleteLocalRef(java_id);
 }
 
+Common::String JNI::receiveGames() {
+	JNIEnv *env = JNI::getEnv();
+
+	jstring pathObj = (jstring)env->CallObjectMethod(_jobj, _MID_receiveGames);
+
+	if (env->ExceptionCheck()) {
+		LOGE("Failed to receive games");
+
+		env->ExceptionDescribe();
+		env->ExceptionClear();
+
+		return Common::String();
+	}
+
+	Common::String path;
+	if (pathObj) {
+		const char *pathP = env->GetStringUTFChars(pathObj, 0);
+		if (pathP != 0) {
+			path = Common::String(pathP);
+			env->ReleaseStringUTFChars(pathObj, pathP);
+		}
+		env->DeleteLocalRef(pathObj);
+	}
+
+	return path;
+}
+
 void JNI::notifyHTTPService(int localPort, bool minimal) {
 	JNIEnv *env = JNI::getEnv();
 
@@ -849,6 +877,7 @@ void JNI::create(JNIEnv *env, jobject self, jobject asset_manager,
 	FIND_METHOD(, getScummVMLogPath, "()Ljava/lang/String;");
 	FIND_METHOD(, setCurrentGame, "(Ljava/lang/String;)V");
 	FIND_METHOD(, installPackage, "(Ljava/lang/String;)V");
+	FIND_METHOD(, receiveGames, "()Ljava/lang/String;");
 	FIND_METHOD(, notifyHTTPService, "(IZ)V");
 	FIND_METHOD(, getTTSManager, "()Lorg/scummvm/scummvm/TextToSpeechManager;");
 	FIND_METHOD(, getMIDIDevices, "()[Ljava/lang/String;");

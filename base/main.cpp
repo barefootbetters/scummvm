@@ -662,16 +662,19 @@ extern "C" int scummvm_main(int argc, const char * const argv[]) {
 		const Common::String appName = ConfMan.get("app_name");
 		if (!appName.empty()) {
 			const Common::U32String addFolder = Common::U32String("<") + _("Add a new folder") + Common::U32String(">");
+			const Common::U32String sendGames = Common::U32String("<") + _("Send games from a phone or computer") + Common::U32String(">");
 			GUI::MessageDialog alert(Common::U32String::format(_(
-				// I18N: %s is the app's name. Each %S is <Add a new folder>, as translated in backends/fs/android/android-saf-fs.h
+				// I18N: %s is the app's name. The first two %S are <Add a new folder>, as translated in backends/fs/android/android-saf-fs.h; the last is <Send games from a phone or computer>, as in backends/fs/android/android-receive-fs.cpp
 				"Welcome to %s!\n"
 				"\n"
 				"To add a game:\n"
 				"\n"
 				"  1. Select Add Game..., then Go Up until you see %S.\n"
 				"  2. Open %S, find the folder that holds your games, select Use this folder, then Allow.\n"
-				"  3. Open that folder in the list, select your game's folder, then select Choose."
-				), appName.c_str(), addFolder.c_str(), addFolder.c_str()),
+				"  3. Open that folder in the list, select your game's folder, then select Choose.\n"
+				"\n"
+				"If nothing opens in step 2, open %S instead and follow the steps on screen."
+				), appName.c_str(), addFolder.c_str(), addFolder.c_str(), sendGames.c_str()),
 				_("OK"), Common::U32String(), Graphics::kTextAlignLeft);
 			alert.runModal();
 		} else if (!ConfMan.getGameDomains().empty()) {
