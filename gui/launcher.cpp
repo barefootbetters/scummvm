@@ -920,8 +920,12 @@ void LauncherDialog::handleCommand(CommandSender *sender, uint32 cmd, uint32 dat
 		}
 		break;
 	case kStartCmd:
-		// Start the selected game.
-		if (item < 0 || isAddOn) return;
+		// Start the selected game. With none, or an add-on, there's nothing
+		// to start.
+		if (item < 0 || isAddOn) {
+			g_gui.playUiSound(GuiManager::kUiSoundBonk);
+			return;
+		}
 		ConfMan.setActiveDomain(_domains[item]);
 		close();
 		break;

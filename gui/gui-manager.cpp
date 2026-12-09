@@ -64,7 +64,7 @@ enum {
 // Constructor
 GuiManager::GuiManager() : CommandSender(nullptr), _redrawStatus(kRedrawDisabled), _stateIsSaved(false),
 	_cursorAnimateCounter(0), _cursorAnimateTimer(0), _tooltip(nullptr), _lastMouseMoveTime(0), _globalMousePosition(-1, -1),
-	_pointerMovedSinceNavigation(false), _selectClicked(false) {
+	_pointerMovedSinceNavigation(false), _selectClicked(false), _handlingKeyRepeat(false) {
 	_theme = nullptr;
 	_useStdCursor = false;
 
@@ -124,7 +124,8 @@ GuiManager::~GuiManager() {
 static const char *const uiSoundFiles[GuiManager::kUiSoundCount] = {
 	"tvapp-ui-tick.wav",
 	"tvapp-ui-drawer-open.wav",
-	"tvapp-ui-drawer-close.wav"
+	"tvapp-ui-drawer-close.wav",
+	"tvapp-ui-bonk.wav"
 };
 
 // A packaged build's assets are system archives, always on SearchMan. A
@@ -151,6 +152,8 @@ bool GuiManager::hasUiSound(UiSound sound) {
 
 void GuiManager::playUiSound(UiSound sound) {
 	if (sound < 0 || sound >= kUiSoundCount || !ConfMan.getBool("gui_sounds"))
+		return;
+	if (sound == kUiSoundBonk && _handlingKeyRepeat)
 		return;
 
 	Audio::Mixer *mixer = _system->getMixer();
@@ -1044,7 +1047,9 @@ void GuiManager::processEvent(const Common::Event &event, Dialog *const activeDi
 		if (event.kbd.keycode == Common::KEYCODE_UP || event.kbd.keycode == Common::KEYCODE_DOWN ||
 				event.kbd.keycode == Common::KEYCODE_LEFT || event.kbd.keycode == Common::KEYCODE_RIGHT)
 			_pointerMovedSinceNavigation = false;
+		_handlingKeyRepeat = event.kbdRepeat;
 		activeDialog->handleKeyDown(event.kbd);
+		_handlingKeyRepeat = false;
 		break;
 	case Common::EVENT_KEYUP:
 		activeDialog->handleKeyUp(event.kbd);

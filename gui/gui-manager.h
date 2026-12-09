@@ -171,6 +171,7 @@ public:
 		kUiSoundTick,			///< The arrow keys moved the focus or the selection
 		kUiSoundDrawerOpen,		///< A dialog opened over another (a game's tray, a menu)
 		kUiSoundDrawerClose,	///< That dialog closed, back to the one under it
+		kUiSoundBonk,			///< Not allowed: an arrow key with nowhere to go, say
 		kUiSoundCount
 	};
 
@@ -180,7 +181,8 @@ public:
 	 * SearchMan; otherwise do nothing. A sound replaces the same sound still
 	 * playing, so a held arrow key doesn't stack them, and a drawer opening
 	 * cuts off one still closing, so going from one dialog straight to the
-	 * next is heard as the open.
+	 * next is heard as the open. The bonk sounds for a key's press only, not
+	 * its repeats, so holding an arrow to the end of a list doesn't drum.
 	 */
 	void playUiSound(UiSound sound);
 
@@ -246,6 +248,9 @@ protected:
 	// which decides what the Select action acts on, and what its press did
 	bool _pointerMovedSinceNavigation;
 	bool _selectClicked;
+
+	// Whether the key being handled is a held key's repeat
+	bool _handlingKeyRepeat;
 
 	// Each UI sound's file, read once; empty when it isn't there
 	Common::Array<byte> _uiSoundData[kUiSoundCount];

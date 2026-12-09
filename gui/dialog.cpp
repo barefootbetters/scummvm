@@ -584,23 +584,32 @@ void Dialog::handleKeyDown(Common::KeyState state) {
 			return;
 	}
 
-	// The arrow keys the focused widget doesn't use move the focus
+	// The arrow keys the focused widget doesn't use move the focus. With
+	// nowhere to go, at an edge, the focus stays and a gentle bonk says so.
 	if (!(state.flags & (Common::KBD_CTRL | Common::KBD_ALT | Common::KBD_META | Common::KBD_SHIFT))) {
+		bool arrow = true;
+		FocusDirection direction = kFocusUp;
 		switch (state.keycode) {
 		case Common::KEYCODE_UP:
-			moveFocus(kFocusUp);
-			return;
-		case Common::KEYCODE_DOWN:
-			moveFocus(kFocusDown);
-			return;
-		case Common::KEYCODE_LEFT:
-			moveFocus(kFocusLeft);
-			return;
-		case Common::KEYCODE_RIGHT:
-			moveFocus(kFocusRight);
-			return;
-		default:
+			direction = kFocusUp;
 			break;
+		case Common::KEYCODE_DOWN:
+			direction = kFocusDown;
+			break;
+		case Common::KEYCODE_LEFT:
+			direction = kFocusLeft;
+			break;
+		case Common::KEYCODE_RIGHT:
+			direction = kFocusRight;
+			break;
+		default:
+			arrow = false;
+			break;
+		}
+		if (arrow) {
+			if (!moveFocus(direction))
+				g_gui.playUiSound(GuiManager::kUiSoundBonk);
+			return;
 		}
 	}
 
