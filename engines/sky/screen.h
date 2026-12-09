@@ -128,6 +128,8 @@ public:
 	void renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint16 height, bool useHd = true);
 	// redraw the last full frame, after a palette change
 	void hdRefresh();
+	// draw a rect of the current frame, for code that writes to it directly (the intro's text)
+	void hdRenderRect(uint16 x, uint16 y, uint16 width, uint16 height) { renderHd(_currentScreen, x, y, width, height); }
 	Icon _uiIcon[NUM_UI_ICONS];
 	Icon _proximityIcon[NUM_PROXIMITY_ICONS];
 	Icon _invIcon[NUM_INV_ICONS];
@@ -209,8 +211,11 @@ private:
 
 	// CL-004 HD backgrounds: hd/<dsk file>.png (RGB at kHdScale) and hd/<dsk file>.pal,
 	// the palette the background was drawn with
-	uint32 _hdItem;                     // layer-0 item the HD image belongs to
-	uint8 *_hdRgb;                      // HD background, 3 bytes per pixel, or null
+	uint32 _hdItem;                     // layer-0 item the HD image belongs to, or kHdStill
+	uint8 *_hdRgb;                      // HD image at screen rows, 3 bytes per pixel, or null
+	uint8 *_hdStill;                    // intro still: its original 8-bit pixels, while it's the background
+	int _hdRows;                        // game rows the HD image covers (192, or 200 for a full-screen still)
+	static const uint32 kHdStill = 0xFFFFFFFF;
 	uint8 _hdPalA[VGA_COLORS * 3];      // palette the HD image matches
 	uint8 _hdLutPal[VGA_COLORS * 3];    // palette the transfer table was built for
 	int32 _hdK[VGA_COLORS];             // brightness ratio B/A per index, 8.8 fixed point
@@ -218,6 +223,9 @@ private:
 	bool _hdLutValid;
 	const uint8 *_hdPanel;              // the control panel's buffer while it's the last thing drawn, else null
 	void hdSyncBackground();
+	bool hdLoadImage(uint32 fileNr);
+	void hdDropImage();
+	void hdLoadStill(uint16 fileNr);
 	void hdBuildLut();
 	void hdSyncCursorPalette();
 };
