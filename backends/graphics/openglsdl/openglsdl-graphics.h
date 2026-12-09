@@ -73,6 +73,17 @@ protected:
 private:
 	bool setupMode(uint width, uint height);
 
+#if SDL_VERSION_ATLEAST(2, 0, 0)
+	/**
+	 * The percentage the "window_scale" setting asks for, for a game whose
+	 * window starts from baseWidth x baseHeight.
+	 */
+	uint getWindowScale(uint baseWidth, uint baseHeight);
+#endif
+
+	/** Whether the window has the size "window_scale" asked for. */
+	bool _windowScaled = false;
+
 	void deinitOpenGLContext();
 
 #if SDL_VERSION_ATLEAST(2, 0, 0)

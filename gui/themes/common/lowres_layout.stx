@@ -627,6 +627,14 @@
 				/>
 			</layout>
 			<layout type = 'horizontal' padding = '0, 0, 0, 0' spacing = '6' align = 'center'>
+				<widget name = 'grWindowScalePopupDesc'
+						type = 'OptionsLabel'
+				/>
+				<widget name = 'grWindowScalePopup'
+						type = 'PopUp'
+				/>
+			</layout>
+			<layout type = 'horizontal' padding = '0, 0, 0, 0' spacing = '6' align = 'center'>
 				<widget name = 'grScalerPopupDesc'
 						type = 'OptionsLabel'
 				/>

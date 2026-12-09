@@ -477,6 +477,7 @@ void EditGameDialog::open() {
 		ConfMan.hasKey("render_mode", _domain) ||
 		ConfMan.hasKey("rotation_mode", _domain) ||
 		ConfMan.hasKey("stretch_mode", _domain) ||
+		ConfMan.hasKey("window_scale", _domain) ||
 		ConfMan.hasKey("scaler", _domain) ||
 		ConfMan.hasKey("scale_factor", _domain) ||
 		ConfMan.hasKey("shader", _domain) ||

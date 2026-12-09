@@ -121,6 +121,11 @@ enum {
 	kSubtitlesBoth,
 };
 
+// The Window size popup's tag for "auto"; the others are percentages
+enum {
+	kWindowScaleAuto = 0
+};
+
 #ifdef USE_FLUIDSYNTH
 enum {
 	kFluidSynthSettingsCmd  = 'flst'
@@ -207,6 +212,8 @@ void OptionsDialog::init() {
 	_rotationModePopUpDesc = nullptr;
 	_stretchPopUp = nullptr;
 	_stretchPopUpDesc = nullptr;
+	_windowScalePopUp = nullptr;
+	_windowScalePopUpDesc = nullptr;
 	_scalerPopUp = nullptr;
 	_scalerPopUpDesc = nullptr;
 	_scaleFactorPopUp = nullptr;
@@ -412,6 +419,15 @@ void OptionsDialog::build() {
 			_stretchPopUpDesc->setVisible(false);
 			_stretchPopUp->setVisible(false);
 		}
+	}
+
+	if (_windowScalePopUp) {
+		// An unknown value reads as the default, Automatic
+		const Common::String windowScale = ConfMan.get("window_scale", _domain);
+		if (windowScale == "100" || windowScale == "150" || windowScale == "200")
+			_windowScalePopUp->setSelectedTag(atoi(windowScale.c_str()));
+		else
+			_windowScalePopUp->setSelectedTag(kWindowScaleAuto);
 	}
 
 	if (_scalerPopUp) {
@@ -721,6 +737,19 @@ void OptionsDialog::apply() {
 				}
 			}
 
+			// Read when a game's window is made, so nothing to apply now. A
+			// game's own Automatic is stored, so that it overrides the global
+			// choice; the global one is the default, so it's removed.
+			if (_windowScalePopUp) {
+				const uint32 windowScale = _windowScalePopUp->getSelectedTag();
+				if (windowScale != kWindowScaleAuto)
+					ConfMan.set("window_scale", Common::String::format("%u", windowScale), _domain);
+				else if (_domain != Common::ConfigManager::kApplicationDomain)
+					ConfMan.set("window_scale", "auto", _domain);
+				else
+					ConfMan.removeKey("window_scale", _domain);
+			}
+
 			if (g_system->hasFeature(OSystem::kFeatureScalers)) {
 				isSet = false;
 				const PluginList &scalerPlugins = ScalerMan.getPlugins();
@@ -778,6 +807,7 @@ void OptionsDialog::apply() {
 			ConfMan.removeKey("aspect_ratio", _domain);
 			ConfMan.removeKey("gfx_mode", _domain);
 			ConfMan.removeKey("stretch_mode", _domain);
+			ConfMan.removeKey("window_scale", _domain);
 			ConfMan.removeKey("scaler", _domain);
 			ConfMan.removeKey("scale_factor", _domain);
 			ConfMan.removeKey("render_mode", _domain);
@@ -1290,6 +1320,11 @@ void OptionsDialog::setGraphicSettingsState(bool enabled) {
 		_antiAliasPopUp->setEnabled(enabled);
 	}
 
+	if (_windowScalePopUp) {
+		_windowScalePopUpDesc->setEnabled(enabled);
+		_windowScalePopUp->setEnabled(enabled);
+	}
+
 	if (g_system->hasFeature(OSystem::kFeatureStretchMode)) {
 		_stretchPopUpDesc->setEnabled(enabled);
 		_stretchPopUp->setEnabled(enabled);
@@ -1679,6 +1714,22 @@ void OptionsDialog::addGraphicControls(GuiObject *boss, const Common::String &pr
 			_stretchPopUp->appendEntry(_c(sm->description, context), sm->id);
 			sm++;
 		}
+	}
+
+	// The Window size popup, where the backend sizes a game's window and the
+	// theme lays the popup out. The sizes named are a 640x480 game's; other
+	// games get the same multiple of their own size.
+	int16 layoutX, layoutY, layoutW, layoutH;
+	if (g_system->hasFeature(OSystem::kFeatureWindowScale) &&
+	    g_gui.xmlEval()->getWidgetData(prefix + "grWindowScalePopup", layoutX, layoutY, layoutW, layoutH)) {
+		const Common::U32String tooltip = _("The size of a game's window. The sizes are for a 640x480 game; other games get the same multiple of their own size");
+		_windowScalePopUpDesc = new StaticTextWidget(boss, prefix + "grWindowScalePopupDesc", _("Window size:"), tooltip);
+		_windowScalePopUp = new PopUpWidget(boss, prefix + "grWindowScalePopup", tooltip);
+
+		_windowScalePopUp->appendEntry(_("Automatic (fits the screen)"), kWindowScaleAuto);
+		_windowScalePopUp->appendEntry(_("640x480 (original)"), 100);
+		_windowScalePopUp->appendEntry(_("960x720 (1.5x)"), 150);
+		_windowScalePopUp->appendEntry(_("1280x960 (2x)"), 200);
 	}
 
 	// The Scaler popup
