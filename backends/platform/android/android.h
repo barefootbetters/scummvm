@@ -162,6 +162,12 @@ private:
 
 	bool _engineRunning;
 
+	// A remote's OK held down, for a drag (see handleRemoteHold in events.cpp)
+	bool _remoteHoldEnabled;
+	bool _remoteHoldLatched;
+	bool _remoteHoldSwallowUp;
+	uint32 _remoteHoldQuietUntil;
+
 	Common::Path _defaultConfigFileName;
 	Common::Path _defaultLogFileName;
 	Common::String _systemPropertiesSummaryStr;
@@ -220,6 +226,7 @@ public:
 	void pushEvent(const Common::Event &event);
 	void pushEvent(const Common::Event &event1, const Common::Event &event2);
 	void pushDelayedTouchMouseBtnEvents();
+	bool handleRemoteHold(int action, int repeat, int heldMillis);
 
 	TouchControls &getTouchControls() { return _touchControls; }
 	void applyTouchSettings(bool _3dMode, bool overlayShown);

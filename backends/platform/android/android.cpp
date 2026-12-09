@@ -212,6 +212,10 @@ OSystem_Android::OSystem_Android() :
 	_trackball_scale(2),
 	_joystick_scale(10),
 	_engineRunning(false),
+	_remoteHoldEnabled(false),
+	_remoteHoldLatched(false),
+	_remoteHoldSwallowUp(false),
+	_remoteHoldQuietUntil(0),
 	_defaultConfigFileName(),
 	_defaultLogFileName(),
 	_systemPropertiesSummaryStr(""),
@@ -522,6 +526,10 @@ void OSystem_Android::initBackend() {
 
 void OSystem_Android::engineInit() {
 	_engineRunning = true;
+	// A remote-driven device gets OK's long press as a held button in games
+	_remoteHoldEnabled = ConfMan.getBool("gui_dpad_focus");
+	_remoteHoldLatched = false;
+	_remoteHoldSwallowUp = false;
 	updateOnScreenControls();
 	dynamic_cast<AndroidGraphicsManager *>(_graphicsManager)->applyTouchSettings();
 
@@ -530,6 +538,9 @@ void OSystem_Android::engineInit() {
 
 void OSystem_Android::engineDone() {
 	_engineRunning = false;
+	_remoteHoldEnabled = false;
+	_remoteHoldLatched = false;
+	_remoteHoldSwallowUp = false;
 	updateOnScreenControls();
 	JNI::setCurrentGame("");
 }
