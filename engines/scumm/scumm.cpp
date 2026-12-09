@@ -4491,8 +4491,9 @@ void ScummEngine::versionDialog() {
 void ScummEngine::confirmExitDialog() {
 	// ConfirmDialog closes only on the Y or N key, which a TV remote doesn't
 	// have. Buttons can be answered without a keyboard: OK presses Yes, the
-	// default, and BACK (Escape) presses No.
-	if (_game.heversion != 0) {
+	// default, and BACK (Escape) presses No. Elsewhere an HE game keeps its
+	// own quit question, in its own language.
+	if (_game.heversion != 0 && ConfMan.getBool("gui_dpad_focus")) {
 		GUI::MessageDialog d(_("Are you sure you want to quit?"), _("Yes"), _("No"));
 
 		if (runDialog(d) == GUI::kMessageOK) {

@@ -326,9 +326,10 @@ void ScummEngine::parseEvent(Common::Event event) {
 
 void ScummEngine::beginTextInput() {
 	Common::Keymapper *keymapper = _system->getEventManager()->getKeymapper();
+	// A TV's HE mouse games have no "engine-default" keymap (see initKeymaps)
 	Common::Keymap *engineDefault = keymapper->getKeymap("engine-default");
-
-	engineDefault->setEnabled(false);
+	if (engineDefault)
+		engineDefault->setEnabled(false);
 	Common::Keymap *hotspots = keymapper->getKeymap("scumm-hotspots");
 	if (hotspots)
 		hotspots->setEnabled(false);
@@ -338,8 +339,8 @@ void ScummEngine::beginTextInput() {
 void ScummEngine::endTextInput() {
 	Common::Keymapper *keymapper = _system->getEventManager()->getKeymapper();
 	Common::Keymap *engineDefault = keymapper->getKeymap("engine-default");
-
-	engineDefault->setEnabled(true);
+	if (engineDefault)
+		engineDefault->setEnabled(true);
 	Common::Keymap *hotspots = keymapper->getKeymap("scumm-hotspots");
 	if (hotspots)
 		hotspots->setEnabled(true);

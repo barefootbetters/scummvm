@@ -1251,7 +1251,9 @@ Common::KeymapArray ScummMetaEngine::initKeymaps(const char *target) const {
 	}
 #endif
 
-	if (isHEMouseGame(gameId)) {
+	// Only where the D-pad is a remote's (gui_dpad_focus): elsewhere the
+	// default keymap's actions, and remaps saved under it, stay.
+	if (isHEMouseGame(gameId) && ConfMan.getBool("gui_dpad_focus")) {
 		for (uint i = 0; i < keymaps.size(); ++i) {
 			if (keymaps[i]->getId() == "engine-default") {
 				delete keymaps.remove_at(i);
