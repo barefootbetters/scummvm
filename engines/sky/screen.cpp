@@ -185,8 +185,10 @@ Screen::Screen(OSystem *pSystem, Disk *pDisk, SkyCompact *skyCompact) {
 	_currentScreen = NULL;
 	_scrollScreen = NULL;
 
-	const int scale = SkyEngine::isHd() ? SkyEngine::kHdScale : 1;
-	_screen32.create(GAME_SCREEN_WIDTH * scale, FULL_SCREEN_HEIGHT * scale, _system->getScreenFormat());
+	if (SkyEngine::isHd())
+		_screen32.create(GAME_SCREEN_WIDTH * SkyEngine::kHdScale, SkyEngine::_hdHeight, _system->getScreenFormat());
+	else
+		_screen32.create(GAME_SCREEN_WIDTH, FULL_SCREEN_HEIGHT, _system->getScreenFormat());
 
 	_hdItem = 0;
 	_hdRgb = nullptr;
@@ -355,12 +357,25 @@ void Screen::hdSyncBackground() {
 		const Graphics::Surface *src = decoder.getSurface();
 		if (src->w == w && src->h == h) {
 			Graphics::Surface *rgba = src->convertTo(Graphics::PixelFormat(4, 8, 8, 8, 8, 24, 16, 8, 0), decoder.getPalette().data(), decoder.getPalette().size());
-			_hdRgb = (uint8 *)malloc(w * h * 3);
-			for (uint16 y = 0; y < h; y++) {
-				const uint32 *row = (const uint32 *)rgba->getBasePtr(0, y);
+			// Resample to the screen's rows: the room's 192 game rows become hdRow(192)
+			// screen rows (922 at 4:3, 768 with square pixels), blending neighbouring rows.
+			const int rows = SkyEngine::hdRow(GAME_SCREEN_HEIGHT);
+			_hdRgb = (uint8 *)malloc(w * rows * 3);
+			for (int y = 0; y < rows; y++) {
+				// centre of screen row y, in image rows, 8.8 fixed point
+				const int pos = MAX(0, ((2 * y + 1) * h * 256 / rows - 256) / 2);
+				const int y0 = MIN(pos >> 8, h - 1), y1 = MIN(y0 + 1, h - 1), f = pos & 255;
+				const uint32 *row0 = (const uint32 *)rgba->getBasePtr(0, y0);
+				const uint32 *row1 = (const uint32 *)rgba->getBasePtr(0, y1);
 				uint8 *dst = _hdRgb + y * w * 3;
-				for (uint16 x = 0; x < w; x++, dst += 3)
-					rgba->format.colorToRGB(row[x], dst[0], dst[1], dst[2]);
+				for (uint16 x = 0; x < w; x++, dst += 3) {
+					uint8 r0, g0, b0, r1, g1, b1;
+					rgba->format.colorToRGB(row0[x], r0, g0, b0);
+					rgba->format.colorToRGB(row1[x], r1, g1, b1);
+					dst[0] = (r0 * (256 - f) + r1 * f) >> 8;
+					dst[1] = (g0 * (256 - f) + g1 * f) >> 8;
+					dst[2] = (b0 * (256 - f) + b1 * f) >> 8;
+				}
 			}
 			rgba->free();
 			delete rgba;
@@ -426,10 +441,14 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 	const uint32 hdRow = GAME_SCREEN_WIDTH * s * 3;
 	uint32 *pixels = (uint32 *)_screen32.getPixels();
 
-	for (int yy = y; yy < y + height; yy++) {
-		for (int xx = x; xx < x + width; xx++) {
+	// screen rows y0..y1 hold game rows y..y+height; each is 4 pixels across per game pixel
+	const int y0 = SkyEngine::hdRow(y), y1 = MIN<int>(SkyEngine::hdRow(y + height), _screen32.h);
+	for (int sy = y0; sy < y1; sy++) {
+		const int yy = sy * FULL_SCREEN_HEIGHT / SkyEngine::_hdHeight;
+		uint32 *out = pixels + sy * pitch + x * s;
+		const uint8 *hdLine = _hdRgb ? _hdRgb + sy * hdRow : nullptr;
+		for (int xx = x; xx < x + width; xx++, out += s) {
 			const uint8 idx = frame[yy * GAME_SCREEN_WIDTH + xx];
-			uint32 *blk = pixels + (yy * s) * pitch + xx * s;
 
 			bool background = false;
 			if (layer0 && yy < GAME_SCREEN_HEIGHT) {
@@ -439,32 +458,29 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 
 			if (!background) {
 				const uint32 c = fmt.RGBToColor(_palette[idx * 3], _palette[idx * 3 + 1], _palette[idx * 3 + 2]);
-				for (int j = 0; j < s; j++)
-					for (int i = 0; i < s; i++)
-						blk[j * pitch + i] = c;
+				for (int i = 0; i < s; i++)
+					out[i] = c;
 				continue;
 			}
 
-			const uint8 *src = _hdRgb + (yy * s) * hdRow + xx * s * 3;
+			const uint8 *src = hdLine + xx * s * 3;
 			if (_hdIdentity) {
-				for (int j = 0; j < s; j++, src += hdRow)
-					for (int i = 0; i < s; i++)
-						blk[j * pitch + i] = fmt.RGBToColor(src[i * 3], src[i * 3 + 1], src[i * 3 + 2]);
+				for (int i = 0; i < s; i++, src += 3)
+					out[i] = fmt.RGBToColor(src[0], src[1], src[2]);
 			} else {
 				const uint8 *a = _hdPalA + idx * 3, *b = _palette + idx * 3;
 				const int32 k = _hdK[idx];
-				for (int j = 0; j < s; j++, src += hdRow) {
-					for (int i = 0; i < s; i++) {
-						const int r = b[0] + (((src[i * 3] - a[0]) * k) >> 8);
-						const int g = b[1] + (((src[i * 3 + 1] - a[1]) * k) >> 8);
-						const int bl = b[2] + (((src[i * 3 + 2] - a[2]) * k) >> 8);
-						blk[j * pitch + i] = fmt.RGBToColor(CLIP(r, 0, 255), CLIP(g, 0, 255), CLIP(bl, 0, 255));
-					}
+				for (int i = 0; i < s; i++, src += 3) {
+					const int r = b[0] + (((src[0] - a[0]) * k) >> 8);
+					const int g = b[1] + (((src[1] - a[1]) * k) >> 8);
+					const int bl = b[2] + (((src[2] - a[2]) * k) >> 8);
+					out[i] = fmt.RGBToColor(CLIP(r, 0, 255), CLIP(g, 0, 255), CLIP(bl, 0, 255));
 				}
 			}
 		}
 	}
-	_system->copyRectToScreen(_screen32.getBasePtr(x * s, y * s), _screen32.pitch, x * s, y * s, width * s, height * s);
+	if (y1 > y0)
+		_system->copyRectToScreen(_screen32.getBasePtr(x * s, y0), _screen32.pitch, x * s, y0, width * s, y1 - y0);
 }
 
 void Screen::renderRect(const uint8 *buffer, uint16 x, uint16 y, uint16 width, uint16 height) {

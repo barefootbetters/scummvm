@@ -73,6 +73,7 @@ namespace Sky {
 void *SkyEngine::_itemList[300];
 SystemVars *SkyEngine::_systemVars = nullptr;
 bool SkyEngine::_isHd = false;
+int SkyEngine::_hdHeight = 960;
 const char *SkyEngine::shortcutsKeymapId = "sky-shortcuts";
 
 SkyEngine::SkyEngine(OSystem *syst)
@@ -368,8 +369,10 @@ bool SkyEngine::loadChineseTraditional() {
 
 Common::Error SkyEngine::init() {
 	// CL-004: an hd folder next to the game data turns on HD backgrounds,
-	// unless sky_hd_off is set
+	// unless sky_hd_off is set. The screen is 4:3 like the original (1280x960),
+	// or 1280x800 with square pixels if sky_hd_square is set.
 	_isHd = false;
+	_hdHeight = (ConfMan.hasKey("sky_hd_square") && ConfMan.getBool("sky_hd_square")) ? FULL_SCREEN_HEIGHT * kHdScale : 960;
 	if (!isIbass() && !(ConfMan.hasKey("sky_hd_off") && ConfMan.getBool("sky_hd_off"))) {
 		Common::FSNode hdDir = Common::FSNode(ConfMan.getPath("path")).getChild("hd");
 		_isHd = hdDir.exists() && hdDir.isDirectory();
@@ -380,7 +383,7 @@ Common::Error SkyEngine::init() {
 		initGraphics(320, 200, &format);
 	} else if (_isHd) {
 		Graphics::PixelFormat format(4, 8, 8, 8, 8, 24, 16, 8, 0);
-		initGraphics(FULL_SCREEN_WIDTH * kHdScale, FULL_SCREEN_HEIGHT * kHdScale, &format);
+		initGraphics(FULL_SCREEN_WIDTH * kHdScale, _hdHeight, &format);
 		if (_system->getScreenFormat().bytesPerPixel != 4) {
 			warning("Sky: no 32-bit screen, HD backgrounds off");
 			_isHd = false;
@@ -389,7 +392,7 @@ Common::Error SkyEngine::init() {
 	} else {
 		initGraphics(320, 200);
 	}
-	debug(1, "Sky: HD backgrounds %s", _isHd ? "on" : "off");
+	debug(1, "Sky: HD backgrounds %s, %dx%d", _isHd ? "on" : "off", _system->getWidth(), _system->getHeight());
 
 	debug(1, "%d bytes per pixel", _system->getScreenFormat().bytesPerPixel);
 

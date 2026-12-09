@@ -111,9 +111,15 @@ public:
 	// CL-004: HD room backgrounds, on when the game folder has an hd folder
 	static bool isHd() { return _isHd; }
 	static bool _isHd;
-	static const int kHdScale = 4;
+	static const int kHdScale = 4;      // screen pixels per game pixel, across
+	static int _hdHeight;               // screen height: 960 (the original's 4:3 shape) or 800 (square pixels)
+	// Game rows are _hdHeight / 200 screen rows tall (4.8 at 4:3). Game row y starts at screen row hdRow(y).
+	static int hdRow(int y) { return (y * _hdHeight + 199) / 200; }
 	static Common::Point toGameCoords(const Common::Point &p) {
-		return _isHd ? Common::Point(p.x / kHdScale, p.y / kHdScale) : p;
+		return _isHd ? Common::Point(p.x / kHdScale, p.y * 200 / _hdHeight) : p;
+	}
+	static Common::Point toScreenCoords(const Common::Point &p) {
+		return _isHd ? Common::Point(p.x * kHdScale, hdRow(p.y)) : p;
 	}
 
 	Common::Error loadGameState(int slot) override;
