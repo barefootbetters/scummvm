@@ -42,6 +42,9 @@
 #include "backends/graphics/android/android-graphics.h"
 #include "backends/platform/android/jni-android.h"
 
+#include "common/translation.h"
+#include "engines/engine.h"
+
 // floating point. use sparingly
 template<class T>
 static inline T scalef(T in, float numerator, float denominator) {
@@ -383,6 +386,67 @@ static const Common::KeyCode jkeymap[] = {
 	Common::KEYCODE_COPY, // AKEYCODE_COPY
 	Common::KEYCODE_PASTE // AKEYCODE_PASTE
 };
+
+// A TV remote can't hold OK while an arrow is pressed: OK and the arrows
+// are one pad. So a game's drag, the left button held while the pointer
+// moves, can't be done with it. On a remote-driven device ("gui_dpad_focus"),
+// in a game that isn't paused, a long press of OK keeps the button down once
+// OK comes up. The arrows then drag, and the next press of OK lets go.
+// A short press clicks as before.
+//
+// Some remotes send a press twice, the second some 50 ms after the first
+// comes up. A press that soon after the button is held or let go is dropped.
+//
+// Returns true when the OK event was taken here, and false to handle it as usual.
+bool OSystem_Android::handleRemoteHold(int action, int repeat, int heldMillis) {
+	static const int kHoldMillis = 500;
+	static const uint32 kQuietMillis = 250;
+
+	if (!_remoteHoldEnabled || !_engineRunning || (g_engine && g_engine->isPaused())) {
+		_remoteHoldLatched = false;
+		_remoteHoldSwallowUp = false;
+		return false;
+	}
+
+	const uint32 now = getMillis();
+
+	if (action == AKEY_EVENT_ACTION_DOWN) {
+		if (repeat > 0)
+			return _remoteHoldSwallowUp;
+
+		if (_remoteHoldLatched || now < _remoteHoldQuietUntil) {
+			_remoteHoldSwallowUp = true;
+			if (now < _remoteHoldQuietUntil)
+				return true;
+
+			// This press lets go
+			_remoteHoldLatched = false;
+			_remoteHoldQuietUntil = now + kQuietMillis;
+			Common::Event ev;
+			ev.type = Common::EVENT_JOYBUTTON_UP;
+			ev.joystick.button = Common::JOYSTICK_BUTTON_DPAD_CENTER;
+			pushEvent(ev);
+			return true;
+		}
+		return false;
+	}
+
+	if (action == AKEY_EVENT_ACTION_UP) {
+		if (_remoteHoldSwallowUp) {
+			_remoteHoldSwallowUp = false;
+			return true;
+		}
+
+		if (heldMillis >= kHoldMillis) {
+			_remoteHoldLatched = true;
+			_remoteHoldQuietUntil = now + kQuietMillis;
+			JNI::displayMessageOnOSD(_("Holding. Press OK to let go"));
+			return true;
+		}
+	}
+
+	return false;
+}
 
 void OSystem_Android::pushEvent(int type, int arg1, int arg2, int arg3,
                                           int arg4, int arg5, int arg6) {
@@ -1241,6 +1305,9 @@ void OSystem_Android::pushEvent(int type, int arg1, int arg2, int arg3,
 		break;
 
 	case JE_GAMEPAD:
+		if (arg2 == AKEYCODE_DPAD_CENTER && handleRemoteHold(arg1, arg5, arg6))
+			return;
+
 		switch (arg1) {
 		case AKEY_EVENT_ACTION_DOWN:
 			ev0.type = Common::EVENT_JOYBUTTON_DOWN;
