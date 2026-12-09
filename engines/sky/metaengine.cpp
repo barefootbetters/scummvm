@@ -90,6 +90,8 @@ Common::KeymapArray SkyMetaEngine::initKeymaps(const char *target) const {
 	act->setLeftClickEvent();
 	act->addDefaultInputMapping("MOUSE_LEFT");
 	act->addDefaultInputMapping("JOY_A");
+	// The D-pad's center button, a TV remote's OK.
+	act->addDefaultInputMapping("JOY_CENTER");
 	mainKeymap->addAction(act);
 
 	act = new Action(kStandardActionRightClick, _("Use"));

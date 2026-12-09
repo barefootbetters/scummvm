@@ -180,8 +180,13 @@ void SkyEngine::handleKey() {
 			break;
 
 		case kSkyActionSkip:
-			if (!_systemVars->pastIntro)
+			if (!_systemVars->pastIntro) {
 				_skyControl->restartGame();
+			} else if (ConfMan.getBool("gui_dpad_focus")) {
+				// A TV remote has no right button. Past the intro Skip has
+				// nothing to skip, so BACK does Use where the pointer is.
+				_skyMouse->buttonPressed(1);
+			}
 			break;
 
 		case kSkyActionSkipLine:
