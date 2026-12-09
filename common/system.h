@@ -644,6 +644,14 @@ public:
 		* EventTests::staleMousePosition()).
 		*/
 		kFeatureStaleMousePositionWorkaround,
+
+		/**
+		 * The backend sizes a game's window from the "window_scale" setting:
+		 * "auto" for the largest of 2x, 1.5x and 1x the game's size that fits
+		 * the screen, or "100", "150" or "200" for that percentage. A game
+		 * 320 pixels wide or less starts from twice its size.
+		 */
+		kFeatureWindowScale,
 	};
 
 	/**

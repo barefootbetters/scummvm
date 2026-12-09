@@ -101,6 +101,20 @@ public:
 	Common::Rect getDesktopResolution();
 
 	/*
+	 * Retrieve the area of the desktop that a window's contents can use
+	 * without any of the window being hidden: the display's usable bounds
+	 * (the desktop less a taskbar or dock) less the window's decorations,
+	 * in desktop coordinates.
+	 */
+	Common::Rect getUsableDesktopArea();
+
+	/*
+	 * Move a windowed, not maximized window so that it lies inside
+	 * getUsableDesktopArea(), as far as its size allows.
+	 */
+	void moveIntoUsableDesktopArea();
+
+	/*
 	 * Get the scaling between the SDL Window size and the SDL
 	 * drawable area size. On some system, when HiDPI support is
 	 * enabled, those two sizes are different.

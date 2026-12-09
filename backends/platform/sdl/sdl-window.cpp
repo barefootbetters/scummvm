@@ -313,6 +313,65 @@ Common::Rect SdlWindow::getDesktopResolution() {
 	return _desktopRes;
 }
 
+Common::Rect SdlWindow::getUsableDesktopArea() {
+	Common::Rect area = getDesktopResolution();
+
+#if SDL_VERSION_ATLEAST(2, 0, 5)
+	SDL_Rect usable;
+#if SDL_VERSION_ATLEAST(3, 0, 0)
+	if (SDL_GetDisplayUsableBounds(getDisplayIndex(), &usable))
+#else
+	if (SDL_GetDisplayUsableBounds(getDisplayIndex(), &usable) == 0)
+#endif
+		area = Common::Rect(usable.x, usable.y, usable.x + usable.w, usable.y + usable.h);
+
+	// The same guess as createOrUpdateWindow() when SDL can't say
+	int top = 15, left = 10, bottom = 15, right = 10;
+	if (_window) {
+#if SDL_VERSION_ATLEAST(3, 0, 0)
+		if (!SDL_GetWindowBordersSize(_window, &top, &left, &bottom, &right))
+#else
+		if (SDL_GetWindowBordersSize(_window, &top, &left, &bottom, &right) < 0)
+#endif
+		{
+			left = right = 10;
+			top = bottom = 15;
+		}
+	}
+	area.left += left;
+	area.top += top;
+	area.right -= right;
+	area.bottom -= bottom;
+#endif
+
+	return area;
+}
+
+void SdlWindow::moveIntoUsableDesktopArea() {
+#if SDL_VERSION_ATLEAST(2, 0, 5)
+	if (!_window || (SDL_GetWindowFlags(_window) & (fullscreenMask | SDL_WINDOW_MAXIMIZED)))
+		return;
+
+	const Common::Rect area = getUsableDesktopArea();
+	int x, y, w, h;
+	SDL_GetWindowPosition(_window, &x, &y);
+	SDL_GetWindowSize(_window, &w, &h);
+
+	int newX = x, newY = y;
+	if (newX + w > area.right)
+		newX = area.right - w;
+	if (newX < area.left)
+		newX = area.left;
+	if (newY + h > area.bottom)
+		newY = area.bottom - h;
+	if (newY < area.top)
+		newY = area.top;
+
+	if (newX != x || newY != y)
+		SDL_SetWindowPosition(_window, newX, newY);
+#endif
+}
+
 void SdlWindow::getDisplayDpi(float *dpi, float *defaultDpi) const {
 	const float systemDpi =
 #ifdef __APPLE__

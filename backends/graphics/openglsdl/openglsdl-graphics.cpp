@@ -167,6 +167,7 @@ OpenGLSdlGraphicsManager::OpenGLSdlGraphicsManager(SdlEventSource *eventSource, 
 	_vsync = ConfMan.getBool("vsync");
 
 	ConfMan.registerDefault("opengl_discrete_window_resolutions", false);
+	ConfMan.registerDefault("window_scale", "auto");
 
 	// Retrieve a list of working fullscreen modes
 	Common::Rect desktopRes = _window->getDesktopResolution();
@@ -263,6 +264,7 @@ bool OpenGLSdlGraphicsManager::hasFeature(OSystem::Feature f) const {
 	case OSystem::kFeatureVSync:
 #if SDL_VERSION_ATLEAST(2, 0, 0)
 	case OSystem::kFeatureRotationMode:
+	case OSystem::kFeatureWindowScale:
 #endif
 		return true;
 
@@ -483,8 +485,10 @@ void OpenGLSdlGraphicsManager::notifyResize(const int width, const int height) {
 
 	handleResize(currentWidth, currentHeight);
 
-	// Remember window size in windowed mode
-	if (!_wantsFullScreen) {
+	// Remember window size in windowed mode. A game window sized by
+	// "window_scale" isn't remembered: a drag resizes it for this session
+	// only, and the launcher keeps the size it had.
+	if (!_wantsFullScreen && !_windowScaled) {
 		currentWidth = (int)(currentWidth / dpiScale + 0.5f);
 		currentHeight = (int)(currentHeight / dpiScale + 0.5f);
 
@@ -534,9 +538,22 @@ bool OpenGLSdlGraphicsManager::loadVideoMode(uint requestedWidth, uint requested
 		false;
 #endif
 
+	_windowScaled = false;
+
 #if SDL_VERSION_ATLEAST(2, 0, 0)
 	if (!_wantsFullScreen) {
-		if (!engineSupportsArbitraryResolutions &&
+		// A game window starts from the game's size, or twice that for a
+		// game 320 pixels wide or less, as initSize() does.
+		const uint baseFactor = _lastRequestedWidth > 320 ? 1 : 2;
+		const uint windowScale = engineSupportsArbitraryResolutions ? 0 :
+			getWindowScale(_lastRequestedWidth * baseFactor, _lastRequestedHeight * baseFactor);
+
+		if (windowScale) {
+			requestedWidth  = (_lastRequestedWidth  * baseFactor * windowScale + 50) / 100;
+			requestedHeight = (_lastRequestedHeight * baseFactor * windowScale + 50) / 100;
+			_windowScaled = true;
+
+		} else if (!engineSupportsArbitraryResolutions &&
 		    ConfMan.getBool("opengl_discrete_window_resolutions")) {
 			// Calculate the graphics scale based on the current window size.
 			int windowWidth = 0, windowHeight = 0;
@@ -585,7 +602,8 @@ bool OpenGLSdlGraphicsManager::loadVideoMode(uint requestedWidth, uint requested
 	// we override the window dimensions with the "real" resolution request made by the engine.
 	// If it's the launcher or a 3D game supporting arbitrary resolutions, leave it as is
 	// as there is no downscale
-	if (!engineSupportsArbitraryResolutions) {
+	// A size from "window_scale" is the one the player chose, so it stays.
+	if (!engineSupportsArbitraryResolutions && !_windowScaled) {
 		requestedWidth  = MAX<uint>(requestedWidth, _lastRequestedWidth  * _graphicsScale);
 		requestedHeight = MAX<uint>(requestedHeight, _lastRequestedHeight * _graphicsScale);
 	}
@@ -618,8 +636,39 @@ bool OpenGLSdlGraphicsManager::loadVideoMode(uint requestedWidth, uint requested
 	_resizable = resizable;
 
 	// Set up the mode
-	return setupMode(requestedWidth, requestedHeight);
+	if (!setupMode(requestedWidth, requestedHeight))
+		return false;
+
+	// A window grown from the launcher's keeps its corner, which can push
+	// it past the screen's edge or under a taskbar
+	if (_windowScaled)
+		_window->moveIntoUsableDesktopArea();
+
+	return true;
 }
+
+#if SDL_VERSION_ATLEAST(2, 0, 0)
+uint OpenGLSdlGraphicsManager::getWindowScale(uint baseWidth, uint baseHeight) {
+	if (!g_engine)
+		return 0;
+
+	const Common::String setting = ConfMan.get("window_scale");
+	if (setting == "100" || setting == "150" || setting == "200")
+		return (uint)atoi(setting.c_str());
+	if (setting != "auto")
+		return 0;
+
+	// The largest that fits the usable part of the screen
+	const Common::Rect area = _window->getUsableDesktopArea();
+	static const uint scales[] = { 200, 150 };
+	for (uint i = 0; i < ARRAYSIZE(scales); ++i) {
+		if ((int)((baseWidth  * scales[i] + 50) / 100) <= area.width() &&
+		    (int)((baseHeight * scales[i] + 50) / 100) <= area.height())
+			return scales[i];
+	}
+	return 100;
+}
+#endif
 
 void OpenGLSdlGraphicsManager::refreshScreen() {
 	// Swap OpenGL buffers
