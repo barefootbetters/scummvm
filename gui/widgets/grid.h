@@ -94,18 +94,19 @@ class GridItemTray: public Dialog, public CommandSender {
 	int				_entryID;
 	GridWidget		*_grid;
 	GuiObject		*_boss;
-	PicButtonWidget	*_playButton;
-	PicButtonWidget	*_loadButton;
-	PicButtonWidget	*_editButton;
+	ButtonWidget	*_playButton = nullptr;
+	ButtonWidget	*_loadButton;
+	ButtonWidget	*_editButton;
 	ButtonWidget	*_updateButton = nullptr;
 
 	bool _mouseOutside;
 public:
-	// With canUpdate, the tray also has an Update button beside Play
-	GridItemTray(GuiObject *boss, int x, int y, int w, int h, int entryID, GridWidget *grid, bool canUpdate = false);
+	// The tray's buttons are words: Saves and Settings, below a Play row when
+	// withPlay is set. With canUpdate that row also has Update beside Play.
+	// trayHeight() gives the height the tray needs
+	GridItemTray(GuiObject *boss, int x, int y, int w, int h, int entryID, GridWidget *grid, bool canUpdate = false, bool withPlay = true);
+	static int trayHeight(int fullHeight, bool withPlay) { return withPlay ? fullHeight : fullHeight * 5 / 9; }
 	void enableLoadButton(bool canLoad) { _loadButton->setEnabled(canLoad); }
-
-	void reflowLayout() override;
 
 	void receivedFocus(int x = -1, int y = -1) override;
 	void handleCommand(CommandSender *sender, uint32 cmd, uint32 data) override;
@@ -196,6 +197,9 @@ protected:
 	FluidScroller *_fluidScroller;
 	bool _wasAnimating;
 	GridItemWidget *_highlightedItem = nullptr;
+	// Set while a right-click selects an entry: it opens the tray instead of
+	// starting the game
+	bool _menuClick = false;
 
 public:
 	int				_gridItemHeight;
@@ -288,6 +292,11 @@ public:
 	void cancelDrag() override;
 	void cancelTickle() override;
 
+	// Choosing the selected entry (OK, Return, a click). With a play band, an
+	// installed game starts at once; anything else opens the tray
+	void activateSelected();
+	// The tray: Saves and Settings, with Play when choosing the entry doesn't
+	// already start it. MENU and a right-click open it too
 	void openTrayAtSelected();
 	void scrollBarRecalc();
 

@@ -205,14 +205,29 @@ void GridItemWidget::drawWidget() {
 	// band shows it as its title does. A package not yet installed reads
 	// "Get", and a game whose package has a newer version "Update"
 	if (!band.isEmpty()) {
-		const Common::Rect button(band.left + margin, band.top + margin, band.right - margin, band.bottom - margin);
+		Common::Rect button(band.left + margin, band.top + margin, band.right - margin, band.bottom - margin);
 		const Common::U32String bandLabel = _activeEntry->kind == GridItemInfo::kKindGet ? _("Get") :
 			_activeEntry->kind == GridItemInfo::kKindUpdate ? _("Update") : _("Play");
-		if (isSelected && _grid->_hasFocus)
+		if (isSelected && _grid->_hasFocus) {
+			// A game's selected band also says how to reach its saves and
+			// settings, when the band has room for a second line
+			if (_activeEntry->kind != GridItemInfo::kKindGet && button.height() >= 2 * kLineHeight) {
+#if defined(__ANDROID__)
+				const Common::U32String hint = _("MENU: Settings");
+#else
+				const Common::U32String hint = _("Right-click: Settings");
+#endif
+				const int top = button.top + (button.height() - 2 * kLineHeight) / 2;
+				g_gui.theme()->drawText(Common::Rect(button.left, top + kLineHeight, button.right, top + 2 * kLineHeight),
+										hint, GUI::ThemeEngine::kStateEnabled, Graphics::kTextAlignCenter,
+										GUI::ThemeEngine::kTextInversionFocus, 0, true, ThemeEngine::kFontStyleNormal,
+										GUI::ThemeEngine::kFontColorGridItem);
+				button = Common::Rect(button.left, top, button.right, top + kLineHeight);
+			}
 			g_gui.theme()->drawText(button, bandLabel, GUI::ThemeEngine::kStateEnabled, Graphics::kTextAlignCenter,
 									GUI::ThemeEngine::kTextInversionFocus, 0, true, ThemeEngine::kFontStyleBold,
 									GUI::ThemeEngine::kFontColorGridItem);
-		else
+		} else
 			g_gui.theme()->drawText(button, bandLabel,
 									validEntry ? GUI::ThemeEngine::kStateEnabled : GUI::ThemeEngine::kStateDisabled,
 									Graphics::kTextAlignCenter, GUI::ThemeEngine::kTextInversionNone, 0, true,
@@ -373,7 +388,7 @@ void GridItemWidget::handleMouseUp(int x, int y, int button, int clickCount) {
 
 #pragma mark -
 
-GridItemTray::GridItemTray(GuiObject *boss, int x, int y, int w, int h, int entryID, GridWidget *grid, bool canUpdate)
+GridItemTray::GridItemTray(GuiObject *boss, int x, int y, int w, int h, int entryID, GridWidget *grid, bool canUpdate, bool withPlay)
 	: Dialog(x, y, w, h), CommandSender(boss), _mouseOutside(false) {
 
 	_entryID = entryID;
@@ -382,33 +397,31 @@ GridItemTray::GridItemTray(GuiObject *boss, int x, int y, int w, int h, int entr
 
 	// TODO: Currently, the tray has a hardcoded layout. Theme file may
 	//		provide a different layout of buttons.
+	// A full tray (h from trayHeight(.., true)) has two rows of buttons a
+	// third of its height each; one without Play is one row of that size
 	int buttonWidth = w / 3;
-	int buttonHeight = h / 3;
+	int buttonHeight = withPlay ? h / 3 : h * 3 / 5;
 	int buttonSpacingX = buttonWidth / 3;
 	int buttonSpacingY = buttonHeight / 3;
 	int trayPaddingX = buttonSpacingX;
 	int trayPaddingY = buttonSpacingY;
+	int rowY = trayPaddingY;
 
 	// With an update, Play takes the first half of its row and Update the second
-	_playButton = new PicButtonWidget(this, trayPaddingX, trayPaddingY,
-									  canUpdate ? buttonWidth : 2 * buttonWidth + buttonSpacingX, buttonHeight,
-									  _("Play"), kPlayButtonCmd);
-	if (canUpdate)
-		_updateButton = new ButtonWidget(this, trayPaddingX + buttonWidth + buttonSpacingX, trayPaddingY,
-										 buttonWidth, buttonHeight, false, _("Update"),
-										 _("Install the newer version; saves are kept"), kUpdateButtonCmd);
-	_loadButton = new PicButtonWidget(this, trayPaddingX, trayPaddingY + buttonHeight + buttonSpacingY,
-									  buttonWidth, buttonHeight,
-									  _("Saves"), kLoadButtonCmd);
-	_editButton = new PicButtonWidget(this, trayPaddingX + buttonWidth + buttonSpacingX, trayPaddingY + buttonHeight + buttonSpacingY,
-									  buttonWidth, buttonHeight,
-									  _("Edit"), kEditButtonCmd);
-}
-
-void GridItemTray::reflowLayout() {
-	_playButton->setGfxFromTheme("button_play.bmp");
-	_loadButton->setGfxFromTheme("button_load.bmp");
-	_editButton->setGfxFromTheme("button_options.bmp");
+	if (withPlay) {
+		_playButton = new ButtonWidget(this, trayPaddingX, rowY,
+									   canUpdate ? buttonWidth : 2 * buttonWidth + buttonSpacingX, buttonHeight,
+									   false, _("Play"), Common::U32String(), kPlayButtonCmd);
+		if (canUpdate)
+			_updateButton = new ButtonWidget(this, trayPaddingX + buttonWidth + buttonSpacingX, rowY,
+											 buttonWidth, buttonHeight, false, _("Update"),
+											 _("Install the newer version; saves are kept"), kUpdateButtonCmd);
+		rowY += buttonHeight + buttonSpacingY;
+	}
+	_loadButton = new ButtonWidget(this, trayPaddingX, rowY, buttonWidth, buttonHeight,
+								   false, _("Saves"), Common::U32String(), kLoadButtonCmd);
+	_editButton = new ButtonWidget(this, trayPaddingX + buttonWidth + buttonSpacingX, rowY, buttonWidth, buttonHeight,
+								   false, _("Settings"), Common::U32String(), kEditButtonCmd);
 }
 
 void GridItemTray::handleCommand(CommandSender *sender, uint32 cmd, uint32 data) {
@@ -1138,8 +1151,12 @@ void GridWidget::handleMouseUp(int x, int y, int button, int clickCount) {
 	if (wasPending && !wasDragging && !_wasAnimating) {
 		// Find which item was clicked and select it
 		Widget *w = findWidget(x, y);
-		if (w && w != this && w->getType() == kContainerWidget)
+		if (w && w != this && w->getType() == kContainerWidget) {
+			// A right-click opens the entry's tray rather than starting it
+			_menuClick = (button == 2);
 			((GridItemWidget *)w)->doSelection();
+			_menuClick = false;
+		}
 	}
 
 	if (wasDragging) {
@@ -1221,10 +1238,18 @@ void GridWidget::handleCommand(CommandSender *sender, uint32 cmd, uint32 data) {
 		break;
 	case kItemClicked:
 		scrollToEntry(data, false);
-		// Redraw the grid, before we open the tray dialog
-		draw();
-		openTrayAtSelected();
-		// fall through
+		// The launcher hears of the selection before the game starts or the
+		// tray opens
+		sendCommand(cmd, 0);
+		if (_menuClick) {
+			if (_selectedEntry && _selectedEntry->kind != GridItemInfo::kKindGet) {
+				draw();
+				openTrayAtSelected();
+			}
+		} else {
+			activateSelected();
+		}
+		break;
 	default:
 		sendCommand(cmd, 0);
 		break;
@@ -1397,6 +1422,19 @@ void GridWidget::reflowLayout() {
 	markAsDirty();
 }
 
+void GridWidget::activateSelected() {
+	if (!_selectedEntry)
+		return;
+	// The band reads "Play": choosing an installed game starts it
+	if (_playBand && _selectedEntry->kind == GridItemInfo::kKindInstalled) {
+		sendCommand(kPlayButtonCmd, _selectedEntry->entryID);
+		return;
+	}
+	// Redraw the grid, before we open the tray dialog
+	draw();
+	openTrayAtSelected();
+}
+
 void GridWidget::openTrayAtSelected() {
 	if (_selectedEntry) {
 		// A package that isn't installed has no saves or options: choosing it
@@ -1405,9 +1443,12 @@ void GridWidget::openTrayAtSelected() {
 			sendCommand(kInstallPackageCmd, _selectedEntry->entryID);
 			return;
 		}
+		// Where choosing the game starts it, its tray doesn't repeat Play
+		const bool canUpdate = _selectedEntry->kind == GridItemInfo::kKindUpdate;
+		const bool withPlay = !_playBand || canUpdate;
 		GridItemTray *tray = new GridItemTray(this, _x + _selectedEntry->x - _gridXSpacing / 3, _y + _selectedEntry->y + _selectedEntry->h - (int)_scrollPos,
-								_gridItemWidth + 2 * (_gridXSpacing / 3), _trayHeight, _selectedEntry->entryID, this,
-								_selectedEntry->kind == GridItemInfo::kKindUpdate);
+								_gridItemWidth + 2 * (_gridXSpacing / 3), GridItemTray::trayHeight(_trayHeight, withPlay),
+								_selectedEntry->entryID, this, canUpdate, withPlay);
 		tray->enableLoadButton(_selectedEntry->canLoadGame);
 
 		tray->runModal();
@@ -1468,12 +1509,19 @@ bool GridWidget::handleKeyDown(Common::KeyState state) {
 	if (state.keycode == Common::KEYCODE_RETURN || state.keycode == Common::KEYCODE_KP_ENTER) {
 		if (!_selectedEntry)
 			return false;
-		// Return opens the selected entry's tray, as a click does, so that its
-		// saves and options can be reached from the keyboard too; the tray's
-		// Play starts it
+		// Return chooses the selected entry, as a click does
+		sendCommand(kItemClicked, _selectedEntry->entryID);
+		activateSelected();
+		return true;
+	}
+
+	// MENU (a TV remote's menu button) opens the selected game's tray: its
+	// saves and settings
+	if (state.keycode == Common::KEYCODE_MENU) {
+		if (!_selectedEntry || _selectedEntry->kind == GridItemInfo::kKindGet)
+			return false;
 		draw();
 		openTrayAtSelected();
-		sendCommand(kItemClicked, _selectedEntry ? _selectedEntry->entryID : 0);
 		return true;
 	}
 
