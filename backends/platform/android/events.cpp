@@ -392,7 +392,8 @@ static const Common::KeyCode jkeymap[] = {
 // moves, can't be done with it. On a remote-driven device ("gui_dpad_focus"),
 // in a game that isn't paused, a long press of OK keeps the button down once
 // OK comes up. The arrows then drag, and the next press of OK lets go.
-// A short press clicks as before.
+// A short press clicks as before. OK held down gives one press, not one
+// for each of the key's repeats.
 //
 // Some remotes send a press twice, the second some 50 ms after the first
 // comes up. A press that soon after the button is held or let go is dropped.
@@ -411,8 +412,9 @@ bool OSystem_Android::handleRemoteHold(int action, int repeat, int heldMillis) {
 	const uint32 now = getMillis();
 
 	if (action == AKEY_EVENT_ACTION_DOWN) {
+		// A held button doesn't press again: the key's repeats are dropped
 		if (repeat > 0)
-			return _remoteHoldSwallowUp;
+			return true;
 
 		if (_remoteHoldLatched || now < _remoteHoldQuietUntil) {
 			_remoteHoldSwallowUp = true;
