@@ -1119,6 +1119,17 @@ void GuiManager::processEvent(const Common::Event &event, Dialog *const activeDi
 	case Common::EVENT_SCREEN_CHANGED:
 		screenChange();
 		break;
+	case Common::EVENT_MAINMENU:
+		// A TV remote's MENU is bound to the in-game menu. With no game
+		// running, it reaches the launcher's dialogs as the MENU key, which
+		// opens a grid tile's tray
+		if (!g_engine) {
+			activeDialog->handleKeyDown(Common::KeyState(Common::KEYCODE_MENU));
+			activeDialog->handleKeyUp(Common::KeyState(Common::KEYCODE_MENU));
+			break;
+		}
+		activeDialog->handleOtherEvent(event);
+		break;
 	default:
 		activeDialog->handleOtherEvent(event);
 		break;
