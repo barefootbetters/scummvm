@@ -26,6 +26,7 @@
 #include "common/array.h"
 #include "common/error.h"
 #include "common/keyboard.h"
+#include "common/rect.h"
 #include "engines/engine.h"
 #include "graphics/big5.h"
 #include "sky/ibasstext.h"
@@ -107,6 +108,13 @@ public:
 	static bool isDemo();
 	static bool isCDVersion();
 	static bool isIbass();
+	// CL-004: HD room backgrounds, on when the game folder has an hd folder
+	static bool isHd() { return _isHd; }
+	static bool _isHd;
+	static const int kHdScale = 4;
+	static Common::Point toGameCoords(const Common::Point &p) {
+		return _isHd ? Common::Point(p.x / kHdScale, p.y / kHdScale) : p;
+	}
 
 	Common::Error loadGameState(int slot) override;
 	Common::Error saveGameState(int slot, const Common::String &desc, bool isAutosave = false) override;

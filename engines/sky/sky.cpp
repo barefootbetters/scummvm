@@ -25,6 +25,7 @@
 #include "common/system.h"
 #include "common/textconsole.h"
 #include "common/file.h"
+#include "common/fs.h"
 #include "common/md5.h"
 
 #include "sky/control.h"
@@ -71,6 +72,7 @@ namespace Sky {
 
 void *SkyEngine::_itemList[300];
 SystemVars *SkyEngine::_systemVars = nullptr;
+bool SkyEngine::_isHd = false;
 const char *SkyEngine::shortcutsKeymapId = "sky-shortcuts";
 
 SkyEngine::SkyEngine(OSystem *syst)
@@ -365,12 +367,29 @@ bool SkyEngine::loadChineseTraditional() {
 }
 
 Common::Error SkyEngine::init() {
+	// CL-004: an hd folder next to the game data turns on HD backgrounds,
+	// unless sky_hd_off is set
+	_isHd = false;
+	if (!isIbass() && !(ConfMan.hasKey("sky_hd_off") && ConfMan.getBool("sky_hd_off"))) {
+		Common::FSNode hdDir = Common::FSNode(ConfMan.getPath("path")).getChild("hd");
+		_isHd = hdDir.exists() && hdDir.isDirectory();
+	}
+
 	if (SkyEngine::isIbass()) {
 		Graphics::PixelFormat format(4, 8, 8, 8, 8, 24, 16, 8, 0);
 		initGraphics(320, 200, &format);
+	} else if (_isHd) {
+		Graphics::PixelFormat format(4, 8, 8, 8, 8, 24, 16, 8, 0);
+		initGraphics(FULL_SCREEN_WIDTH * kHdScale, FULL_SCREEN_HEIGHT * kHdScale, &format);
+		if (_system->getScreenFormat().bytesPerPixel != 4) {
+			warning("Sky: no 32-bit screen, HD backgrounds off");
+			_isHd = false;
+			initGraphics(320, 200);
+		}
 	} else {
 		initGraphics(320, 200);
 	}
+	debug(1, "Sky: HD backgrounds %s", _isHd ? "on" : "off");
 
 	debug(1, "%d bytes per pixel", _system->getScreenFormat().bytesPerPixel);
 

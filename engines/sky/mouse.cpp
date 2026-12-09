@@ -156,7 +156,10 @@ bool Mouse::fnAddHuman() {
 		if (_mouseY < 2) //stop mouse activating top line
 			_mouseY = 2;
 
-		_system->warpMouse(_mouseX, _mouseY);
+		if (SkyEngine::isHd())
+			_system->warpMouse(_mouseX * SkyEngine::kHdScale, _mouseY * SkyEngine::kHdScale);
+		else
+			_system->warpMouse(_mouseX, _mouseY);
 
 		//force the pointer engine into running a get-off
 		//even if it's over nothing
@@ -241,7 +244,17 @@ void Mouse::spriteMouse(uint16 frameNum, uint8 mouseX, uint8 mouseY) {
 	uint16 mouseWidth = ((DataFileHeader *)_miceData)->s_width;
 	uint16 mouseHeight = ((DataFileHeader *)_miceData)->s_height;
 
-	CursorMan.replaceCursor(newCursor, mouseWidth, mouseHeight, mouseX, mouseY, 0);
+	if (SkyEngine::isHd()) {
+		// enlarge the 8-bit cursor; its colours come from the cursor palette the screen keeps
+		const int s = SkyEngine::kHdScale;
+		Common::Array<byte> big(mouseWidth * s * mouseHeight * s);
+		for (uint16 y = 0; y < mouseHeight * s; y++)
+			for (uint16 x = 0; x < mouseWidth * s; x++)
+				big[y * mouseWidth * s + x] = newCursor[(y / s) * mouseWidth + x / s];
+		CursorMan.replaceCursor(big.data(), mouseWidth * s, mouseHeight * s, mouseX * s, mouseY * s, 0);
+	} else {
+		CursorMan.replaceCursor(newCursor, mouseWidth, mouseHeight, mouseX, mouseY, 0);
+	}
 	if (frameNum == MOUSE_BLANK)
 		CursorMan.showMouse(false);
 	else
@@ -1434,6 +1447,11 @@ void Mouse::buttonPressed(uint8 button) {
 }
 
 void Mouse::mouseMoved(uint16 mouseX, uint16 mouseY) {
+	// event positions are screen pixels; in HD mode the screen is kHdScale times the game
+	if (SkyEngine::isHd()) {
+		mouseX /= SkyEngine::kHdScale;
+		mouseY /= SkyEngine::kHdScale;
+	}
 	_mouseX = mouseX;
 	_mouseY = mouseY;
 }

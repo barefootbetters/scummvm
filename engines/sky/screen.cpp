@@ -25,9 +25,12 @@
 #include "common/system.h"
 #include "common/textconsole.h"
 #include "common/memstream.h"
+#include "common/config-manager.h"
+#include "common/fs.h"
 
 #include "graphics/paletteman.h"
 #include "graphics/blit.h"
+#include "graphics/cursorman.h"
 
 #include "image/png.h"
 
@@ -182,7 +185,16 @@ Screen::Screen(OSystem *pSystem, Disk *pDisk, SkyCompact *skyCompact) {
 	_currentScreen = NULL;
 	_scrollScreen = NULL;
 
-	_screen32.create(GAME_SCREEN_WIDTH, FULL_SCREEN_HEIGHT, _system->getScreenFormat());
+	const int scale = SkyEngine::isHd() ? SkyEngine::kHdScale : 1;
+	_screen32.create(GAME_SCREEN_WIDTH * scale, FULL_SCREEN_HEIGHT * scale, _system->getScreenFormat());
+
+	_hdItem = 0;
+	_hdRgb = nullptr;
+	_hdIdentity = true;
+	_hdLutValid = false;
+	_hdPanel = nullptr;
+	memset(_hdPalA, 0, sizeof(_hdPalA));
+	memset(_hdLutPal, 0, sizeof(_hdLutPal));
 
 	//blank the first 240 colors of the palette
 	memset(tmpPal, 0, GAME_COLORS * 3);
@@ -197,6 +209,8 @@ Screen::Screen(OSystem *pSystem, Disk *pDisk, SkyCompact *skyCompact) {
 	//set the palette
 	if (!SkyEngine::isIbass() && _system->getScreenFormat().bytesPerPixel == 1)
 		_system->getPaletteManager()->setPalette(tmpPal, 0, VGA_COLORS);
+	memcpy(_palette, tmpPal, sizeof(_palette));
+	hdSyncCursorPalette();
 	_currentPalette = 0;
 	_paletteDirty = true;
 
@@ -260,6 +274,7 @@ Screen::~Screen() {
 	free(_scrollScreen);
 	_screen32.free();
 	_iconSurface.free();
+	free(_hdRgb);
 }
 
 void Screen::update32BitScreen(uint8 *overrideBuffer, uint16 x, uint16 y, uint16 width, uint16 height) {
@@ -285,8 +300,177 @@ void Screen::update32BitScreen(uint8 *overrideBuffer, uint16 x, uint16 y, uint16
 	}
 }
 
+// CL-004: HD backgrounds.
+// The 8-bit frame stays the game's truth. A frame pixel that still equals layer 0's pixel
+// is background (foreground layers are cut-outs of layer 0, so they count too) and is drawn
+// from the HD image; anything else (sprites, text, panels) is drawn as a block of its
+// palette colour. When the palette in use (B) differs from the one the HD image was drawn
+// with (A), as in fades and lighting changes, each HD pixel c over index i becomes
+// B[i] + (c - A[i]) * k[i], k being the brightness ratio of B[i] to A[i]. That's the
+// transfer tools/Relight.cs uses offline to make the lighting variants.
+
+void Screen::hdSyncCursorPalette() {
+	if (SkyEngine::isHd())
+		CursorMan.replaceCursorPalette(_palette, 0, VGA_COLORS);
+}
+
+void Screen::hdSyncBackground() {
+	const uint32 item = Logic::_scriptVariables[LAYER_0_ID];
+	if (item == _hdItem)
+		return;
+	_hdItem = item;
+	free(_hdRgb);
+	_hdRgb = nullptr;
+	_hdLutValid = false;
+	if (!item)
+		return;
+
+	// the layer was loaded as part of the room's file list; find its full number
+	uint32 fileNr = item;
+	const uint32 *loaded = _skyDisk->giveLoadedFilesList();
+	for (int i = 0; i < MAX_FILES_IN_LIST && loaded[i]; i++) {
+		if ((loaded[i] & 2047) == item) {
+			fileNr = loaded[i];
+			break;
+		}
+	}
+
+	const Common::FSNode dir = Common::FSNode(ConfMan.getPath("path")).getChild("hd");
+	const Common::FSNode pngNode = dir.getChild(Common::String::format("%u.png", fileNr));
+	const Common::FSNode palNode = dir.getChild(Common::String::format("%u.pal", fileNr));
+	if (!pngNode.exists() || !palNode.exists()) {
+		debug(1, "Sky HD: no hd/%u.png or .pal, room drawn at 4x from its own art", fileNr);
+		return;
+	}
+
+	Common::SeekableReadStream *palStream = palNode.createReadStream();
+	const bool palOk = palStream && palStream->read(_hdPalA, sizeof(_hdPalA)) == sizeof(_hdPalA);
+	delete palStream;
+
+	Common::SeekableReadStream *pngStream = pngNode.createReadStream();
+	Image::PNGDecoder decoder;
+	const int s = SkyEngine::kHdScale;
+	const uint16 w = GAME_SCREEN_WIDTH * s, h = GAME_SCREEN_HEIGHT * s;
+	if (palOk && pngStream && decoder.loadStream(*pngStream)) {
+		const Graphics::Surface *src = decoder.getSurface();
+		if (src->w == w && src->h == h) {
+			Graphics::Surface *rgba = src->convertTo(Graphics::PixelFormat(4, 8, 8, 8, 8, 24, 16, 8, 0), decoder.getPalette().data(), decoder.getPalette().size());
+			_hdRgb = (uint8 *)malloc(w * h * 3);
+			for (uint16 y = 0; y < h; y++) {
+				const uint32 *row = (const uint32 *)rgba->getBasePtr(0, y);
+				uint8 *dst = _hdRgb + y * w * 3;
+				for (uint16 x = 0; x < w; x++, dst += 3)
+					rgba->format.colorToRGB(row[x], dst[0], dst[1], dst[2]);
+			}
+			rgba->free();
+			delete rgba;
+			debug(1, "Sky HD: room background hd/%u.png", fileNr);
+		} else {
+			warning("Sky HD: hd/%u.png is %dx%d, expected %dx%d", fileNr, src->w, src->h, w, h);
+		}
+	} else {
+		warning("Sky HD: can't read hd/%u.png or hd/%u.pal", fileNr, fileNr);
+	}
+	delete pngStream;
+}
+
+void Screen::hdBuildLut() {
+	memcpy(_hdLutPal, _palette, sizeof(_hdLutPal));
+	// the top 16 are interface colours, not part of any room's art: never transfer them
+	memcpy(_hdPalA + GAME_COLORS * 3, _hdLutPal + GAME_COLORS * 3, (VGA_COLORS - GAME_COLORS) * 3);
+	_hdIdentity = memcmp(_hdLutPal, _hdPalA, sizeof(_hdPalA)) == 0;
+	for (int i = 0; i < VGA_COLORS; i++) {
+		const uint8 *a = _hdPalA + i * 3, *b = _hdLutPal + i * 3;
+		const int la = (299 * a[0] + 587 * a[1] + 114 * a[2]) / 1000;
+		const int lb = (299 * b[0] + 587 * b[1] + 114 * b[2]) / 1000;
+		_hdK[i] = CLIP<int32>(((lb + 8) * 256) / (la + 8), 0, 384);
+	}
+	_hdLutValid = true;
+	if (gDebugLevel >= 2) {
+		int diff = 0, first = -1;
+		for (int i = 0; i < VGA_COLORS * 3; i++) {
+			const int d = ABS((int)_hdLutPal[i] - (int)_hdPalA[i]);
+			diff += d;
+			if (d && first < 0)
+				first = i;
+		}
+		debug(2, "Sky HD: transfer table, identity %d, palette difference %d, first at %d (A %d B %d)", _hdIdentity, diff, first,
+			first >= 0 ? _hdPalA[first] : 0, first >= 0 ? _hdLutPal[first] : 0);
+	}
+}
+
+void Screen::hdRefresh() {
+	if (!SkyEngine::isHd())
+		return;
+	if (_hdPanel)
+		renderHd(_hdPanel, 0, 0, GAME_SCREEN_WIDTH, GAME_SCREEN_HEIGHT, false);
+	else if (_currentScreen)
+		renderHd(_currentScreen, 0, 0, GAME_SCREEN_WIDTH, GAME_SCREEN_HEIGHT);
+	else
+		return;
+	_system->updateScreen();
+}
+
+void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint16 height, bool useHd) {
+	if (!frame || !_screen32.getPixels())
+		return;
+	_hdPanel = useHd ? nullptr : frame;
+	const int s = SkyEngine::kHdScale;
+	hdSyncBackground();
+	if (_hdRgb && (!_hdLutValid || memcmp(_hdLutPal, _palette, sizeof(_hdLutPal)) != 0))
+		hdBuildLut();
+
+	const uint8 *layer0 = (_hdRgb && useHd) ? (const uint8 *)SkyEngine::fetchItem(_hdItem) : nullptr;
+	const Graphics::PixelFormat &fmt = _screen32.format;
+	const uint32 pitch = _screen32.pitch / 4;
+	const uint32 hdRow = GAME_SCREEN_WIDTH * s * 3;
+	uint32 *pixels = (uint32 *)_screen32.getPixels();
+
+	for (int yy = y; yy < y + height; yy++) {
+		for (int xx = x; xx < x + width; xx++) {
+			const uint8 idx = frame[yy * GAME_SCREEN_WIDTH + xx];
+			uint32 *blk = pixels + (yy * s) * pitch + xx * s;
+
+			bool background = false;
+			if (layer0 && yy < GAME_SCREEN_HEIGHT) {
+				const uint32 tile = (yy >> 3) * GRID_X + (xx >> 4);
+				background = layer0[tile * (GRID_W * GRID_H) + (yy & 7) * GRID_W + (xx & 15)] == idx;
+			}
+
+			if (!background) {
+				const uint32 c = fmt.RGBToColor(_palette[idx * 3], _palette[idx * 3 + 1], _palette[idx * 3 + 2]);
+				for (int j = 0; j < s; j++)
+					for (int i = 0; i < s; i++)
+						blk[j * pitch + i] = c;
+				continue;
+			}
+
+			const uint8 *src = _hdRgb + (yy * s) * hdRow + xx * s * 3;
+			if (_hdIdentity) {
+				for (int j = 0; j < s; j++, src += hdRow)
+					for (int i = 0; i < s; i++)
+						blk[j * pitch + i] = fmt.RGBToColor(src[i * 3], src[i * 3 + 1], src[i * 3 + 2]);
+			} else {
+				const uint8 *a = _hdPalA + idx * 3, *b = _palette + idx * 3;
+				const int32 k = _hdK[idx];
+				for (int j = 0; j < s; j++, src += hdRow) {
+					for (int i = 0; i < s; i++) {
+						const int r = b[0] + (((src[i * 3] - a[0]) * k) >> 8);
+						const int g = b[1] + (((src[i * 3 + 1] - a[1]) * k) >> 8);
+						const int bl = b[2] + (((src[i * 3 + 2] - a[2]) * k) >> 8);
+						blk[j * pitch + i] = fmt.RGBToColor(CLIP(r, 0, 255), CLIP(g, 0, 255), CLIP(bl, 0, 255));
+					}
+				}
+			}
+		}
+	}
+	_system->copyRectToScreen(_screen32.getBasePtr(x * s, y * s), _screen32.pitch, x * s, y * s, width * s, height * s);
+}
+
 void Screen::renderRect(const uint8 *buffer, uint16 x, uint16 y, uint16 width, uint16 height) {
-	if (SkyEngine::isIbass()) {
+	if (SkyEngine::isHd()) {
+		renderHd(_currentScreen, x, y, width, height);
+	} else if (SkyEngine::isIbass()) {
 		update32BitScreen(_currentScreen, x, y, width, height);
 		if (_screen32.getPixels())
 			_system->copyRectToScreen(_screen32.getBasePtr(x, y), _screen32.pitch, x, y, width, height);
@@ -296,7 +480,13 @@ void Screen::renderRect(const uint8 *buffer, uint16 x, uint16 y, uint16 width, u
 }
 
 void Screen::renderFinalFrame() {
-	renderFrame(_currentScreen, GAME_SCREEN_HEIGHT);
+	if (SkyEngine::isHd()) {
+		renderHd(_currentScreen, 0, 0, GAME_SCREEN_WIDTH, GAME_SCREEN_HEIGHT);
+		_paletteDirty = false;
+		_system->updateScreen();
+	} else {
+		renderFrame(_currentScreen, GAME_SCREEN_HEIGHT);
+	}
 }
 
 // Draws the top 'height' rows of an 8-bit 320-wide buffer: GAME_SCREEN_HEIGHT
@@ -321,7 +511,10 @@ void Screen::renderFrame(uint8 *buffer, uint16 height) {
 }
 
 void Screen::renderControlPanel(uint8 *buffer) {
-	if (SkyEngine::isIbass()) {
+	if (SkyEngine::isHd()) {
+		renderHd(buffer, 0, 0, GAME_SCREEN_WIDTH, GAME_SCREEN_HEIGHT, false);
+		_system->updateScreen();
+	} else if (SkyEngine::isIbass()) {
 		update32BitScreen(buffer, 0, 0, GAME_SCREEN_WIDTH, GAME_SCREEN_HEIGHT);
 		if (_screen32.getPixels())
 			_system->copyRectToScreen(_screen32.getPixels(), _screen32.pitch, 0, 0, _screen32.w, _screen32.h);
@@ -337,7 +530,10 @@ void Screen::clearScreen(bool fullscreen) {
 	if (_currentScreen)
 		memset(_currentScreen, 0, FULL_SCREEN_WIDTH * FULL_SCREEN_HEIGHT);
 
-	renderFrame(_currentScreen, fullscreen ? FULL_SCREEN_HEIGHT : GAME_SCREEN_HEIGHT);
+	if (SkyEngine::isHd())
+		renderFinalFrame();
+	else
+		renderFrame(_currentScreen, fullscreen ? FULL_SCREEN_HEIGHT : GAME_SCREEN_HEIGHT);
 }
 
 void Screen::setFocusRectangle(const Common::Rect& rect) {
@@ -350,7 +546,11 @@ void Screen::setPalette(uint8 *pal) {
 	_paletteDirty = true;
 	if (_system->getScreenFormat().bytesPerPixel == 1)
 		_system->getPaletteManager()->setPalette(_palette, 0, GAME_COLORS);
-	_system->updateScreen();
+	hdSyncCursorPalette();
+	if (SkyEngine::isHd())
+		hdRefresh();
+	else
+		_system->updateScreen();
 }
 
 void Screen::setPaletteEndian(uint8 *pal) {
@@ -365,7 +565,11 @@ void Screen::setPaletteEndian(uint8 *pal) {
 	_paletteDirty = true;
 	if (_system->getScreenFormat().bytesPerPixel == 1)
 		_system->getPaletteManager()->setPalette(_palette, 0, GAME_COLORS);
-	_system->updateScreen();
+	hdSyncCursorPalette();
+	if (SkyEngine::isHd())
+		hdRefresh();
+	else
+		_system->updateScreen();
 }
 
 void Screen::halvePalette() {
@@ -428,7 +632,10 @@ void Screen::showScreen(uint16 fileNum, bool fullscreen) {
 void Screen::showScreen(uint8 *pScreen, bool fullscreen) {
 	// Draw the buffer given, which is not always _currentScreen: the room
 	// scroll in fnFadeUp passes _scrollScreen here frame by frame.
-	renderFrame(pScreen, fullscreen ? FULL_SCREEN_HEIGHT : GAME_SCREEN_HEIGHT);
+	if (SkyEngine::isHd())
+		renderFinalFrame();
+	else
+		renderFrame(pScreen, fullscreen ? FULL_SCREEN_HEIGHT : GAME_SCREEN_HEIGHT);
 }
 
 //convert 3 byte 0..63 rgb to 3 byte 0..255 rgb
@@ -478,7 +685,7 @@ void Screen::recreate() {
 void Screen::flip(bool doUpdate) {
 	// iBASS renderer needs a full pass whenever the UI layer is visible
 	// or the palette changed
-	if (SkyEngine::isIbass() && (isUIOpen() || _paletteDirty)) {
+	if ((SkyEngine::isIbass() && (isUIOpen() || _paletteDirty)) || (SkyEngine::isHd() && _paletteDirty)) {
 		bool isDirty = false;
 
 		// just clear the dirty grid flags and detect if anything changed
@@ -491,7 +698,7 @@ void Screen::flip(bool doUpdate) {
 			}
 		}
 
-		if (isDirty || isUIOpen())
+		if (isDirty || isUIOpen() || SkyEngine::isHd())
 			renderFinalFrame();
 		else if (doUpdate)
 			_system->updateScreen();
@@ -543,7 +750,10 @@ void Screen::fnFadeDown(uint32 scroll) {
 			_paletteDirty = true;
 			if (!SkyEngine::isIbass() && _system->getScreenFormat().bytesPerPixel == 1)
 				_system->getPaletteManager()->setPalette(_palette, 0, GAME_COLORS);
-			_system->updateScreen();
+			if (SkyEngine::isHd())
+				hdRefresh();
+			else
+				_system->updateScreen();
 			int32 waitTime = (int32)delayTime - _system->getMillis();
 			if (waitTime < 0)
 				waitTime = 0;
@@ -608,13 +818,17 @@ void Screen::paletteFadeUp(uint8 *pal) {
 		_paletteDirty = true;
 		if (!SkyEngine::isIbass() && _system->getScreenFormat().bytesPerPixel == 1)
 			_system->getPaletteManager()->setPalette(_palette, 0, GAME_COLORS);
-		_system->updateScreen();
+		if (SkyEngine::isHd())
+			hdRefresh();
+		else
+			_system->updateScreen();
 
 		int32 waitTime = (int32)delayTime - _system->getMillis();
 		if (waitTime < 0)
 			waitTime = 0;
 		_system->delayMillis((uint)waitTime);
 	}
+	hdSyncCursorPalette();
 }
 
 void Screen::fnFadeUp(uint32 palNum, uint32 scroll) {

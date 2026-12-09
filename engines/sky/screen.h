@@ -123,6 +123,11 @@ public:
 	void renderRect(const uint8 *buffer, uint16 x, uint16 y, uint16 width, uint16 height);
 	void renderControlPanel(uint8 *buffer);
 	void update32BitScreen(uint8 *overrideBuffer, uint16 x, uint16 y, uint16 width, uint16 height);
+	// CL-004: draw a rect of an 8-bit frame at kHdScale, with the room's HD background
+	// wherever the frame still shows layer 0
+	void renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint16 height, bool useHd = true);
+	// redraw the last full frame, after a palette change
+	void hdRefresh();
 	Icon _uiIcon[NUM_UI_ICONS];
 	Icon _proximityIcon[NUM_PROXIMITY_ICONS];
 	Icon _invIcon[NUM_INV_ICONS];
@@ -201,6 +206,20 @@ private:
 	void verticalMask();
 	void vertMaskSub(uint16 *grid, uint32 gridOfs, uint8 *screenPtr, uint32 layerId);
 	void vectorToGame(uint8 gridVal);
+
+	// CL-004 HD backgrounds: hd/<dsk file>.png (RGB at kHdScale) and hd/<dsk file>.pal,
+	// the palette the background was drawn with
+	uint32 _hdItem;                     // layer-0 item the HD image belongs to
+	uint8 *_hdRgb;                      // HD background, 3 bytes per pixel, or null
+	uint8 _hdPalA[VGA_COLORS * 3];      // palette the HD image matches
+	uint8 _hdLutPal[VGA_COLORS * 3];    // palette the transfer table was built for
+	int32 _hdK[VGA_COLORS];             // brightness ratio B/A per index, 8.8 fixed point
+	bool _hdIdentity;                   // current palette equals _hdPalA
+	bool _hdLutValid;
+	const uint8 *_hdPanel;              // the control panel's buffer while it's the last thing drawn, else null
+	void hdSyncBackground();
+	void hdBuildLut();
+	void hdSyncCursorPalette();
 };
 
 } // End of namespace Sky
