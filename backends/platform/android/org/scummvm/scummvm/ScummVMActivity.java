@@ -2674,14 +2674,20 @@ public class ScummVMActivity extends Activity {
 		final boolean[] closed = { false };
 		final AlertDialog[] dialogRef = { null };
 		final String[] urlRef = { null };
+		// Read and written on the UI thread only
+		final ReceiveProgress progress = new ReceiveProgress();
 
 		final GameReceiver receiver = new GameReceiver(dir, new GameReceiver.Listener() {
-			public void onProgress(final String currentFile, final int filesDone, final long bytesDone) {
+			public void onProgress(final String currentFile, final int filesDone, final long bytesDone, final String problem) {
 				runOnUiThread(new Runnable() {
 					public void run() {
+						progress.currentFile = currentFile;
+						progress.filesDone = filesDone;
+						progress.bytesDone = bytesDone;
+						progress.problem = problem;
 						AlertDialog d = dialogRef[0];
 						if (d != null) {
-							d.setMessage(receiveGamesMessage(urlRef[0], currentFile, filesDone, bytesDone));
+							d.setMessage(receiveGamesMessage(urlRef[0], progress, null));
 						}
 					}
 				});
@@ -2697,11 +2703,29 @@ public class ScummVMActivity extends Activity {
 
 		runOnUiThread(new Runnable() {
 			public void run() {
-				AlertDialog d = new AlertDialog.Builder(ScummVMActivity.this)
+				final AlertDialog d = new AlertDialog.Builder(ScummVMActivity.this)
 					.setTitle("Send games to this TV")
-					.setMessage(receiveGamesMessage(urlRef[0], null, 0, 0))
+					.setMessage(receiveGamesMessage(urlRef[0], progress, null))
 					.setPositiveButton("Done", null)
 					.create();
+				d.setOnShowListener(new DialogInterface.OnShowListener() {
+					public void onShow(DialogInterface dialog) {
+						// Done closes only once nothing is still arriving, so the
+						// folder picker doesn't open on a half-received game.
+						// Back still closes, and stops what's arriving.
+						d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
+							public void onClick(View v) {
+								String busy = receiver.busyWith();
+								if (busy == null) {
+									d.dismiss();
+								} else {
+									d.setMessage(receiveGamesMessage(urlRef[0], progress,
+										"Still receiving " + busy + ". Select Done when it's finished, or Back to stop it."));
+								}
+							}
+						});
+					}
+				});
 				d.setOnDismissListener(new DialogInterface.OnDismissListener() {
 					public void onDismiss(DialogInterface dialog) {
 						synchronized (lock) {
@@ -2727,7 +2751,15 @@ public class ScummVMActivity extends Activity {
 		receiver.stop();
 	}
 
-	private static String receiveGamesMessage(String url, String currentFile, int filesDone, long bytesDone) {
+	/** What the receive dialog last heard from its GameReceiver */
+	private static final class ReceiveProgress {
+		String currentFile;
+		int filesDone;
+		long bytesDone;
+		String problem;
+	}
+
+	private static String receiveGamesMessage(String url, ReceiveProgress p, String note) {
 		if (url == null) {
 			return "This TV isn't connected to a network, so it can't receive games. "
 				+ "Connect it to Wi-Fi or Ethernet, then try again.";
@@ -2736,17 +2768,26 @@ public class ScummVMActivity extends Activity {
 		sb.append("On a phone or computer on the same network as this TV, open this address in a web browser:\n\n");
 		sb.append(url);
 		sb.append("\n\nThen send your game's folder, or a .zip of it. When it's sent, select Done and choose the game's folder.\n\n");
-		if (filesDone > 0) {
+		if (p.filesDone > 0) {
 			sb.append(String.format(Locale.getDefault(), "Received %d %s (%.1f MB).",
-				filesDone, filesDone == 1 ? "file" : "files", bytesDone / 1048576.0));
-			if (currentFile != null) {
+				p.filesDone, p.filesDone == 1 ? "file" : "files", p.bytesDone / 1048576.0));
+			if (p.currentFile != null) {
 				sb.append(' ');
 			}
 		}
-		if (currentFile != null) {
-			sb.append("Receiving ").append(currentFile).append("\u2026");
-		} else if (filesDone == 0) {
+		if (p.currentFile != null) {
+			sb.append("Receiving ").append(p.currentFile).append("\u2026");
+		} else if (p.filesDone == 0 && p.problem == null) {
 			sb.append("Waiting for files\u2026");
+		}
+		if (p.problem != null) {
+			if (p.filesDone > 0 || p.currentFile != null) {
+				sb.append("\n\n");
+			}
+			sb.append(p.problem);
+		}
+		if (note != null) {
+			sb.append("\n\n").append(note);
 		}
 		return sb.toString();
 	}
