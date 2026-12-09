@@ -103,6 +103,8 @@ public:
 	static void setCurrentGame(const Common::String &target);
 	// A test build installs or updates a package; the release build ignores it (WP-145)
 	static void installPackage(const Common::String &id);
+	/** Shows the receive-games dialog; returns the folder the games are saved in, or empty */
+	static Common::String receiveGames();
 	static void notifyHTTPService(int localPort, bool minimal);
 	static jobject getTTSManager();
 	static Common::Array<Common::String> getMIDIDevices();
@@ -166,6 +168,7 @@ private:
 	static jmethodID _MID_getScummVMLogPath;
 	static jmethodID _MID_setCurrentGame;
 	static jmethodID _MID_installPackage;
+	static jmethodID _MID_receiveGames;
 	static jmethodID _MID_notifyHTTPService;
 	static jmethodID _MID_getTTSManager;
 	static jmethodID _MID_getMIDIDevices;

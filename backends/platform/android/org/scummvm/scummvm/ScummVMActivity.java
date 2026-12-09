@@ -922,6 +922,24 @@ public class ScummVMActivity extends Activity {
 		}
 
 		@Override
+		protected String receiveGames() {
+			// A packaged app's "Send games from a phone or computer" entry,
+			// for TVs with no system folder picker
+			File ext = getExternalFilesDir(null);
+			if (ext == null) {
+				Log.w(ScummVM.LOG_TAG, "receiveGames: no app folder on shared storage");
+				return null;
+			}
+			File dir = new File(ext, "Games");
+			if (!dir.isDirectory() && !dir.mkdirs()) {
+				Log.w(ScummVM.LOG_TAG, "receiveGames: can't create " + dir);
+				return null;
+			}
+			receiveGamesWithDialog(dir);
+			return dir.getPath();
+		}
+
+		@Override
 		protected void notifyHTTPService(int localPort, boolean minimal) {
 			final NsdManager nsdManager = (NsdManager) getSystemService(Context.NSD_SERVICE);
 
@@ -2640,6 +2658,97 @@ public class ScummVMActivity extends Activity {
 				// If we fail to write MD5SUMS, we will try again at the next startup
 			}
 		}
+	}
+
+	// endregion
+
+	// region Receiving games over the local network
+
+	/**
+	 * Runs a GameReceiver into dir and shows its address until the player
+	 * closes the dialog. Called on ScummVM's thread, which waits here, as it
+	 * does for the system folder picker.
+	 */
+	private void receiveGamesWithDialog(final File dir) {
+		final Object lock = new Object();
+		final boolean[] closed = { false };
+		final AlertDialog[] dialogRef = { null };
+		final String[] urlRef = { null };
+
+		final GameReceiver receiver = new GameReceiver(dir, new GameReceiver.Listener() {
+			public void onProgress(final String currentFile, final int filesDone, final long bytesDone) {
+				runOnUiThread(new Runnable() {
+					public void run() {
+						AlertDialog d = dialogRef[0];
+						if (d != null) {
+							d.setMessage(receiveGamesMessage(urlRef[0], currentFile, filesDone, bytesDone));
+						}
+					}
+				});
+			}
+		});
+		try {
+			receiver.start();
+			urlRef[0] = receiver.getUrl();
+		} catch (IOException e) {
+			Log.w(ScummVM.LOG_TAG, "receiveGames: can't start the receiver", e);
+		}
+		Log.d(ScummVM.LOG_TAG, "receiveGames: listening at " + urlRef[0]);
+
+		runOnUiThread(new Runnable() {
+			public void run() {
+				AlertDialog d = new AlertDialog.Builder(ScummVMActivity.this)
+					.setTitle("Send games to this TV")
+					.setMessage(receiveGamesMessage(urlRef[0], null, 0, 0))
+					.setPositiveButton("Done", null)
+					.create();
+				d.setOnDismissListener(new DialogInterface.OnDismissListener() {
+					public void onDismiss(DialogInterface dialog) {
+						synchronized (lock) {
+							closed[0] = true;
+							lock.notifyAll();
+						}
+					}
+				});
+				dialogRef[0] = d;
+				d.show();
+			}
+		});
+
+		synchronized (lock) {
+			while (!closed[0]) {
+				try {
+					lock.wait();
+				} catch (InterruptedException e) {
+					break;
+				}
+			}
+		}
+		receiver.stop();
+	}
+
+	private static String receiveGamesMessage(String url, String currentFile, int filesDone, long bytesDone) {
+		if (url == null) {
+			return "This TV isn't connected to a network, so it can't receive games. "
+				+ "Connect it to Wi-Fi or Ethernet, then try again.";
+		}
+		StringBuilder sb = new StringBuilder();
+		sb.append("On a phone or computer on the same network as this TV, open this address in a web browser:\n\n");
+		sb.append(url);
+		sb.append("\n\nThen send your game's folder, or a .zip of it. When it's sent, select Done and choose the game's folder.\n\n");
+		if (filesDone > 0) {
+			sb.append(String.format(Locale.getDefault(), "Received %d %s (%.1f MB).",
+				filesDone, filesDone == 1 ? "file" : "files", bytesDone / 1048576.0));
+			if (currentFile != null) {
+				sb.append(' ');
+			}
+		}
+		if (currentFile != null) {
+			sb.append("Receiving ").append(currentFile).append("\u2026");
+		} else if (filesDone == 0) {
+			sb.append("Waiting for files\u2026");
+		}
+		return sb.toString();
 	}
 
 	// endregion

@@ -357,6 +357,7 @@ ifeq ($(BACKEND),android)
 MODULE_OBJS += \
 	fs/android/android-fs-factory.o \
 	fs/android/android-posix-fs.o \
+	fs/android/android-receive-fs.o \
 	fs/android/android-saf-fs.o \
 	graphics/android/android-graphics.o \
 	midi/android.o \

@@ -24,6 +24,7 @@
 #include "backends/fs/android/android-fs-factory.h"
 #include "backends/fs/android/android-posix-fs.h"
 #include "backends/fs/android/android-saf-fs.h"
+#include "backends/fs/android/android-receive-fs.h"
 
 namespace Common {
 DECLARE_SINGLETON(AndroidFilesystemFactory);
@@ -100,6 +101,11 @@ void AndroidFilesystemFactory::getSAFTrees(AbstractFSList &list, bool allowSAFad
 bool AndroidFilesystemFactory::Config::getDrives(AbstractFSList &list, bool hidden) const {
 	// For SAF
 	_factory->getSAFTrees(list, true);
+
+	// For TVs with no folder picker, in a packaged app
+	if (ReceiveGamesFakeNode::isWanted()) {
+		list.push_back(new ReceiveGamesFakeNode());
+	}
 
 	list.reserve(list.size() + _storages.size() / 2);
 

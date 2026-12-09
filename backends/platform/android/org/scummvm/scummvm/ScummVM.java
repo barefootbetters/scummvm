@@ -132,6 +132,8 @@ public abstract class ScummVM implements SurfaceHolder.Callback,
 	/** @noinspection unused */ @Keep
 	abstract protected void installPackage(String id);
 	/** @noinspection unused */ @Keep
+	abstract protected String receiveGames();
+	/** @noinspection unused */ @Keep
 	abstract protected void notifyHTTPService(int localPort, boolean minimal);
 	/** @noinspection unused */ @Keep
 	abstract protected TextToSpeechManager getTTSManager();
