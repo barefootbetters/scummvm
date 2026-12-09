@@ -28,7 +28,8 @@
 #include "common/translation.h"
 
 bool ReceiveGamesFakeNode::isWanted() {
-	return ConfMan.hasKey("app_name") && !ConfMan.get("app_name").empty();
+	// Not hasKey(): a packaged app's name is a registered default (tvapp.ini)
+	return !ConfMan.get("app_name").empty();
 }
 
 ReceiveGamesFakeNode::~ReceiveGamesFakeNode() {
