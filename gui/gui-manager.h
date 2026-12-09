@@ -31,6 +31,7 @@
 #include "common/path.h"
 #include "common/printman.h"
 #include "common/array.h"
+#include "common/keyboard.h"
 
 #include "audio/mixer.h"
 
@@ -249,8 +250,10 @@ protected:
 	bool _pointerMovedSinceNavigation;
 	bool _selectClicked;
 
-	// Whether the key being handled is a held key's repeat
+	// Whether the key being handled is a held key's repeat, and the key last
+	// pressed while it is still down
 	bool _handlingKeyRepeat;
+	Common::KeyCode _heldKey;
 
 	// Each UI sound's file, read once; empty when it isn't there
 	Common::Array<byte> _uiSoundData[kUiSoundCount];
