@@ -26,6 +26,7 @@
 #include "common/textconsole.h"
 #include "common/memstream.h"
 #include "common/config-manager.h"
+#include "common/file.h"
 #include "common/fs.h"
 
 #include "graphics/paletteman.h"
@@ -193,6 +194,11 @@ Screen::Screen(OSystem *pSystem, Disk *pDisk, SkyCompact *skyCompact) {
 	_hdItem = 0;
 	_hdRgb = nullptr;
 	_hdStill = nullptr;
+	_hdClean = nullptr;
+	_hdSeqFile = 0;
+	_hdSeqFrame = 0;
+	_hdSeqRgb = nullptr;
+	_hdDump = ConfMan.hasKey("sky_hd_dump");
 	_hdRows = GAME_SCREEN_HEIGHT;
 	_hdIdentity = true;
 	_hdLutValid = false;
@@ -280,6 +286,8 @@ Screen::~Screen() {
 	_iconSurface.free();
 	free(_hdRgb);
 	free(_hdStill);
+	free(_hdClean);
+	free(_hdSeqRgb);
 }
 
 void Screen::update32BitScreen(uint8 *overrideBuffer, uint16 x, uint16 y, uint16 width, uint16 height) {
@@ -324,8 +332,17 @@ void Screen::hdDropImage() {
 	_hdRgb = nullptr;
 	free(_hdStill);
 	_hdStill = nullptr;
+	free(_hdClean);
+	_hdClean = nullptr;
+	hdSeqDrop();
 	_hdLutValid = false;
 	_hdRows = GAME_SCREEN_HEIGHT;
+}
+
+void Screen::hdSeqDrop() {
+	free(_hdSeqRgb);
+	_hdSeqRgb = nullptr;
+	_hdSeqRect = Common::Rect();
 }
 
 void Screen::hdSyncBackground() {
@@ -358,10 +375,126 @@ void Screen::hdSyncBackground() {
 void Screen::hdLoadStill(uint16 fileNr) {
 	_hdItem = kHdStill;
 	hdDropImage();
-	if (!_currentScreen || !hdLoadImage(fileNr))
+	if (!_currentScreen)
 		return;
+	hdLoadImage(fileNr);
 	_hdStill = (uint8 *)malloc(GAME_SCREEN_WIDTH * FULL_SCREEN_HEIGHT);
 	memcpy(_hdStill, _currentScreen, GAME_SCREEN_WIDTH * FULL_SCREEN_HEIGHT);
+	_hdClean = (uint8 *)malloc(GAME_SCREEN_WIDTH * FULL_SCREEN_HEIGHT);
+	memcpy(_hdClean, _currentScreen, GAME_SCREEN_WIDTH * FULL_SCREEN_HEIGHT);
+}
+
+void Screen::hdSeqStart(uint32 fileNr) {
+	_hdSeqFile = fileNr;
+	_hdSeqFrame = 0;
+	_hdSeqRects.clear();
+	_hdDumpIdx.clear();
+	// the last frame of the previous sequence stays until this one's first frame replaces it
+	if (!_hdClean)
+		return;
+	const Common::FSNode node = Common::FSNode(ConfMan.getPath("path")).getChild("hd").getChild("seq").getChild(Common::String::format("%u.idx", fileNr));
+	Common::SeekableReadStream *in = node.exists() ? node.createReadStream() : nullptr;
+	if (!in) {
+		debug(1, "Sky HD: no hd/seq/%u.idx, animation drawn at 4x", fileNr);
+		return;
+	}
+	while (!in->eos() && !in->err()) {
+		const Common::String line = in->readLine();
+		int frame, x, y, w, h;
+		if (sscanf(line.c_str(), "%d %d %d %d %d", &frame, &x, &y, &w, &h) == 5 && frame >= 0 && frame < 1024) {
+			if ((int)_hdSeqRects.size() <= frame)
+				_hdSeqRects.resize(frame + 1);
+			_hdSeqRects[frame] = Common::Rect(x, y, x + w, y + h);
+		}
+	}
+	delete in;
+	debug(1, "Sky HD: hd/seq/%u.idx, %u frames", fileNr, _hdSeqRects.size());
+}
+
+void Screen::hdSeqFrame() {
+	if (!_hdClean || !_hdStill)
+		return;
+	const int frame = _hdSeqFrame++;
+
+	if (_hdDump) {
+		// sky_hd_dump: write the clean frame, the area where it differs from its still, and the palette
+		int x0 = GAME_SCREEN_WIDTH, y0 = GAME_SCREEN_HEIGHT, x1 = -1, y1 = -1;
+		for (int yy = 0; yy < GAME_SCREEN_HEIGHT; yy++)
+			for (int xx = 0; xx < GAME_SCREEN_WIDTH; xx++)
+				if (_hdClean[yy * GAME_SCREEN_WIDTH + xx] != _hdStill[yy * GAME_SCREEN_WIDTH + xx]) {
+					x0 = MIN(x0, xx); x1 = MAX(x1, xx);
+					y0 = MIN(y0, yy); y1 = MAX(y1, yy);
+				}
+		const Common::FSNode dir = Common::FSNode(ConfMan.getPath("sky_hd_dump"));
+		Common::DumpFile f;
+		if (f.open(dir.getChild(Common::String::format("%u-%03d.raw", _hdSeqFile, frame)))) {
+			f.write(_hdClean, GAME_SCREEN_WIDTH * GAME_SCREEN_HEIGHT);
+			f.close();
+		}
+		if (frame == 0 && f.open(dir.getChild(Common::String::format("%u.pal", _hdSeqFile)))) {
+			f.write(_palette, VGA_COLORS * 3);
+			f.close();
+		}
+		_hdDumpIdx += x1 < 0 ? Common::String::format("%d 0 0 0 0\n", frame)
+		                     : Common::String::format("%d %d %d %d %d\n", frame, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+		if (f.open(dir.getChild(Common::String::format("%u.idx", _hdSeqFile)))) {
+			f.writeString(_hdDumpIdx);
+			f.close();
+		}
+	}
+
+	if (frame >= (int)_hdSeqRects.size())
+		return;
+	const Common::Rect r = _hdSeqRects[frame];
+	hdSeqDrop();
+	if (r.isEmpty())
+		return;
+	const int s = SkyEngine::kHdScale;
+	const Common::FSNode node = Common::FSNode(ConfMan.getPath("path")).getChild("hd").getChild("seq")
+		.getChild(Common::String::format("%u-%03d.png", _hdSeqFile, frame));
+	Common::SeekableReadStream *in = node.exists() ? node.createReadStream() : nullptr;
+	Image::PNGDecoder decoder;
+	if (in && decoder.loadStream(*in)) {
+		const Graphics::Surface *src = decoder.getSurface();
+		if (src->w == r.width() * s && src->h == r.height() * s) {
+			Graphics::Surface *rgba = src->convertTo(Graphics::PixelFormat(4, 8, 8, 8, 8, 24, 16, 8, 0), decoder.getPalette().data(), decoder.getPalette().size());
+			_hdSeqRgb = hdResample(*rgba, r.top, r.height());
+			_hdSeqRect = r;
+			rgba->free();
+			delete rgba;
+		} else {
+			warning("Sky HD: hd/seq/%u-%03d.png is %dx%d, expected %dx%d", _hdSeqFile, frame, src->w, src->h, r.width() * s, r.height() * s);
+		}
+	}
+	delete in;
+}
+
+// Resamples an RGBA image covering game rows gameY0 .. gameY0 + gameRows (4 image rows per game
+// row) to the screen's rows, blending neighbouring rows. Rows are placed exactly as for a whole
+// image, so a crop lines up with the image around it. Returns 3 bytes per pixel.
+uint8 *Screen::hdResample(const Graphics::Surface &src, int gameY0, int gameRows) {
+	const int s = SkyEngine::kHdScale;
+	const int w = src.w, h = src.h;
+	const int sy0 = SkyEngine::hdRow(gameY0), sy1 = SkyEngine::hdRow(gameY0 + gameRows);
+	uint8 *out = (uint8 *)malloc(w * MAX(1, sy1 - sy0) * 3);
+	for (int sy = sy0; sy < sy1; sy++) {
+		// centre of screen row sy, in image rows of the whole picture, 8.8 fixed point
+		const int pos = MAX(0, ((2 * sy + 1) * FULL_SCREEN_HEIGHT * s * 256 / SkyEngine::_hdHeight - 256) / 2) - gameY0 * s * 256;
+		const int p = CLIP(pos, 0, (h - 1) * 256);
+		const int y0 = p >> 8, y1 = MIN(y0 + 1, h - 1), f = p & 255;
+		const uint32 *row0 = (const uint32 *)src.getBasePtr(0, y0);
+		const uint32 *row1 = (const uint32 *)src.getBasePtr(0, y1);
+		uint8 *dst = out + (sy - sy0) * w * 3;
+		for (int x = 0; x < w; x++, dst += 3) {
+			uint8 r0, g0, b0, r1, g1, b1;
+			src.format.colorToRGB(row0[x], r0, g0, b0);
+			src.format.colorToRGB(row1[x], r1, g1, b1);
+			dst[0] = (r0 * (256 - f) + r1 * f) >> 8;
+			dst[1] = (g0 * (256 - f) + g1 * f) >> 8;
+			dst[2] = (b0 * (256 - f) + b1 * f) >> 8;
+		}
+	}
+	return out;
 }
 
 // Loads hd/<fileNr>.png (1280 wide, 4 rows per game row) and hd/<fileNr>.pal into _hdRgb,
@@ -389,27 +522,8 @@ bool Screen::hdLoadImage(uint32 fileNr) {
 		const int h = src->h;
 		if (src->w == w && (h == GAME_SCREEN_HEIGHT * s || h == FULL_SCREEN_HEIGHT * s)) {
 			Graphics::Surface *rgba = src->convertTo(Graphics::PixelFormat(4, 8, 8, 8, 8, 24, 16, 8, 0), decoder.getPalette().data(), decoder.getPalette().size());
-			// Resample to the screen's rows: _hdRows game rows become hdRow(_hdRows) screen rows
-			// (922 for a room at 4:3, 768 with square pixels), blending neighbouring rows.
 			_hdRows = h / s;
-			const int rows = SkyEngine::hdRow(_hdRows);
-			_hdRgb = (uint8 *)malloc(w * rows * 3);
-			for (int y = 0; y < rows; y++) {
-				// centre of screen row y, in image rows, 8.8 fixed point
-				const int pos = MAX(0, ((2 * y + 1) * h * 256 / rows - 256) / 2);
-				const int y0 = MIN(pos >> 8, h - 1), y1 = MIN(y0 + 1, h - 1), f = pos & 255;
-				const uint32 *row0 = (const uint32 *)rgba->getBasePtr(0, y0);
-				const uint32 *row1 = (const uint32 *)rgba->getBasePtr(0, y1);
-				uint8 *dst = _hdRgb + y * w * 3;
-				for (int x = 0; x < w; x++, dst += 3) {
-					uint8 r0, g0, b0, r1, g1, b1;
-					rgba->format.colorToRGB(row0[x], r0, g0, b0);
-					rgba->format.colorToRGB(row1[x], r1, g1, b1);
-					dst[0] = (r0 * (256 - f) + r1 * f) >> 8;
-					dst[1] = (g0 * (256 - f) + g1 * f) >> 8;
-					dst[2] = (b0 * (256 - f) + b1 * f) >> 8;
-				}
-			}
+			_hdRgb = hdResample(*rgba, 0, _hdRows);
 			rgba->free();
 			delete rgba;
 			_hdLutValid = false;
@@ -500,24 +614,34 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 		for (int xx = x; xx < x + width; xx++, out += s) {
 			const uint8 idx = frame[yy * GAME_SCREEN_WIDTH + xx];
 
-			bool background = false;
+			// where the HD pixels come from: the still or room image, an animation frame, or nowhere
+			const uint8 *src = nullptr;
 			if (yy < _hdRows) {
 				if (still) {
-					background = still[yy * GAME_SCREEN_WIDTH + xx] == idx;
+					// the intro: pixels the text covers differ from the clean frame and stay blocks;
+					// the rest is the still where the animation hasn't changed it, else the frame
+					const int pos = yy * GAME_SCREEN_WIDTH + xx;
+					const uint8 clean = _hdClean ? _hdClean[pos] : still[pos];
+					if (clean == idx) {
+						if (clean == still[pos])
+							src = hdLine + xx * s * 3;
+						else if (_hdSeqRgb && _hdSeqRect.contains(xx, yy))
+							src = _hdSeqRgb + ((sy - SkyEngine::hdRow(_hdSeqRect.top)) * _hdSeqRect.width() + (xx - _hdSeqRect.left)) * s * 3;
+					}
 				} else if (layer0) {
 					const uint32 tile = (yy >> 3) * GRID_X + (xx >> 4);
-					background = layer0[tile * (GRID_W * GRID_H) + (yy & 7) * GRID_W + (xx & 15)] == idx;
+					if (layer0[tile * (GRID_W * GRID_H) + (yy & 7) * GRID_W + (xx & 15)] == idx)
+						src = hdLine + xx * s * 3;
 				}
 			}
 
-			if (!background) {
+			if (!src) {
 				const uint32 c = fmt.RGBToColor(_palette[idx * 3], _palette[idx * 3 + 1], _palette[idx * 3 + 2]);
 				for (int i = 0; i < s; i++)
 					out[i] = c;
 				continue;
 			}
 
-			const uint8 *src = hdLine + xx * s * 3;
 			if (_hdIdentity) {
 				for (int i = 0; i < s; i++, src += 3)
 					out[i] = fmt.RGBToColor(src[0], src[1], src[2]);
@@ -1003,6 +1127,8 @@ void Screen::waitForSequence() {
 }
 
 void Screen::startSequence(uint16 fileNum) {
+	if (SkyEngine::isHd())
+		hdSeqStart(fileNum);
 	_seqInfo.seqData = _skyDisk->loadFile(fileNum);
 	_seqInfo.nextFrame = _system->getMillis() + 60;
 	_seqInfo.framesLeft = _seqInfo.seqData[0];
@@ -1070,11 +1196,15 @@ void Screen::processSequence() {
 
 			for (cnt = 0; cnt < nrToDo; cnt++) {
 				_currentScreen[screenPos] = _seqInfo.seqDataPos[0];
+				if (_hdClean && !_seqInfo.runningItem)
+					_hdClean[screenPos] = _seqInfo.seqDataPos[0];
 				_seqInfo.seqDataPos++;
 				screenPos++;
 			}
 		} while (nrToDo == 0xFF);
 	} while (screenPos < (GAME_SCREEN_WIDTH * GAME_SCREEN_HEIGHT));
+	if (SkyEngine::isHd() && !_seqInfo.runningItem)
+		hdSeqFrame();
 	if (SkyEngine::isIbass() && (isUIOpen() || _paletteDirty)) {
 		renderFinalFrame();
 	} else {
@@ -1102,6 +1232,9 @@ void Screen::processSequence() {
 			}
 			scrPtr += 15 * GAME_SCREEN_WIDTH;
 		}
+		// the whole area of an HD animation frame, not just the blocks this frame changed
+		if (_hdSeqRgb)
+			renderHd(_currentScreen, _hdSeqRect.left, _hdSeqRect.top, _hdSeqRect.width(), _hdSeqRect.height());
 	}
 	_system->updateScreen();
 	_seqInfo.framesLeft--;

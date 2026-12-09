@@ -24,6 +24,9 @@
 
 
 #include "common/scummsys.h"
+#include "common/array.h"
+#include "common/rect.h"
+#include "common/str.h"
 #include "sky/skydefs.h"
 #include "sky/struc.h"
 
@@ -214,6 +217,20 @@ private:
 	uint32 _hdItem;                     // layer-0 item the HD image belongs to, or kHdStill
 	uint8 *_hdRgb;                      // HD image at screen rows, 3 bytes per pixel, or null
 	uint8 *_hdStill;                    // intro still: its original 8-bit pixels, while it's the background
+	uint8 *_hdClean;                    // the still plus the animation drawn over it, without the intro's text
+	// intro animation frames: hd/seq/<file>.idx lists, per frame, the area (in game pixels) where the
+	// frame differs from its still; hd/seq/<file>-<frame>.png is that area at 4x
+	uint32 _hdSeqFile;
+	int _hdSeqFrame;
+	Common::Array<Common::Rect> _hdSeqRects;
+	uint8 *_hdSeqRgb;                   // the current frame's area at screen rows, or null
+	Common::Rect _hdSeqRect;
+	bool _hdDump;                       // sky_hd_dump: a folder to write every intro frame to
+	Common::String _hdDumpIdx;          // the current sequence's .idx text, while dumping
+	void hdSeqStart(uint32 fileNr);
+	void hdSeqFrame();
+	void hdSeqDrop();
+	uint8 *hdResample(const Graphics::Surface &src, int gameY0, int gameRows);
 	int _hdRows;                        // game rows the HD image covers (192, or 200 for a full-screen still)
 	static const uint32 kHdStill = 0xFFFFFFFF;
 	uint8 _hdPalA[VGA_COLORS * 3];      // palette the HD image matches
