@@ -321,10 +321,16 @@ void BrowserDialog::updateListing() {
 				color = ListWidget::getThemeColor(ThemeEngine::kFontColorAlternate);
 		}
 
+		// A leading \x01 only sorts an entry first (Android's <Add a new folder>):
+		// it isn't part of the name, and some fonts draw it as a box
+		Common::String name = node.getName();
+		if (name.hasPrefix("\x01"))
+			name.deleteChar(0);
+
 		if (node.isDirectory())
-			list.push_back(color + ListWidget::escapeString(Common::U32String(node.getName()) + "/"));
+			list.push_back(color + ListWidget::escapeString(Common::U32String(name) + "/"));
 		else
-			list.push_back(color + ListWidget::escapeString(Common::U32String(node.getName())));
+			list.push_back(color + ListWidget::escapeString(Common::U32String(name)));
 	}
 
 	((BrowserListWidget *)_fileList)->setListing(list, selectable);
