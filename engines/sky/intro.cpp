@@ -905,6 +905,8 @@ void Intro::showTextBuf() {
 		saveBuf += width;
 	}
 	screenBuf = _skyScreen->giveCurrent() + y * GAME_SCREEN_WIDTH + x;
+	if (Screen::hdInstance())
+		_skyScreen->hdIntroText(_textBuf, x, y);
 	if (SkyEngine::isHd())
 		_skyScreen->hdRenderRect(x, y, width, height);
 	else
@@ -923,6 +925,8 @@ void Intro::restoreScreen() {
 		screenBuf += GAME_SCREEN_WIDTH;
 		saveBuf += width;
 	}
+	if (Screen::hdInstance())
+		_skyScreen->hdIntroTextClear();
 	if (SkyEngine::isHd())
 		_skyScreen->hdRenderRect(x, y, width, height);
 	else

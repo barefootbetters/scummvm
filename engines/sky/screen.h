@@ -133,6 +133,20 @@ public:
 	// redraw the last full frame, after a palette change
 	void hdRefresh();
 	// draw a rect of the current frame, for code that writes to it directly (the intro's text)
+	// HD text and control panel; hdInstance() is null unless HD is on
+	struct HdGlyph {
+		uint8 letter;
+		int x, y;
+	};
+	static Screen *hdInstance();
+	void hdMakeText(const uint8 *data, uint32 charSet, const Common::Array<HdGlyph> &glyphs);
+	void hdPanelClear() { _hdPanelSprites.clear(); }
+	void hdPanelFile(const void *data, uint32 fileNr);
+	void hdPanelForget();
+	void hdPanelDraw(const void *data, uint32 frame, int x, int y);
+	void hdPanelBar(int x, int y, int w, int h, uint8 color);
+	void hdIntroText(const uint8 *data, int x, int y);
+	void hdIntroTextClear() { _hdIntroText.clear(); }
 	void hdRenderRect(uint16 x, uint16 y, uint16 width, uint16 height) { renderHd(_currentScreen, x, y, width, height); }
 	Icon _uiIcon[NUM_UI_ICONS];
 	Icon _proximityIcon[NUM_PROXIMITY_ICONS];
@@ -242,10 +256,35 @@ private:
 	// HD sprites: hd/spr/<file>.png holds each frame at 4x as palette indices, per pixel
 	// R index, G second index, B blend toward G, A opacity (spritescale.py writes them)
 	struct HdSprite {
-		const Graphics::Surface *atlas; // RGBA8888
+		const Graphics::Surface *atlas; // RGBA8888, or null for a plain bar of its pixels' colour
 		int x, y, w, h, frame;          // top-left in game pixels (may be off screen), size
 		Common::Array<uint8> pixels;    // the frame's own pixels, 0 transparent
+		uint8 pen;                      // text: the colour that index 1 in the art stands for; else 0
+		HdSprite() : atlas(nullptr), x(0), y(0), w(0), h(0), frame(0), pen(0) {}
+		bool covers(int gx, int gy) const { return gx >= x && gx < x + w && gy >= y && gy < y + h; }
+		uint8 at(int gx, int gy) const { return covers(gx, gy) ? pixels[(gy - y) * w + (gx - x)] : 0; }
 	};
+	// HD text, made from hd/font/<font file>.png along with the text, and found again by its data
+	struct HdText {
+		const uint8 *data;              // the text sprite it was made for, or null once that's replaced
+		int w, h;
+		Common::Array<uint8> shape;     // its pixels: 0, 1 (letter) or 240 (edge)
+		Graphics::Surface *art;
+	};
+	Common::Array<HdText> _hdTexts;
+	Graphics::Surface *_hdFonts[3];     // by character set
+	bool _hdFontTried[3];
+	struct HdPanelFile {
+		const void *data;
+		Graphics::Surface *art;         // or null
+	};
+	Common::Array<HdPanelFile> _hdPanelFiles; // the control panel's loaded sprites and their HD art
+	Common::Array<HdSprite> _hdPanelSprites;  // what the control panel's buffer holds, in drawing order
+	Common::Array<HdSprite> _hdIntroText;     // the text over an intro still
+	Graphics::Surface *hdLoadArt(const char *folder, uint32 fileNr);
+	bool hdFindText(const uint8 *data, HdSprite &spr);
+	void hdPruneTexts(uint keep);
+	void hdPanelAdd(const HdSprite &spr);
 	Common::Array<HdSprite> _hdSprites; // this frame's sprites with HD art, in drawing order
 	Common::HashMap<uint32, Graphics::Surface *> _hdSprCache; // file -> its HD art, or null
 	Common::Array<Graphics::Surface *> _hdSprArt;              // owns the art in _hdSprCache

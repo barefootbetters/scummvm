@@ -173,6 +173,8 @@ bool Screen::isUIOpen() {
 	return false;
 }
 
+static Screen *s_hdScreen = nullptr;
+
 Screen::Screen(OSystem *pSystem, Disk *pDisk, SkyCompact *skyCompact) {
 	_system = pSystem;
 	_skyDisk = pDisk;
@@ -201,6 +203,11 @@ Screen::Screen(OSystem *pSystem, Disk *pDisk, SkyCompact *skyCompact) {
 	_hdDump = ConfMan.hasKey("sky_hd_dump");
 	_hdSprOn = !(ConfMan.hasKey("sky_hd_sprites_off") && ConfMan.getBool("sky_hd_sprites_off"));
 	memset(_hdFg, 0, sizeof(_hdFg));
+	for (int i = 0; i < 3; i++) {
+		_hdFonts[i] = nullptr;
+		_hdFontTried[i] = false;
+	}
+	s_hdScreen = this;
 	_hdRows = GAME_SCREEN_HEIGHT;
 	_hdIdentity = true;
 	_hdLutValid = false;
@@ -291,6 +298,16 @@ Screen::~Screen() {
 	free(_hdClean);
 	free(_hdSeqRgb);
 	hdDropSprites();
+	hdPanelForget();
+	_hdIntroText.clear();
+	hdPruneTexts(0);
+	for (int i = 0; i < 3; i++) {
+		if (_hdFonts[i]) {
+			_hdFonts[i]->free();
+			delete _hdFonts[i];
+		}
+	}
+	s_hdScreen = nullptr;
 }
 
 void Screen::update32BitScreen(uint8 *overrideBuffer, uint16 x, uint16 y, uint16 width, uint16 height) {
@@ -370,11 +387,234 @@ void Screen::hdDropSprites(bool keepShown) {
 	_hdSprCache = cache;
 }
 
+Screen *Screen::hdInstance() {
+	return (s_hdScreen && SkyEngine::isHd() && s_hdScreen->_hdSprOn) ? s_hdScreen : nullptr;
+}
+
+// hd/<folder>/<file>.png as RGBA8888, or null
+Graphics::Surface *Screen::hdLoadArt(const char *folder, uint32 fileNr) {
+	const Common::FSNode node = Common::FSNode(ConfMan.getPath("path")).getChild("hd").getChild(folder)
+		.getChild(Common::String::format("%u.png", fileNr));
+	Common::SeekableReadStream *in = node.exists() ? node.createReadStream() : nullptr;
+	Image::PNGDecoder decoder;
+	Graphics::Surface *art = nullptr;
+	if (in && decoder.loadStream(*in))
+		art = decoder.getSurface()->convertTo(Graphics::PixelFormat(4, 8, 8, 8, 8, 24, 16, 8, 0));
+	delete in;
+	return art;
+}
+
+// what a text pixel is, whatever colour the text has now: nothing, its edge, or a letter
+static inline uint8 hdTextShape(uint8 pixel) {
+	return (pixel == 0 || pixel == 240) ? pixel : 1;
+}
+
+void Screen::hdMakeText(const uint8 *data, uint32 charSet, const Common::Array<HdGlyph> &glyphs) {
+	static const uint32 kFontFiles[3] = { 60150, 60521, 60520 };
+	const int s = SkyEngine::kHdScale, cellW = 16 * s, cellH = MAIN_CHAR_HEIGHT * s;
+	// the buffer holds other text now
+	for (uint i = 0; i < _hdTexts.size(); i++)
+		if (_hdTexts[i].data == data)
+			_hdTexts[i].data = nullptr;
+	if (charSet > 2)
+		return;
+	if (!_hdFontTried[charSet]) {
+		_hdFontTried[charSet] = true;
+		_hdFonts[charSet] = hdLoadArt("font", kFontFiles[charSet]);
+		debug(1, "Sky HD: font %u: %s", kFontFiles[charSet], _hdFonts[charSet] ? "hd/font" : "no HD art");
+	}
+	const Graphics::Surface *font = _hdFonts[charSet];
+	if (!font || font->w != cellW)
+		return;
+
+	const DataFileHeader *head = (const DataFileHeader *)data;
+	HdText text;
+	text.data = data;
+	text.w = head->s_width;
+	text.h = head->s_height;
+	const uint8 *pixels = data + sizeof(DataFileHeader);
+	text.shape.resize(text.w * text.h);
+	for (int i = 0; i < text.w * text.h; i++)
+		text.shape[i] = hdTextShape(pixels[i]);
+	text.art = new Graphics::Surface();
+	text.art->create(text.w * s, text.h * s, font->format);
+
+	// each letter over the ones before it. A pixel is so much letter and so much edge, kept as
+	// edge index, letter index (1), the letter's share, and the opacity
+	for (uint i = 0; i < glyphs.size(); i++) {
+		const HdGlyph &g = glyphs[i];
+		if ((g.letter + 1) * cellH > font->h)
+			continue;
+		for (int y = 0; y < cellH && g.y * s + y < text.art->h; y++) {
+			const uint32 *in = (const uint32 *)font->getBasePtr(0, g.letter * cellH + y);
+			uint32 *out = (uint32 *)text.art->getBasePtr(0, g.y * s + y);
+			for (int x = 0; x < cellW && g.x * s + x < text.art->w; x++) {
+				const uint32 v = in[x];
+				const int a = v & 0xFF;
+				if (!a || g.x * s + x < 0)
+					continue;
+				const int blend = (v >> 8) & 0xFF;
+				const int share = ((v >> 24) == 1 ? 255 - blend : 0) + (((v >> 16) & 0xFF) == 1 ? blend : 0);
+				uint32 &o = out[g.x * s + x];
+				const int under = ((o & 0xFF) * (255 - a)) / 255;
+				const int alpha = MIN(255, a + under);
+				const int letter = (share * a + (int)((o >> 8) & 0xFF) * under) / MAX(1, a + under);
+				o = (240u << 24) | (1u << 16) | ((uint32)MIN(letter, 255) << 8) | (uint32)alpha;
+			}
+		}
+	}
+	// text in colour 0 (the save list's highlighted line) has see-through letters, only edges
+	bool letters = false;
+	for (int i = 0; i < text.w * text.h && !letters; i++)
+		letters = text.shape[i] == 1;
+	for (int y = 0; y < text.art->h && !letters; y++) {
+		uint32 *row = (uint32 *)text.art->getBasePtr(0, y);
+		for (int x = 0; x < text.art->w; x++) {
+			const uint32 edge = ((row[x] & 0xFF) * (255 - ((row[x] >> 8) & 0xFF))) / 255;
+			row[x] = (row[x] & 0xFFFF0000) | edge;
+		}
+	}
+	_hdTexts.push_back(text);
+	hdPruneTexts(64);
+}
+
+// Frees the oldest HD texts past `keep`, replaced ones first, but none that is on screen
+void Screen::hdPruneTexts(uint keep) {
+	for (int pass = 0; pass < 2; pass++) {
+		for (uint i = 0; i < _hdTexts.size() && _hdTexts.size() > keep;) {
+			bool used = pass == 0 && _hdTexts[i].data;
+			const Common::Array<HdSprite> *lists[3] = { &_hdSprites, &_hdPanelSprites, &_hdIntroText };
+			for (int l = 0; l < 3 && !used; l++)
+				for (uint n = 0; n < lists[l]->size() && !used; n++)
+					used = (*lists[l])[n].atlas == _hdTexts[i].art;
+			if (used) {
+				i++;
+				continue;
+			}
+			_hdTexts[i].art->free();
+			delete _hdTexts[i].art;
+			_hdTexts.remove_at(i);
+		}
+	}
+}
+
+// The HD art of a text sprite, if its data is still the text the art was made for
+bool Screen::hdFindText(const uint8 *data, HdSprite &spr) {
+	const DataFileHeader *head = (const DataFileHeader *)data;
+	const uint8 *pixels = data + sizeof(DataFileHeader);
+	for (uint i = 0; i < _hdTexts.size(); i++) {
+		const HdText &text = _hdTexts[i];
+		if (text.data != data || text.w != head->s_width || text.h != head->s_height)
+			continue;
+		spr.pen = 240;
+		for (int n = 0; n < text.w * text.h; n++) {
+			const uint8 shape = hdTextShape(pixels[n]);
+			if (shape != text.shape[n])
+				return false;
+			if (shape == 1)
+				spr.pen = pixels[n];
+		}
+		spr.atlas = text.art;
+		spr.w = text.w;
+		spr.h = text.h;
+		spr.frame = 0;
+		spr.pixels.resize(text.w * text.h);
+		memcpy(spr.pixels.data(), pixels, text.w * text.h);
+		return true;
+	}
+	return false;
+}
+
+void Screen::hdPanelFile(const void *data, uint32 fileNr) {
+	if (!data)
+		return;
+	HdPanelFile file;
+	file.data = data;
+	file.art = hdLoadArt("spr", fileNr);
+	_hdPanelFiles.push_back(file);
+}
+
+void Screen::hdPanelForget() {
+	_hdPanelSprites.clear();
+	for (uint i = 0; i < _hdPanelFiles.size(); i++) {
+		if (_hdPanelFiles[i].art) {
+			_hdPanelFiles[i].art->free();
+			delete _hdPanelFiles[i].art;
+		}
+	}
+	_hdPanelFiles.clear();
+}
+
+void Screen::hdPanelDraw(const void *data, uint32 frame, int x, int y) {
+	const DataFileHeader *head = (const DataFileHeader *)data;
+	const int s = SkyEngine::kHdScale;
+	HdSprite spr;
+	if (!hdFindText((const uint8 *)data, spr)) {
+		for (uint i = 0; i < _hdPanelFiles.size() && !spr.atlas; i++)
+			if (_hdPanelFiles[i].data == data)
+				spr.atlas = _hdPanelFiles[i].art;
+		spr.w = head->s_width;
+		spr.h = head->s_height;
+		spr.frame = frame;
+		if (!spr.atlas || spr.atlas->w != spr.w * s || spr.atlas->h < (int)(frame + 1) * spr.h * s)
+			return;
+		spr.pixels.resize(spr.w * spr.h);
+		memcpy(spr.pixels.data(), (const uint8 *)data + sizeof(DataFileHeader) + frame * head->s_sp_size, spr.w * spr.h);
+	}
+	spr.x = x;
+	spr.y = y;
+	hdPanelAdd(spr);
+}
+
+void Screen::hdPanelBar(int x, int y, int w, int h, uint8 color) {
+	HdSprite spr;
+	spr.x = x;
+	spr.y = y;
+	spr.w = w;
+	spr.h = h;
+	spr.pixels.resize(w * h);
+	memset(spr.pixels.data(), color, w * h);
+	hdPanelAdd(spr);
+}
+
+void Screen::hdPanelAdd(const HdSprite &spr) {
+	// a piece drawn again in its place (a button going down) replaces the old one
+	for (uint i = 0; i < _hdPanelSprites.size(); i++) {
+		const HdSprite &p = _hdPanelSprites[i];
+		if (p.x == spr.x && p.y == spr.y && p.w == spr.w && p.h == spr.h) {
+			_hdPanelSprites.remove_at(i);
+			break;
+		}
+	}
+	// text leaves a piece behind at each place it moves from; the oldest after the panel itself go
+	if (_hdPanelSprites.size() >= 100)
+		_hdPanelSprites.remove_at(30);
+	_hdPanelSprites.push_back(spr);
+}
+
+void Screen::hdIntroText(const uint8 *data, int x, int y) {
+	_hdIntroText.clear();
+	HdSprite spr;
+	if (!hdFindText(data, spr))
+		return;
+	spr.x = x;
+	spr.y = y;
+	_hdIntroText.push_back(spr);
+}
+
 void Screen::hdRecordSprite(const uint8 *spriteInfo, const Compact *sprCompact) {
 	if (!_hdSprOn)
 		return;
 	const DataFileHeader *head = (const DataFileHeader *)spriteInfo;
 	const int w = head->s_width, h = head->s_height, frame = sprCompact->frame & 0x3F;
+
+	HdSprite text;
+	if (hdFindText(spriteInfo, text)) {
+		text.x = sprCompact->xcood + head->s_offset_x - TOP_LEFT_X;
+		text.y = sprCompact->ycood + head->s_offset_y - TOP_LEFT_Y;
+		_hdSprites.push_back(text);
+		return;
+	}
 
 	// the sprite names its data by item; the item's full file number is in the room's file list
 	const uint32 item = sprCompact->frame >> 6;
@@ -387,20 +627,13 @@ void Screen::hdRecordSprite(const uint8 *spriteInfo, const Compact *sprCompact) 
 		}
 	}
 	if (!_hdSprCache.contains(fileNr)) {
-		Graphics::Surface *atlas = nullptr;
-		const Common::FSNode node = Common::FSNode(ConfMan.getPath("path")).getChild("hd").getChild("spr")
-			.getChild(Common::String::format("%u.png", fileNr));
-		Common::SeekableReadStream *in = node.exists() ? node.createReadStream() : nullptr;
-		Image::PNGDecoder decoder;
-		if (in && decoder.loadStream(*in))
-			atlas = decoder.getSurface()->convertTo(Graphics::PixelFormat(4, 8, 8, 8, 8, 24, 16, 8, 0));
-		delete in;
+		Graphics::Surface *atlas = hdLoadArt("spr", fileNr);
 		if (atlas)
 			_hdSprArt.push_back(atlas);
 		_hdSprCache[fileNr] = atlas;
 		debug(2, "Sky HD: sprite file %u (item %u): %s", fileNr, item, atlas ? "hd/spr" : "no HD art");
 	}
-	// text and other sprites made in memory have no HD art, or art of another size
+	// sprites made in memory have no HD art, or art of another size
 	const Graphics::Surface *atlas = _hdSprCache[fileNr];
 	if (!atlas || atlas->w != w * SkyEngine::kHdScale || atlas->h < (frame + 1) * h * SkyEngine::kHdScale)
 		return;
@@ -714,6 +947,42 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 		return n && n != l0At(gx, gy);
 	};
 
+	const bool panel = !useHd && _hdSprOn && !_hdPanelSprites.empty();
+	const bool introText = still && _hdSprOn && !_hdIntroText.empty();
+	// a piece that shows in the frame here, so not one that was drawn over or taken away since
+	auto shows = [&](const HdSprite &p, int gx, int gy) {
+		const uint8 n = (gx >= 0 && gx < GAME_SCREEN_WIDTH && gy >= 0 && gy < GAME_SCREEN_HEIGHT) ? p.at(gx, gy) : 0;
+		return n && n == frame[gy * GAME_SCREEN_WIDTH + gx];
+	};
+	auto besideShown = [&](const HdSprite &p, int gx, int gy) {
+		return shows(p, gx - 1, gy) || shows(p, gx + 1, gy) || shows(p, gx, gy - 1) || shows(p, gx, gy + 1);
+	};
+	// one row of a sprite's HD art over one game pixel's worth of the screen row
+	auto drawArt = [&](const HdSprite &p, int gx, int gy, int qy, int rgb[][3]) {
+		if (!p.atlas) {
+			const uint8 n = p.at(gx, gy);
+			for (int i = 0; n && i < s; i++)
+				for (int c = 0; c < 3; c++)
+					rgb[i][c] = _palette[n * 3 + c];
+			return;
+		}
+		const int row = CLIP(qy - p.y * s, (gy - p.y) * s, (gy - p.y) * s + s - 1);
+		const uint32 *art = (const uint32 *)p.atlas->getBasePtr((gx - p.x) * s, (p.frame * p.h) * s + row);
+		for (int i = 0; i < s; i++) {
+			const uint32 v = art[i];
+			const int alpha = v & 0xFF;
+			if (!alpha)
+				continue;
+			const uint8 second = (v >> 16) & 0xFF;
+			const uint8 *c1 = _palette + (v >> 24) * 3, *c2 = _palette + (p.pen ? p.pen : second) * 3;
+			const int blend = (v >> 8) & 0xFF;
+			for (int c = 0; c < 3; c++) {
+				const int col = (c1[c] * (255 - blend) + c2[c] * blend) / 255;
+				rgb[i][c] += ((col - rgb[i][c]) * alpha) / 255;
+			}
+		}
+	};
+
 	// screen rows y0..y1 hold game rows y..y+height; each is 4 pixels across per game pixel
 	const int y0 = SkyEngine::hdRow(y), y1 = MIN<int>(SkyEngine::hdRow(y + height), _screen32.h);
 	for (int sy = y0; sy < y1; sy++) {
@@ -725,6 +994,29 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 		for (int xx = x; xx < x + width; xx++, out += s) {
 			const uint8 idx = frame[yy * GAME_SCREEN_WIDTH + xx];
 
+			if (panel) {
+				// the pieces up to the topmost one that shows here, over black, and the smoothed
+				// edges of pieces that show beside it; a pixel no piece accounts for is a block
+				int top = -1;
+				for (int n = (int)_hdPanelSprites.size() - 1; n >= 0 && top < 0; n--)
+					if (shows(_hdPanelSprites[n], xx, yy))
+						top = n;
+				if (top >= 0 || !idx) {
+					int rgb[SkyEngine::kHdScale][3];
+					for (int i = 0; i < s; i++)
+						for (int c = 0; c < 3; c++)
+							rgb[i][c] = _palette[c];
+					for (int n = 0; n < (int)_hdPanelSprites.size(); n++) {
+						const HdSprite &p = _hdPanelSprites[n];
+						if (p.covers(xx, yy) && (p.at(xx, yy) ? n <= top : besideShown(p, xx, yy)))
+							drawArt(p, xx, yy, qy, rgb);
+					}
+					for (int i = 0; i < s; i++)
+						out[i] = fmt.RGBToColor(rgb[i][0], rgb[i][1], rgb[i][2]);
+					continue;
+				}
+			}
+
 			// where the HD pixels come from: the still or room image, an animation frame, or nowhere
 			const uint8 *src = nullptr;
 			uint8 srcIdx = idx;         // the index the HD pixels stand for, for the colour transfer
@@ -735,7 +1027,8 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 					// the rest is the still where the animation hasn't changed it, else the frame
 					const int pos = yy * GAME_SCREEN_WIDTH + xx;
 					const uint8 clean = _hdClean ? _hdClean[pos] : still[pos];
-					if (clean == idx) {
+					if (clean == idx || (introText && shows(_hdIntroText[0], xx, yy))) {
+						srcIdx = clean;
 						const bool inSeq = _hdSeqRgb && _hdSeqRect.contains(xx, yy);
 						const int seqPos = inSeq ? (yy - _hdSeqRect.top) * _hdSeqRect.width() + (xx - _hdSeqRect.left) : 0;
 						if (inSeq && _hdSeqUse[seqPos])
@@ -799,20 +1092,12 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 				if (own ? (own != idx || own == srcIdx)
 				        : !(differs(p, xx - 1, yy) || differs(p, xx + 1, yy) || differs(p, xx, yy - 1) || differs(p, xx, yy + 1)))
 					continue;
-				const int row = CLIP(qy - p.y * s, (yy - p.y) * s, (yy - p.y) * s + s - 1);
-				const uint32 *art = (const uint32 *)p.atlas->getBasePtr((xx - p.x) * s, (p.frame * p.h) * s + row);
-				for (int i = 0; i < s; i++) {
-					const uint32 v = art[i];
-					const int alpha = v & 0xFF;
-					if (!alpha)
-						continue;
-					const uint8 *c1 = _palette + (v >> 24) * 3, *c2 = _palette + ((v >> 16) & 0xFF) * 3;
-					const int blend = (v >> 8) & 0xFF;
-					for (int c = 0; c < 3; c++) {
-						const int col = (c1[c] * (255 - blend) + c2[c] * blend) / 255;
-						rgb[i][c] += ((col - rgb[i][c]) * alpha) / 255;
-					}
-				}
+				drawArt(p, xx, yy, qy, rgb);
+			}
+			if (introText) {
+				const HdSprite &p = _hdIntroText[0];
+				if (p.covers(xx, yy) && (p.at(xx, yy) ? shows(p, xx, yy) : besideShown(p, xx, yy)))
+					drawArt(p, xx, yy, qy, rgb);
 			}
 			for (int i = 0; i < s; i++)
 				out[i] = fmt.RGBToColor(rgb[i][0], rgb[i][1], rgb[i][2]);
