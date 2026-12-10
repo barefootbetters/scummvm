@@ -29,6 +29,8 @@
 #include "common/system.h"
 #include "common/textconsole.h"
 
+#include "graphics/cursorman.h"
+
 namespace Mohawk {
 
 CSTimeView::CSTimeView(MohawkEngine_CSTime *vm) : View(vm) {
@@ -193,10 +195,15 @@ void CSTimeView::setBitmapCursor(uint16 id) {
 		return;
 
 	if (!id) {
-		_vm->_cursor->showCursor();
+		_vm->_cursor->setDefaultCursor();
 	} else {
-		_vm->_cursor->hideCursor();
+		// The pointer is drawn with the scene, in cursorDrawProc. Keep the
+		// system's one shown but empty, rather than hidden, as the game still
+		// has a pointer.
+		static const byte emptyCursor = 0;
+		CursorMan.replaceCursor(&emptyCursor, 1, 1, 0, 0, 0);
 	}
+	_vm->_cursor->showCursor();
 
 	_bitmapCursorId = id;
 }
