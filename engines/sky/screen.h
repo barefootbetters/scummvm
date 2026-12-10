@@ -252,7 +252,7 @@ private:
 	uint8 _hdFg[GAME_SCREEN_WIDTH * GAME_SCREEN_HEIGHT]; // 1 where a foreground layer covers a sprite
 	bool _hdSprOn;
 	void hdRecordSprite(const uint8 *spriteInfo, const Compact *sprCompact);
-	void hdDropSprites();
+	void hdDropSprites(bool keepShown = false);
 	bool _hdLutValid;
 	const uint8 *_hdPanel;              // the control panel's buffer while it's the last thing drawn, else null
 	void hdSyncBackground();

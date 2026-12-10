@@ -338,19 +338,36 @@ void Screen::hdDropImage() {
 	free(_hdClean);
 	_hdClean = nullptr;
 	hdSeqDrop();
-	hdDropSprites();
+	hdDropSprites(true);
 	_hdLutValid = false;
 	_hdRows = GAME_SCREEN_HEIGHT;
 }
 
-void Screen::hdDropSprites() {
-	_hdSprites.clear();
+// Frees the HD sprite art. keepShown keeps the art of the sprites recorded this frame: a room
+// changes after its first frame's sprites are recorded, and a sprite that stands still is
+// not drawn again, so dropping them would leave it in blocks.
+void Screen::hdDropSprites(bool keepShown) {
+	if (!keepShown)
+		_hdSprites.clear();
+	Common::Array<Graphics::Surface *> kept;
 	for (uint i = 0; i < _hdSprArt.size(); i++) {
-		_hdSprArt[i]->free();
-		delete _hdSprArt[i];
+		bool shown = false;
+		for (uint n = 0; n < _hdSprites.size() && !shown; n++)
+			shown = _hdSprites[n].atlas == _hdSprArt[i];
+		if (shown) {
+			kept.push_back(_hdSprArt[i]);
+		} else {
+			_hdSprArt[i]->free();
+			delete _hdSprArt[i];
+		}
 	}
-	_hdSprArt.clear();
-	_hdSprCache.clear();
+	_hdSprArt = kept;
+	Common::HashMap<uint32, Graphics::Surface *> cache;
+	for (Common::HashMap<uint32, Graphics::Surface *>::iterator i = _hdSprCache.begin(); i != _hdSprCache.end(); ++i)
+		for (uint n = 0; n < kept.size(); n++)
+			if (i->_value == kept[n])
+				cache[i->_key] = i->_value;
+	_hdSprCache = cache;
 }
 
 void Screen::hdRecordSprite(const uint8 *spriteInfo, const Compact *sprCompact) {
