@@ -64,7 +64,8 @@ enum {
 // Constructor
 GuiManager::GuiManager() : CommandSender(nullptr), _redrawStatus(kRedrawDisabled), _stateIsSaved(false),
 	_cursorAnimateCounter(0), _cursorAnimateTimer(0), _tooltip(nullptr), _lastMouseMoveTime(0), _globalMousePosition(-1, -1),
-	_pointerMovedSinceNavigation(false), _selectClicked(false) {
+	_pointerMovedSinceNavigation(false), _selectClicked(false), _handlingKeyRepeat(false),
+	_heldKey(Common::KEYCODE_INVALID) {
 	_theme = nullptr;
 	_useStdCursor = false;
 
@@ -124,7 +125,8 @@ GuiManager::~GuiManager() {
 static const char *const uiSoundFiles[GuiManager::kUiSoundCount] = {
 	"tvapp-ui-tick.wav",
 	"tvapp-ui-drawer-open.wav",
-	"tvapp-ui-drawer-close.wav"
+	"tvapp-ui-drawer-close.wav",
+	"tvapp-ui-bonk.wav"
 };
 
 // A packaged build's assets are system archives, always on SearchMan. A
@@ -151,6 +153,8 @@ bool GuiManager::hasUiSound(UiSound sound) {
 
 void GuiManager::playUiSound(UiSound sound) {
 	if (sound < 0 || sound >= kUiSoundCount || !ConfMan.getBool("gui_sounds"))
+		return;
+	if (sound == kUiSoundBonk && _handlingKeyRepeat)
 		return;
 
 	Audio::Mixer *mixer = _system->getMixer();
@@ -1044,9 +1048,17 @@ void GuiManager::processEvent(const Common::Event &event, Dialog *const activeDi
 		if (event.kbd.keycode == Common::KEYCODE_UP || event.kbd.keycode == Common::KEYCODE_DOWN ||
 				event.kbd.keycode == Common::KEYCODE_LEFT || event.kbd.keycode == Common::KEYCODE_RIGHT)
 			_pointerMovedSinceNavigation = false;
+		// A held key can come as more key-downs without kbdRepeat: a TV
+		// remote's D-pad does, as joystick buttons the keymapper turns into
+		// arrow keys. A key-down of the key still down is a repeat too.
+		_handlingKeyRepeat = event.kbdRepeat || event.kbd.keycode == _heldKey;
+		_heldKey = event.kbd.keycode;
 		activeDialog->handleKeyDown(event.kbd);
+		_handlingKeyRepeat = false;
 		break;
 	case Common::EVENT_KEYUP:
+		if (event.kbd.keycode == _heldKey)
+			_heldKey = Common::KEYCODE_INVALID;
 		activeDialog->handleKeyUp(event.kbd);
 		break;
 	case Common::EVENT_MOUSEMOVE:
