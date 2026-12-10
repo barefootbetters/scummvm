@@ -27,6 +27,7 @@
 #include "common/array.h"
 #include "common/rect.h"
 #include "common/str.h"
+#include "common/hashmap.h"
 #include "sky/skydefs.h"
 #include "sky/struc.h"
 
@@ -238,6 +239,20 @@ private:
 	uint8 _hdLutPal[VGA_COLORS * 3];    // palette the transfer table was built for
 	int32 _hdK[VGA_COLORS];             // brightness ratio B/A per index, 8.8 fixed point
 	bool _hdIdentity;                   // current palette equals _hdPalA
+	// HD sprites: hd/spr/<file>.png holds each frame at 4x as palette indices, per pixel
+	// R index, G second index, B blend toward G, A opacity (spritescale.py writes them)
+	struct HdSprite {
+		const Graphics::Surface *atlas; // RGBA8888
+		int x, y, w, h, frame;          // top-left in game pixels (may be off screen), size
+		Common::Array<uint8> pixels;    // the frame's own pixels, 0 transparent
+	};
+	Common::Array<HdSprite> _hdSprites; // this frame's sprites with HD art, in drawing order
+	Common::HashMap<uint32, Graphics::Surface *> _hdSprCache; // file -> its HD art, or null
+	Common::Array<Graphics::Surface *> _hdSprArt;              // owns the art in _hdSprCache
+	uint8 _hdFg[GAME_SCREEN_WIDTH * GAME_SCREEN_HEIGHT]; // 1 where a foreground layer covers a sprite
+	bool _hdSprOn;
+	void hdRecordSprite(const uint8 *spriteInfo, const Compact *sprCompact);
+	void hdDropSprites();
 	bool _hdLutValid;
 	const uint8 *_hdPanel;              // the control panel's buffer while it's the last thing drawn, else null
 	void hdSyncBackground();
