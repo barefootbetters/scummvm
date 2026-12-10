@@ -225,6 +225,7 @@ private:
 	Common::Array<Common::Rect> _hdSeqRects;
 	uint8 *_hdSeqRgb;                   // the current frame's area at screen rows, or null
 	Common::Rect _hdSeqRect;
+	Common::Array<uint8> _hdSeqUse;     // per game pixel in _hdSeqRect: draw from the frame
 	bool _hdDump;                       // sky_hd_dump: a folder to write every intro frame to
 	Common::String _hdDumpIdx;          // the current sequence's .idx text, while dumping
 	void hdSeqStart(uint32 fileNr);

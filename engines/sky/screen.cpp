@@ -460,6 +460,25 @@ void Screen::hdSeqFrame() {
 			Graphics::Surface *rgba = src->convertTo(Graphics::PixelFormat(4, 8, 8, 8, 8, 24, 16, 8, 0), decoder.getPalette().data(), decoder.getPalette().size());
 			_hdSeqRgb = hdResample(*rgba, r.top, r.height());
 			_hdSeqRect = r;
+			// the frame draws where the animation changed the still, and also where a pixel only
+			// happens to match the still but most of its neighbours changed (in a zoom, say)
+			_hdSeqUse.resize(r.width() * r.height());
+			for (int yy = r.top; yy < r.bottom; yy++)
+				for (int xx = r.left; xx < r.right; xx++) {
+					const int pos = yy * GAME_SCREEN_WIDTH + xx;
+					bool use = _hdClean[pos] != _hdStill[pos];
+					if (!use) {
+						int changed = 0;
+						for (int dy = -1; dy <= 1; dy++)
+							for (int dx = -1; dx <= 1; dx++) {
+								const int nx = xx + dx, ny = yy + dy;
+								if ((dx || dy) && nx >= 0 && nx < GAME_SCREEN_WIDTH && ny >= 0 && ny < GAME_SCREEN_HEIGHT)
+									changed += _hdClean[ny * GAME_SCREEN_WIDTH + nx] != _hdStill[ny * GAME_SCREEN_WIDTH + nx];
+							}
+						use = changed >= 5;
+					}
+					_hdSeqUse[(yy - r.top) * r.width() + (xx - r.left)] = use;
+				}
 			rgba->free();
 			delete rgba;
 		} else {
@@ -623,10 +642,12 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 					const int pos = yy * GAME_SCREEN_WIDTH + xx;
 					const uint8 clean = _hdClean ? _hdClean[pos] : still[pos];
 					if (clean == idx) {
-						if (clean == still[pos])
-							src = hdLine + xx * s * 3;
-						else if (_hdSeqRgb && _hdSeqRect.contains(xx, yy))
+						const bool inSeq = _hdSeqRgb && _hdSeqRect.contains(xx, yy);
+						const int seqPos = inSeq ? (yy - _hdSeqRect.top) * _hdSeqRect.width() + (xx - _hdSeqRect.left) : 0;
+						if (inSeq && _hdSeqUse[seqPos])
 							src = _hdSeqRgb + ((sy - SkyEngine::hdRow(_hdSeqRect.top)) * _hdSeqRect.width() + (xx - _hdSeqRect.left)) * s * 3;
+						else if (clean == still[pos])
+							src = hdLine + xx * s * 3;
 					}
 				} else if (layer0) {
 					const uint32 tile = (yy >> 3) * GRID_X + (xx >> 4);
