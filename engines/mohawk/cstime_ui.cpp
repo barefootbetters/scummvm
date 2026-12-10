@@ -88,10 +88,11 @@ CSTimeInterface::CSTimeInterface(MohawkEngine_CSTime *vm) : _vm(vm) {
 
 	_draggedItem = 0;
 
+	_forgivingDrop = false;
 	_clickCarry = false;
 	_clickCarryTime = 0;
-	_clickCarrySceneId = 0;
-	_clickCarryHotspot = 0xffff;
+	_dragSceneId = 0;
+	_dragHotspot = 0xffff;
 
 	_torchLitBackground = nullptr;
 
@@ -563,21 +564,16 @@ bool CSTimeInterface::startClickCarry() {
 	if (scene->eventIsActive())
 		return false;
 
-	uint16 hotspot = 0xffff;
-	if (grabbedFromInventory()) {
+	if (grabbedFromInventory())
 		startDragging(_inventoryDisplay->getLastDisplayedClicked());
-	} else {
-		hotspot = scene->getCurrentHotspot();
+	else
 		scene->startDraggingFromCurrentHotspot();
-	}
 
 	if (_state != kCSTimeInterfaceStateDragging)
 		return false;
 
 	_clickCarry = true;
 	_clickCarryTime = _vm->_system->getMillis();
-	_clickCarrySceneId = scene->getId();
-	_clickCarryHotspot = hotspot;
 	return true;
 }
 
@@ -589,7 +585,7 @@ bool CSTimeInterface::keepClickCarry(const Common::Point &pos) {
 		return false;
 	if (findDropHotspot(pos) != 0xffff)
 		return false;
-	if (isOverClickCarryOrigin(pos))
+	if (isOverDragOrigin(pos))
 		return false;
 
 	CSTimeScene *scene = _vm->getCase()->getCurrScene();
@@ -746,7 +742,11 @@ void CSTimeInterface::startDragging(uint16 id) {
 
 	cursorSetShape(11);
 	_draggedItem = id;
+	_forgivingDrop = ConfMan.getBool("click_to_pick_up");
 	_clickCarry = false;
+	CSTimeScene *scene = _vm->getCase()->getCurrScene();
+	_dragSceneId = scene->getId();
+	_dragHotspot = grabbedFromInventory() ? 0xffff : scene->getCurrentHotspot();
 
 	if (_draggedItem == TIME_CUFFS_ID) {
 		if (_inventoryDisplay->getCuffsShape() == 11) {
@@ -920,8 +920,8 @@ void CSTimeInterface::stopDragging() {
 		if (grabbedFromInventory()) {
 			if (_inventoryDisplay->_itemRect[_inventoryDisplay->getLastSlotClicked()].contains(mousePos))
 				_inventoryDisplay->mouseUp(mousePos);
-		} else if (isOverClickCarryOrigin(mousePos)) {
-			_vm->addEventList(scene->getHotspot(_clickCarryHotspot).events);
+		} else if (isOverDragOrigin(mousePos)) {
+			_vm->addEventList(scene->getHotspot(_dragHotspot).events);
 		}
 	}
 
@@ -947,18 +947,18 @@ uint16 CSTimeInterface::findDropHotspot(const Common::Point &pos) {
 	CSTimeInventoryObject *invObj = _vm->getCase()->_inventoryObjs[_draggedItem];
 
 	uint16 found = scene->findDropHotspot(invObj, pos);
-	if (!_clickCarry || !_sceneRect.contains(pos))
+	if (!_forgivingDrop || !_sceneRect.contains(pos))
 		return found;
 
-	// A click back on the place the item was picked up from lets it go there.
-	if (found == 0xffff && isOverClickCarryOrigin(pos))
+	// A drop back on the place the item was picked up from lets it go there.
+	if (found == 0xffff && isOverDragOrigin(pos))
 		return 0xffff;
 
-	// An item carried by a click is aimed with its picture as much as with the
-	// pointer, which sits in the middle of it, so setting the bottom of the
-	// item on a place counts too. The place under the pointer wins, unless it
-	// also lies under the bottom: then the place found there, which may lie on
-	// top of it, does.
+	// With the click to pick up option, an item is aimed with its picture as
+	// much as with the pointer, which sits in the middle of it, so setting the
+	// bottom of the item on a place counts too. The place under the pointer
+	// wins, unless it also lies under the bottom: then the place found there,
+	// which may lie on top of it, does.
 	Common::Point base = getDraggedItemBase(pos);
 	if (_sceneRect.contains(base)) {
 		bool baseCounts = (found == 0xffff);
@@ -1019,17 +1019,17 @@ Common::Point CSTimeInterface::getDraggedItemBase(const Common::Point &pos) {
 	return Common::Point((picture.left + picture.right) / 2, picture.bottom - 1);
 }
 
-bool CSTimeInterface::isOverClickCarryOrigin(const Common::Point &pos) {
-	if (grabbedFromInventory() || _clickCarryHotspot == 0xffff)
+bool CSTimeInterface::isOverDragOrigin(const Common::Point &pos) {
+	if (grabbedFromInventory() || _dragHotspot == 0xffff)
 		return false;
 	if (_inventoryDisplay->_invRect.contains(pos))
 		return false;
 
 	CSTimeScene *scene = _vm->getCase()->getCurrScene();
-	if (_clickCarrySceneId != scene->getId())
+	if (_dragSceneId != scene->getId())
 		return false;
 
-	const CSTimeHotspot &hotspot = scene->getHotspot(_clickCarryHotspot);
+	const CSTimeHotspot &hotspot = scene->getHotspot(_dragHotspot);
 	Common::Point point = pos;
 	return hotspot.state == 1 && hotspot.region.containsPoint(point);
 }
@@ -1066,7 +1066,7 @@ void CSTimeInterface::debugDrop(const Common::Point &pos, uint16 invHotspot, con
 		nearestText = Common::String::format("hotspot %d at %.1f px", invObj->hotspots[nearest].hotspotId, sqrt((double)squareDistance));
 
 	Common::String baseText;
-	if (_clickCarry) {
+	if (_forgivingDrop) {
 		Common::Point base = getDraggedItemBase(pos);
 		baseText = Common::String::format(", its bottom at (%d, %d)", base.x, base.y);
 	}

@@ -325,16 +325,18 @@ protected:
 	uint16 _draggedItem;
 	Common::Point _grabPoint;
 
-	// The click to pick up option: the item being dragged was picked up by a
-	// click, when, and the scene and hotspot it came from (0xffff for none).
+	// The click to pick up option: whether it's on for this drag, so that the
+	// drop is forgiving, whether the item was picked up by a click, and when.
+	bool _forgivingDrop;
 	bool _clickCarry;
 	uint32 _clickCarryTime;
-	uint _clickCarrySceneId;
-	uint16 _clickCarryHotspot;
+	// The scene and hotspot the item being dragged came from (0xffff for none).
+	uint _dragSceneId;
+	uint16 _dragHotspot;
 
 	bool startClickCarry();
 	bool keepClickCarry(const Common::Point &pos);
-	bool isOverClickCarryOrigin(const Common::Point &pos);
+	bool isOverDragOrigin(const Common::Point &pos);
 	Common::Point getDraggedItemBase(const Common::Point &pos);
 
 	void debugDrop(const Common::Point &pos, uint16 invHotspot, const char *result);
