@@ -346,7 +346,8 @@ void MohawkMetaEngine::registerDefaultSettings(const Common::String &target) con
 	// Rest of the Mohawk games.
 	ConfMan.registerDefault("fix_audio_pops", true);
 
-	if (gameId == "cstime")
+	// A port for a device without a mouse may already have turned this on.
+	if (gameId == "cstime" && !ConfMan.hasDefault("click_to_pick_up"))
 		ConfMan.registerDefault("click_to_pick_up", false);
 
 	if (!ConfMan.hasKey("fix_audio_pops", target)) {
