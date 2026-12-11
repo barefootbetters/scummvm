@@ -73,7 +73,8 @@ struct NotifyEvent {
 enum DelayedEventType {
 	kLBDelayedEventDestroy = 0,
 	kLBDelayedEventSetNotVisible = 1,
-	kLBDelayedEventDone = 2
+	kLBDelayedEventDone = 2,
+	kLBDelayedEventStop = 3
 };
 
 struct DelayedEvent {
@@ -114,6 +115,11 @@ public:
 	LBItem *getItemByName(Common::String name);
 
 	void setFocus(LBItem *focus);
+	/** Put an item right behind another one, or in front of everything */
+	void setZOrder(LBItem *item, LBItem *inFront);
+	LBItem *getDragItem() const { return _dragItem; }
+	void setDragItem(LBItem *item);
+	void endRollover(LBItem *item);
 	void setEnableForAll(bool enable, LBItem *except = 0);
 	void notifyAll(uint16 data, uint16 from);
 	bool isNotifyAwaited(uint16 data, uint16 from);
@@ -153,9 +159,21 @@ private:
 	uint16 _phase;
 	LBPage *_page;
 	Common::Array<LBItem *> _items;
-	Common::List<LBItem *> _orderedItems;
+	Common::List<LBItem *> _orderedItems; // from front to back
 	Common::Queue<DelayedEvent> _eventQueue;
 	LBItem *_focus;
+	LBItem *_dragItem; ///< Follows the pointer
+	Common::Point _dragOffset; ///< From the top left corner of _dragItem to the pointer
+	LBItem *_rolloverItem; ///< Was last under the pointer, of the items with rollover scripts
+	Common::Point _pressPos;
+	bool _clickCarry; ///< Dragging _focus with no button down, until the next click
+
+	/** How far the pointer can go before a press is a drag and no longer a click */
+	static const int kClickCarryDistance = 6;
+
+	LBItem *findItemAt(const Common::Point &pos);
+	void updateRollover(const Common::Point &pos);
+	void forgetItem(const LBItem *item);
 	void destroyPage();
 	void updatePage();
 

@@ -356,6 +356,10 @@ void LBItem::readData(uint16 type, uint16 size, Common::MemoryReadStreamEndian *
 			error("SetPlayPhase had wrong size (%d)", size);
 		_phase = stream->readUint16();
 		debug(2, "kLBSetPlayPhase: %d", _phase);
+		// No phase will start the item and enable it then, so it's only up to
+		// when a script loads it.
+		if (_phase == kLBPhaseNone)
+			_enabled = true;
 		break;
 
 	case kLBSetKeyNotify:
@@ -434,9 +438,11 @@ void LBItem::readData(uint16 type, uint16 size, Common::MemoryReadStreamEndian *
 
 	case kLBSetRolloverData:
 		{
-		assert(size == 2);
-		uint16 flag = stream->readUint16();
-		warning("ignoring kLBSetRolloverData: item %s, flag %d", _desc.c_str(), flag);
+		// Without the flag, this turns rollovers off again
+		assert(size == 0 || size == 2);
+		uint16 flag = size ? stream->readUint16() : 0;
+		debug(2, "kLBSetRolloverData (on %s): %s, flag %d", _desc.c_str(), size ? "on" : "off", flag);
+		setRollover(size != 0);
 		}
 		break;
 
@@ -540,6 +546,7 @@ int LBItem::runScriptEntry(LBScriptEntry *entry) {
 	case 0:
 	case 1:
 	case 2:
+		// Run on one target at a time, the next one each time.
 		start = entry->state;
 		entry->state++;
 		if (entry->state >= count) {
@@ -560,12 +567,12 @@ int LBItem::runScriptEntry(LBScriptEntry *entry) {
 				break;
 			}
 		}
-		count = 1;
+		count = start + 1;
 		break;
 	case 3:
 		// Pick random target.
-		start = _vm->_rnd->getRandomNumberRng(0, count);
-		count = 1;
+		start = _vm->_rnd->getRandomNumberRng(0, count - 1);
+		count = start + 1;
 		break;
 	default:
 		warning("Weird param for script entry (type 0x%04x, event 0x%04x, opcode 0x%04x, param 0x%04x)",
@@ -640,7 +647,7 @@ int LBItem::runScriptEntry(LBScriptEntry *entry) {
 		// an opcode in the form 0x1xx means to run the script for event 0xx
 		if ((entry->opcode & 0xff00) == 0x0100) {
 			// FIXME: pass on param
-			target->runScript(entry->opcode & 0xff);
+			target->runEvent(entry->opcode & 0xff);
 			break;
 		}
 
@@ -701,6 +708,11 @@ int LBItem::runScriptEntry(LBScriptEntry *entry) {
 
 		case kLBOpGlobalDisable:
 			target->setGlobalEnabled(false);
+			// An item that disables itself as it plays is done. That's how
+			// Arthur pins his tail before the dance ends in Arthur's Birthday:
+			// a notify in the dance does this, and its done script pins it.
+			if (target == this && _playing)
+				_vm->queueDelayedEvent(DelayedEvent(this, kLBDelayedEventStop));
 			break;
 
 		case kLBOpGlobalEnable:
@@ -733,17 +745,19 @@ int LBItem::runScriptEntry(LBScriptEntry *entry) {
 			break;
 
 		case kLBOpSeekToPrev:
+			target->seekToNext(false);
+			break;
+
 		case kLBOpSeekToNext:
-			// FIXME
-			warning("ignoring kLBOpSeekToPrev/Next (event 0x%04x, param 0x%04x, target '%s')",
-				entry->event, entry->param, target->_desc.c_str());
+			target->seekToNext(true);
 			break;
 
 		case kLBOpDragBegin:
+			target->startDrag();
+			break;
+
 		case kLBOpDragEnd:
-			// FIXME
-			warning("ignoring kLBOpDragBegin/End (event 0x%04x, param 0x%04x, target '%s')",
-				entry->event, entry->param, target->_desc.c_str());
+			target->endDrag();
 			break;
 
 		case kLBOpScriptDisable:
@@ -790,7 +804,7 @@ int LBItem::runScriptEntry(LBScriptEntry *entry) {
 			break;
 
 		case kLBOpRunData:
-			readData(entry->dataType, entry->dataLen, entry->data);
+			target->readData(entry->dataType, entry->dataLen, entry->data);
 			break;
 
 		case kLBOpJumpUnlessExpression:

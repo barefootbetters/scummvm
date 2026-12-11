@@ -89,6 +89,24 @@ void LBAnimationNode::draw(const Common::Rect &_bounds) {
 	_vm->_gfx->copyOffsetAnimImageToScreen(resourceId, xOffset, yOffset);
 }
 
+Common::Rect LBAnimationNode::getCelBounds(const Common::Rect &bounds) {
+	if (!_currentCel)
+		return Common::Rect();
+
+	const uint16 resourceId = _parent->getResource(_currentCel - 1);
+
+	// As in draw()
+	int16 x = _xPos + bounds.left;
+	int16 y = _yPos + bounds.top;
+	if (!_vm->isPreMohawk()) {
+		Common::Point offset = _parent->getOffset(_currentCel - 1);
+		x -= offset.x;
+		y -= offset.y;
+	}
+
+	return _vm->_gfx->getOffsetImageBounds(resourceId, x, y);
+}
+
 void LBAnimationNode::reset() {
 	// TODO: this causes stupid flickering
 	//if (_currentCel)
@@ -387,6 +405,7 @@ LBAnimation::LBAnimation(MohawkEngine_LivingBooks *vm, LBAnimationItem *parent, 
 		_nodes.push_back(new LBAnimationNode(_vm, this, scriptIDs[i]));
 
 	_currentFrame = 0;
+	_frameTime = _nextFrameTime = 0;
 	_currentSound = 0xffff;
 	_running = false;
 	_tempo = 1;
@@ -485,7 +504,7 @@ bool LBAnimation::update() {
 	}
 
 	if (state == kLBNodeRunning) {
-		_currentFrame++;
+		countFrame();
 	} else if (state == kLBNodeDone) {
 		if (_currentSound == 0xffff) {
 			_running = false;
@@ -501,9 +520,42 @@ void LBAnimation::start() {
 	_running = true;
 }
 
+void LBAnimation::countFrame() {
+	_currentFrame++;
+	_frameTime = _nextFrameTime;
+	_nextFrameTime += _tempo;
+}
+
+void LBAnimation::seekToNext(bool forwards) {
+	if (forwards) {
+		bool ended = true;
+		for (uint32 i = 0; i < _nodes.size(); i++)
+			ended &= _nodes[i]->atEnd();
+		// Stay on the last one
+		if (!ended)
+			seek(_currentFrame + 1);
+	} else if (_currentFrame > 1)
+		seek(_currentFrame - 1);
+}
+
+Common::Rect LBAnimation::getFrameBounds() {
+	Common::Rect bounds;
+	for (uint32 i = 0; i < _nodes.size(); i++) {
+		const Common::Rect cel = _nodes[i]->getCelBounds(_bounds);
+		if (cel.isEmpty())
+			continue;
+		if (bounds.isEmpty())
+			bounds = cel;
+		else
+			bounds.extend(cel);
+	}
+	return bounds;
+}
+
 void LBAnimation::seek(uint16 pos) {
 	_lastTime = 0;
 	_currentFrame = 0;
+	_frameTime = _nextFrameTime = 0;
 
 	if (_currentSound != 0xffff) {
 		_vm->_sound->stopSound(_currentSound);
@@ -519,7 +571,7 @@ void LBAnimation::seek(uint16 pos) {
 		for (uint32 i = 0; i < _nodes.size(); i++)
 			ranSomething |= (_nodes[i]->update(true) != kLBNodeDone);
 
-		_currentFrame++;
+		countFrame();
 
 		if (!ranSomething) {
 			_running = false;
@@ -531,6 +583,7 @@ void LBAnimation::seek(uint16 pos) {
 void LBAnimation::seekToTime(uint32 time) {
 	_lastTime = 0;
 	_currentFrame = 0;
+	_frameTime = _nextFrameTime = 0;
 
 	if (_currentSound != 0xffff) {
 		_vm->_sound->stopSound(_currentSound);
@@ -540,15 +593,13 @@ void LBAnimation::seekToTime(uint32 time) {
 	for (uint32 i = 0; i < _nodes.size(); i++)
 		_nodes[i]->reset();
 
-	uint32 elapsed = 0;
-	while (elapsed <= time) {
+	while (_nextFrameTime <= time) {
 		bool ranSomething = false;
 		// nodes don't wait while seeking
 		for (uint32 i = 0; i < _nodes.size(); i++)
 			ranSomething |= (_nodes[i]->update(true) != kLBNodeDone);
 
-		elapsed += _tempo;
-		_currentFrame++;
+		countFrame();
 
 		if (!ranSomething) {
 			_running = false;
@@ -601,7 +652,7 @@ bool LBAnimation::skipToAwaitedNotify() {
 			ranSomething |= (state != kLBNodeDone);
 		}
 
-		_currentFrame++;
+		countFrame();
 
 		// Not reached: a node with a notify ahead runs until it gets there
 		if (!ranSomething)
@@ -671,8 +722,8 @@ void LBAnimationItem::setEnabled(bool enabled) {
 	return LBItem::setEnabled(enabled);
 }
 
-bool LBAnimationItem::contains(Common::Point point) {
-	if (!LBItem::contains(point))
+bool LBAnimationItem::hitTest(const Common::Point &point) {
+	if (!LBItem::hitTest(point))
 		return false;
 
 	if (!_doHitTest)
@@ -745,11 +796,40 @@ void LBAnimationItem::seekToTime(uint32 time) {
 	_anim->seekToTime(time);
 }
 
+uint32 LBAnimationItem::getPosition() {
+	return _anim->getFrameTime();
+}
+
+void LBAnimationItem::seekToNext(bool forwards) {
+	_anim->seekToNext(forwards);
+}
+
+Common::Rect LBAnimationItem::getFrameBounds() {
+	return _anim->getFrameBounds();
+}
+
+void LBAnimationItem::moveBy(const Common::Point &pos) {
+	_anim->moveBy(pos);
+
+	LBItem::moveBy(pos);
+}
+
 void LBAnimationItem::startPhase(uint phase) {
 	if (phase == _phase)
 		seek(1);
 
 	LBItem::startPhase(phase);
+}
+
+void LBAnimationItem::load() {
+	// An item without a phase shows up once a script loads it, such as the clues
+	// and the gifts in Arthur's Birthday.
+	if (!_loaded && _phase == kLBPhaseNone) {
+		seek(1);
+		_vm->_needsRedraw = true;
+	}
+
+	LBItem::load();
 }
 
 void LBAnimationItem::draw() {

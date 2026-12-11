@@ -51,6 +51,9 @@ public:
 	NodeState update(bool seeking = false, bool stopAtAwaitedNotify = false);
 	bool hasAwaitedNotifyAhead() const;
 	bool transparentAt(int x, int y);
+	bool atEnd() const { return _currentEntry == _scriptEntries.size(); }
+	/** Where the current cel is drawn; empty without one */
+	Common::Rect getCelBounds(const Common::Rect &bounds);
 
 protected:
 	MohawkEngine_LivingBooks *_vm;
@@ -93,6 +96,11 @@ public:
 	Common::Point getOffset(uint num) { return _shapeOffsets[num]; }
 
 	uint32 getCurrentFrame() { return _currentFrame; }
+	/** The time of the current frame, which seekToTime() goes back to */
+	uint32 getFrameTime() const { return _frameTime; }
+	void seekToNext(bool forwards);
+	Common::Rect getFrameBounds();
+	void moveBy(const Common::Point &pos) { _bounds.translate(pos.x, pos.y); }
 
 	uint16 getParentId();
 
@@ -109,6 +117,8 @@ protected:
 	CueList _cueList;
 
 	uint32 _lastTime, _currentFrame;
+	uint32 _frameTime, _nextFrameTime;
+	void countFrame();
 	bool _running;
 
 	void loadShape(uint16 resourceId);
@@ -122,7 +132,8 @@ public:
 	~LBAnimationItem() override;
 
 	void setEnabled(bool enabled) override;
-	bool contains(Common::Point point) override;
+	bool hitTest(const Common::Point &point) override;
+	void load() override;
 	void update() override;
 	void draw() override;
 	bool togglePlaying(bool playing, bool restart) override;
@@ -130,6 +141,10 @@ public:
 	void init() override;
 	void seek(uint16 pos) override;
 	void seekToTime(uint32 time) override;
+	uint32 getPosition() override;
+	void seekToNext(bool forwards) override;
+	Common::Rect getFrameBounds() override;
+	void moveBy(const Common::Point &pos) override;
 	void startPhase(uint phase) override;
 	void stop() override;
 	bool skipToAwaitedNotify() override;

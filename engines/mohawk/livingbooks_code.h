@@ -130,6 +130,8 @@ struct LBValue {
 	bool operator!=(const LBValue &x) const;
 
 	bool isNumeric() const;
+	/** Less than, equal to or more than 0, as this comes before, with or after x */
+	int compare(const LBValue &x) const;
 	bool isZero() const;
 
 	Common::String toString() const;
@@ -251,7 +253,7 @@ protected:
 	void runNotifyCommand();
 
 	uint nextFreeString();
-	bool parseCodeSymbol(Common::String name, uint &pos, Common::Array<byte> &code, bool useAllAliases);
+	bool parseCodeSymbol(Common::String name, uint &pos, Common::Array<byte> &code, bool useAllAliases, bool isCall = true);
 
 public:
 	void cmdUnimplemented(const Common::Array<LBValue> &params);
@@ -277,6 +279,8 @@ public:
 	void cmdHeight(const Common::Array<LBValue> &params);
 	void cmdMove(const Common::Array<LBValue> &params);
 	void cmdSetDragParams(const Common::Array<LBValue> &params);
+	void cmdGetFrameBounds(const Common::Array<LBValue> &params);
+	void cmdSqrt(const Common::Array<LBValue> &params);
 	void cmdNewList(const Common::Array<LBValue> &params);
 	void cmdAdd(const Common::Array<LBValue> &params);
 	void cmdAddAt(const Common::Array<LBValue> &params);
@@ -298,6 +302,12 @@ public:
 	void itemClone(const Common::Array<LBValue> &params);
 	void itemIsPlaying(const Common::Array<LBValue> &params);
 	void itemIsLoaded(const Common::Array<LBValue> &params);
+	void itemGetPosition(const Common::Array<LBValue> &params);
+	void itemHitTest(const Common::Array<LBValue> &params);
+	void itemIsVisible(const Common::Array<LBValue> &params);
+	void itemPlay(const Common::Array<LBValue> &params);
+	void itemStop(const Common::Array<LBValue> &params);
+	void itemSetZOrder(const Common::Array<LBValue> &params);
 	void itemMoveTo(const Common::Array<LBValue> &params);
 	void itemSeek(const Common::Array<LBValue> &params);
 	void itemSeekToFrame(const Common::Array<LBValue> &params);

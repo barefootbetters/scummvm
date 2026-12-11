@@ -57,6 +57,8 @@ public:
 	virtual void setEnabled(bool enabled); // 0x3
 	virtual void setGlobalEnabled(bool enabled);
 	virtual bool contains(Common::Point point); // 0x7
+	/** Whether the item is drawn at this point, whether or not it's loaded and visible */
+	virtual bool hitTest(const Common::Point &point);
 	virtual void update(); // 0x8
 	virtual void draw() { } // 0x9
 	virtual void handleKeyChar(Common::Point pos) { } // 0xA
@@ -70,6 +72,12 @@ public:
 	virtual void init(); // 0x11
 	virtual void seek(uint16 pos) { } // 0x13
 	virtual void seekToTime(uint32 time) { }
+	/** Where the item is, as seekToTime() takes it */
+	virtual uint32 getPosition() { return 0; }
+	/** Show the frame after (or before) this one */
+	virtual void seekToNext(bool forwards) { }
+	/** The place on the page of what the item draws now */
+	virtual Common::Rect getFrameBounds() { return _rect; }
 	virtual void setFocused(bool focused) { } // 0x14
 	virtual void setVisible(bool visible); // 0x17
 	virtual void setGlobalVisible(bool enabled);
@@ -83,6 +91,19 @@ public:
 	virtual void moveBy(const Common::Point &pos);
 	virtual void moveTo(const Common::Point &pos);
 
+	/** The area for the item's top left corner while it's dragged */
+	void setDragBounds(const Common::Rect &bounds);
+	void startDrag(); ///< Hold the item to the pointer, with or without a button down
+	void dragTo(Common::Point pos);
+	void endDrag();
+
+	/** Run the scripts for one of the book's own events, which have the numbers from 0x80 up */
+	virtual void runEvent(uint event) { runScript(event); }
+
+	void setRollover(bool on);
+	bool wantsRollover(const Common::Point &point);
+	void trackRollover(uint event) { runScript(event); }
+
 	LBItem *clone(uint16 newId, const Common::String &newName);
 
 	uint16 getId() { return _itemId; }
@@ -91,6 +112,7 @@ public:
 	uint16 getSoundPriority() { return _soundMode; }
 	bool isLoaded() { return _loaded; }
 	bool isAmbient() { return _isAmbient; }
+	bool isVisible() { return _visible && _globalVisible; }
 	/** Whether the item starts on this notify (see notify()) */
 	bool awaitsNotify(uint16 data, uint16 from) const {
 		return _timingMode == kLBAutoSync && _periodMin == data && _periodMax == from;
@@ -125,6 +147,11 @@ protected:
 
 	bool _isAmbient;
 	bool _doHitTest;
+
+	bool _rollover; ///< Run the scripts for the pointer going over the item
+	bool _mouseInside; ///< Whether the pointer is on the item, while a button pressed on it is down
+	bool _hasDragBounds;
+	Common::Rect _dragBounds;
 
 	virtual LBItem *createClone();
 

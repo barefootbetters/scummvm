@@ -73,6 +73,7 @@ public:
 	void setGlobalVisible(bool visible) override;
 	void startPhase(uint phase) override;
 	void stop() override;
+	void runEvent(uint event) override;
 	void load() override;
 	void unload() override;
 	void moveBy(const Common::Point &pos) override;
@@ -102,6 +103,7 @@ protected:
 	uint16 _fadeInPeriod, _fadeInStep, _drawStart, _drawCount;
 	uint32 _fadeInStart, _fadeInCurrent;
 	byte *_palette;
+	byte _fadeFrom[256 * 3]; ///< The colors when the fade started
 };
 
 struct LiveTextWord {
@@ -156,7 +158,7 @@ public:
 
 	void readData(uint16 type, uint16 size, Common::MemoryReadStreamEndian *stream) override;
 
-	bool contains(Common::Point point) override;
+	bool hitTest(const Common::Point &point) override;
 	void draw() override;
 	void init() override;
 
