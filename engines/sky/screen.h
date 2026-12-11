@@ -254,14 +254,20 @@ private:
 	int32 _hdK[VGA_COLORS];             // brightness ratio B/A per index, 8.8 fixed point
 	bool _hdIdentity;                   // current palette equals _hdPalA
 	// HD sprites: hd/spr/<file>.png holds each frame at 4x as palette indices, per pixel
-	// R index, G second index, B blend toward G, A opacity (spritescale.py writes them)
+	// R index, G second index, B blend toward G, A opacity (spritescale.py writes them).
+	// Animated scenery has hd/patch/<room file>-<file>.png instead, painted into the room's HD
+	// image (scenepatch.py), for that room and the place given in the sprite's header. The game draws
+	// some of them a pixel away from that place
 	struct HdSprite {
 		const Graphics::Surface *atlas; // RGBA8888, or null for a plain bar of its pixels' colour
 		int x, y, w, h, frame;          // top-left in game pixels (may be off screen), size
 		Common::Array<uint8> pixels;    // the frame's own pixels, 0 transparent
 		uint8 pen;                      // text: the colour that index 1 in the art stands for; else 0
-		HdSprite() : atlas(nullptr), x(0), y(0), w(0), h(0), frame(0), pen(0) {}
+		bool painted;                   // the atlas is a scenery patch: colours under _hdPalA, with opacity
+		int artX, artY;                 // a patch: where its art belongs in the room
+		HdSprite() : atlas(nullptr), x(0), y(0), w(0), h(0), frame(0), pen(0), painted(false), artX(0), artY(0) {}
 		bool covers(int gx, int gy) const { return gx >= x && gx < x + w && gy >= y && gy < y + h; }
+		bool artCovers(int gx, int gy) const { return painted && gx >= artX && gx < artX + w && gy >= artY && gy < artY + h; }
 		uint8 at(int gx, int gy) const { return covers(gx, gy) ? pixels[(gy - y) * w + (gx - x)] : 0; }
 	};
 	// HD text, made from hd/font/<font file>.png along with the text, and found again by its data
@@ -281,12 +287,14 @@ private:
 	Common::Array<HdPanelFile> _hdPanelFiles; // the control panel's loaded sprites and their HD art
 	Common::Array<HdSprite> _hdPanelSprites;  // what the control panel's buffer holds, in drawing order
 	Common::Array<HdSprite> _hdIntroText;     // the text over an intro still
-	Graphics::Surface *hdLoadArt(const char *folder, uint32 fileNr);
+	Graphics::Surface *hdLoadArt(const char *folder, const Common::String &name);
+	const Graphics::Surface *hdSpriteArt(uint32 fileNr, uint32 room);
+	uint32 hdFullFileNr(uint32 item);
 	bool hdFindText(const uint8 *data, HdSprite &spr);
 	void hdPruneTexts(uint keep);
 	void hdPanelAdd(const HdSprite &spr);
 	Common::Array<HdSprite> _hdSprites; // this frame's sprites with HD art, in drawing order
-	Common::HashMap<uint32, Graphics::Surface *> _hdSprCache; // file -> its HD art, or null
+	Common::HashMap<uint32, Graphics::Surface *> _hdSprCache; // file (and room << 16 for a patch) -> its HD art, or null
 	Common::Array<Graphics::Surface *> _hdSprArt;              // owns the art in _hdSprCache
 	uint8 _hdFg[GAME_SCREEN_WIDTH * GAME_SCREEN_HEIGHT]; // 1 where a foreground layer covers a sprite
 	bool _hdSprOn;

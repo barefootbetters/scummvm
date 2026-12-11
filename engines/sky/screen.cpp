@@ -392,9 +392,8 @@ Screen *Screen::hdInstance() {
 }
 
 // hd/<folder>/<file>.png as RGBA8888, or null
-Graphics::Surface *Screen::hdLoadArt(const char *folder, uint32 fileNr) {
-	const Common::FSNode node = Common::FSNode(ConfMan.getPath("path")).getChild("hd").getChild(folder)
-		.getChild(Common::String::format("%u.png", fileNr));
+Graphics::Surface *Screen::hdLoadArt(const char *folder, const Common::String &name) {
+	const Common::FSNode node = Common::FSNode(ConfMan.getPath("path")).getChild("hd").getChild(folder).getChild(name + ".png");
 	Common::SeekableReadStream *in = node.exists() ? node.createReadStream() : nullptr;
 	Image::PNGDecoder decoder;
 	Graphics::Surface *art = nullptr;
@@ -420,7 +419,7 @@ void Screen::hdMakeText(const uint8 *data, uint32 charSet, const Common::Array<H
 		return;
 	if (!_hdFontTried[charSet]) {
 		_hdFontTried[charSet] = true;
-		_hdFonts[charSet] = hdLoadArt("font", kFontFiles[charSet]);
+		_hdFonts[charSet] = hdLoadArt("font", Common::String::format("%u", kFontFiles[charSet]));
 		debug(1, "Sky HD: font %u: %s", kFontFiles[charSet], _hdFonts[charSet] ? "hd/font" : "no HD art");
 	}
 	const Graphics::Surface *font = _hdFonts[charSet];
@@ -530,7 +529,7 @@ void Screen::hdPanelFile(const void *data, uint32 fileNr) {
 		return;
 	HdPanelFile file;
 	file.data = data;
-	file.art = hdLoadArt("spr", fileNr);
+	file.art = hdLoadArt("spr", Common::String::format("%u", fileNr));
 	_hdPanelFiles.push_back(file);
 }
 
@@ -602,6 +601,30 @@ void Screen::hdIntroText(const uint8 *data, int x, int y) {
 	_hdIntroText.push_back(spr);
 }
 
+// the full number of a file in the room's file list, from its item number
+uint32 Screen::hdFullFileNr(uint32 item) {
+	const uint32 *loaded = _skyDisk->giveLoadedFilesList();
+	for (int i = 0; i < MAX_FILES_IN_LIST && loaded[i]; i++)
+		if ((loaded[i] & 2047) == item)
+			return loaded[i];
+	return item;
+}
+
+// a sprite file's HD art, or with a room, its patch for that room; null if there's none
+const Graphics::Surface *Screen::hdSpriteArt(uint32 fileNr, uint32 room) {
+	const uint32 key = (room << 16) | fileNr;
+	if (!_hdSprCache.contains(key)) {
+		Graphics::Surface *atlas = room ? hdLoadArt("patch", Common::String::format("%u-%u", room, fileNr))
+		                                : hdLoadArt("spr", Common::String::format("%u", fileNr));
+		if (atlas)
+			_hdSprArt.push_back(atlas);
+		_hdSprCache[key] = atlas;
+		if (atlas || !room)
+			debug(2, "Sky HD: sprite file %u: %s", fileNr, !atlas ? "no HD art" : room ? "hd/patch" : "hd/spr");
+	}
+	return _hdSprCache[key];
+}
+
 void Screen::hdRecordSprite(const uint8 *spriteInfo, const Compact *sprCompact) {
 	if (!_hdSprOn)
 		return;
@@ -618,30 +641,29 @@ void Screen::hdRecordSprite(const uint8 *spriteInfo, const Compact *sprCompact) 
 
 	// the sprite names its data by item; the item's full file number is in the room's file list
 	const uint32 item = sprCompact->frame >> 6;
-	uint32 fileNr = item;
-	const uint32 *loaded = _skyDisk->giveLoadedFilesList();
-	for (int i = 0; i < MAX_FILES_IN_LIST && loaded[i]; i++) {
-		if ((loaded[i] & 2047) == item) {
-			fileNr = loaded[i];
-			break;
-		}
-	}
-	if (!_hdSprCache.contains(fileNr)) {
-		Graphics::Surface *atlas = hdLoadArt("spr", fileNr);
-		if (atlas)
-			_hdSprArt.push_back(atlas);
-		_hdSprCache[fileNr] = atlas;
-		debug(2, "Sky HD: sprite file %u (item %u): %s", fileNr, item, atlas ? "hd/spr" : "no HD art");
-	}
+	const uint32 fileNr = hdFullFileNr(item);
 	// sprites made in memory have no HD art, or art of another size
-	const Graphics::Surface *atlas = _hdSprCache[fileNr];
-	if (!atlas || atlas->w != w * SkyEngine::kHdScale || atlas->h < (frame + 1) * h * SkyEngine::kHdScale)
+	auto fits = [&](const Graphics::Surface *a) {
+		return a && a->w == w * SkyEngine::kHdScale && a->h >= (frame + 1) * h * SkyEngine::kHdScale;
+	};
+	// scenery that redraws a piece of this room, in its place or a pixel or two off it
+	const int x = sprCompact->xcood + head->s_offset_x - TOP_LEFT_X, y = sprCompact->ycood + head->s_offset_y - TOP_LEFT_Y;
+	const int artX = (int)head->s_x - TOP_LEFT_X, artY = (int)head->s_y - TOP_LEFT_Y;
+	const bool inPlace = ABS(x - artX) <= 2 && ABS(y - artY) <= 2;
+	const Graphics::Surface *atlas = inPlace ? hdSpriteArt(fileNr, hdFullFileNr(Logic::_scriptVariables[LAYER_0_ID])) : nullptr;
+	const bool painted = fits(atlas);
+	if (!painted)
+		atlas = hdSpriteArt(fileNr, 0);
+	if (!fits(atlas))
 		return;
 
 	HdSprite spr;
 	spr.atlas = atlas;
-	spr.x = sprCompact->xcood + head->s_offset_x - TOP_LEFT_X;
-	spr.y = sprCompact->ycood + head->s_offset_y - TOP_LEFT_Y;
+	spr.painted = painted;
+	spr.artX = artX;
+	spr.artY = artY;
+	spr.x = x;
+	spr.y = y;
 	spr.w = w;
 	spr.h = h;
 	spr.frame = frame;
@@ -669,14 +691,7 @@ void Screen::hdSyncBackground() {
 		return;
 
 	// the layer was loaded as part of the room's file list; find its full number
-	uint32 fileNr = item;
-	const uint32 *loaded = _skyDisk->giveLoadedFilesList();
-	for (int i = 0; i < MAX_FILES_IN_LIST && loaded[i]; i++) {
-		if ((loaded[i] & 2047) == item) {
-			fileNr = loaded[i];
-			break;
-		}
-	}
+	const uint32 fileNr = hdFullFileNr(item);
 	if (hdLoadImage(fileNr) && _hdRows != GAME_SCREEN_HEIGHT) {
 		warning("Sky HD: hd/%u.png is %d game rows, a room needs %d", fileNr, _hdRows, GAME_SCREEN_HEIGHT);
 		hdDropImage();
@@ -983,6 +998,29 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 		}
 	};
 
+	// the same for a scenery patch. Its colours go with the room image's palette, so they take the
+	// same transfer (e is the palette index the game shows here) and the same row blending
+	auto drawPatch = [&](const HdSprite &p, int gx, int e, int sy, int rgb[][3]) {
+		const int pos = MAX(0, ((2 * sy + 1) * FULL_SCREEN_HEIGHT * s * 256 / SkyEngine::_hdHeight - 256) / 2) - p.artY * s * 256;
+		const int at = CLIP(pos, 0, (p.h * s - 1) * 256), row = at >> 8, f = at & 255;
+		const int top = p.frame * p.h * s, left = (gx - p.artX) * s;
+		const uint32 *art0 = (const uint32 *)p.atlas->getBasePtr(left, top + row);
+		const uint32 *art1 = (const uint32 *)p.atlas->getBasePtr(left, top + MIN(row + 1, p.h * s - 1));
+		const uint8 *a = _hdPalA + e * 3, *b = _palette + e * 3;
+		for (int i = 0; i < s; i++) {
+			const int w0 = (art0[i] & 0xFF) * (256 - f), w1 = (art1[i] & 0xFF) * f, wt = w0 + w1;
+			if (wt < 256)
+				continue;
+			for (int c = 0; c < 3; c++) {
+				const int shift = 24 - 8 * c;
+				int col = (int)(((art0[i] >> shift) & 0xFF) * w0 + ((art1[i] >> shift) & 0xFF) * w1) / wt;
+				if (!_hdIdentity)
+					col = CLIP<int>(b[c] + (((col - a[c]) * _hdK[e]) >> 8), 0, 255);
+				rgb[i][c] += (col - rgb[i][c]) * (wt >> 8) / 255;
+			}
+		}
+	};
+
 	// screen rows y0..y1 hold game rows y..y+height; each is 4 pixels across per game pixel
 	const int y0 = SkyEngine::hdRow(y), y1 = MIN<int>(SkyEngine::hdRow(y + height), _screen32.h);
 	for (int sy = y0; sy < y1; sy++) {
@@ -1044,7 +1082,9 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 					if (nSpr && !_hdFg[yy * GAME_SCREEN_WIDTH + xx]) {
 						for (uint i = 0; i < nSpr; i++) {
 							const HdSprite &p = _hdSprites[i];
-							if (xx < p.x || xx >= p.x + p.w || yy < p.y || yy >= p.y + p.h)
+							if (p.artCovers(xx, yy))
+								sprites = true;
+							if (!p.covers(xx, yy))
 								continue;
 							sprites = true;
 							const uint8 n = p.pixels[(yy - p.y) * p.w + (xx - p.x)];
@@ -1086,7 +1126,14 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 			// beside such pixels. A sprite pixel something else covers is skipped.
 			for (uint n = 0; sprites && n < nSpr; n++) {
 				const HdSprite &p = _hdSprites[n];
-				if (xx < p.x || xx >= p.x + p.w || yy < p.y || yy >= p.y + p.h)
+				if (p.painted) {
+					// drawn where this sprite or the room shows; see-through where it changes nothing
+					const uint8 drawn = p.at(xx, yy);
+					if (p.artCovers(xx, yy) && (drawn ? drawn : srcIdx) == idx)
+						drawPatch(p, xx, idx, sy, rgb);
+					continue;
+				}
+				if (!p.covers(xx, yy))
 					continue;
 				const uint8 own = p.pixels[(yy - p.y) * p.w + (xx - p.x)];
 				if (own ? (own != idx || own == srcIdx)
