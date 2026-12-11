@@ -29,6 +29,7 @@
 #include "terraglyph/inventory.h"
 #include "terraglyph/mmfw_archive.h"
 #include "terraglyph/mmfw_picture.h"
+#include "terraglyph/mmfw_sound.h"
 #include "terraglyph/room.h"
 #include "terraglyph/menu_rooms.h"
 #include "terraglyph/options_rooms.h"
@@ -39,6 +40,7 @@
 #include "terraglyph/signin_room.h"
 #include "terraglyph/sound.h"
 #include "terraglyph/toolbar_rooms.h"
+#include "audio/audiostream.h"
 #include "common/algorithm.h"
 #include "common/config-manager.h"
 #include "common/file.h"
@@ -82,6 +84,8 @@ TerraglyphEngine::~TerraglyphEngine() {
 	delete _art;
 	for (MmfwPictures *p : _pictures)
 		delete p;
+	for (MmfwSounds *s : _sounds)
+		delete s;
 	for (MmfwArchive *a : _mmfw)
 		delete a;
 }
@@ -133,7 +137,38 @@ bool TerraglyphEngine::showPicture(const MmfwPictures &pictures, uint index) {
 	return true;
 }
 
+const MmfwSounds *TerraglyphEngine::getSounds(const MmfwArchive *archive) const {
+	for (const MmfwSounds *s : _sounds) {
+		if (&s->getArchive() == archive)
+			return s;
+	}
+	return nullptr;
+}
+
+bool TerraglyphEngine::playSound(const MmfwSounds &sounds, uint index) {
+	Audio::SeekableAudioStream *stream = sounds.createAudioStream(index);
+	if (!stream)
+		return false;
+
+	// Which sounds are music is in the scripts, so a sound with lip sync has
+	// the speech volume and any other the effects volume.
+	const bool isSpeech = sounds.getInfo(index).lipSyncSize != 0;
+	debugC(1, kDebugAudio, "sound %s %s playing, %s, %d ms", sounds.getArchive().getFileName().c_str(),
+	       sounds.getArchive().getMemberAt(index).name.c_str(), isSpeech ? "speech" : "effect", stream->getLength().msecs());
+	stopSound();
+	_mixer->playStream(isSpeech ? Audio::Mixer::kSpeechSoundType : Audio::Mixer::kSFXSoundType, &_soundHandle, stream);
+	return true;
+}
+
+void TerraglyphEngine::stopSound() {
+	if (_mixer->isSoundHandleActive(_soundHandle))
+		debugC(1, kDebugAudio, "sound stopped");
+	_mixer->stopHandle(_soundHandle);
+}
+
 Common::Error TerraglyphEngine::runGen2() {
+	syncSoundSettings();
+
 	// Open each films, pictures and sounds archive on the search path, which
 	// holds the game's folder, in file name order so the log is the same
 	// from run to run. The scripts archive (.mms) waits for its own packet
@@ -179,8 +214,24 @@ Common::Error TerraglyphEngine::runGen2() {
 	}
 	debugC(1, kDebugResource, "MMFW: pictures of %u archives open, %u failed", _pictures.size(), failed);
 
+	// The sounds archives' (WP-150).
+	failed = 0;
+	for (const MmfwArchive *a : _mmfw) {
+		if (a->getTag() != "Sounds")
+			continue;
+		MmfwSounds *s = new MmfwSounds(*a);
+		if (s->open()) {
+			_sounds.push_back(s);
+		} else {
+			warning("MMFW: the sounds of %s are not readable; skipped", a->getFileName().c_str());
+			delete s;
+			failed++;
+		}
+	}
+	debugC(1, kDebugAudio, "MMFW: sounds of %u archives open, %u failed", _sounds.size(), failed);
+
 	// The self-test reads every member back (WP-148) and decodes every
-	// picture (WP-149), then ends as Gen 1's does, for
+	// picture (WP-149) and sound (WP-150), then ends as Gen 1's does, for
 	// tools/Invoke-SelfTest.ps1.
 	if (debugChannelSet(3, kDebugResource)) {
 		uint bad = 0;
@@ -196,6 +247,14 @@ Common::Error TerraglyphEngine::runGen2() {
 		}
 		debugC(3, kDebugGraphics, "picture check: %u pictures, %u failed", pictures, bad);
 	}
+	if (debugChannelSet(3, kDebugAudio)) {
+		uint sounds = 0, bad = 0;
+		for (const MmfwSounds *s : _sounds) {
+			sounds += s->getCount();
+			bad += s->checkSounds();
+		}
+		debugC(3, kDebugAudio, "sound check: %u sounds, %u failed", sounds, bad);
+	}
 	if (debugChannelSet(3, kDebugScript)) {
 		debugC(3, kDebugScript, "self-test done");
 		// The self-test ends here, before the window's loop. An error return
@@ -204,8 +263,10 @@ Common::Error TerraglyphEngine::runGen2() {
 		return Common::kNoError;
 	}
 
-	// Nothing past the pictures is written yet: show the main menu's
-	// background and stay open, so the console can look at the archives.
+	// Nothing past the pictures and sounds is written yet: show the main
+	// menu's background and stay open, so the console can look at the
+	// archives. It stays silent: which music goes with the menu is in the
+	// scripts (WP-150 D1).
 	static const char *const kBackground = "BKGD_MainMenu.PICT";
 	bool shown = false;
 	for (uint i = 0; i < _pictures.size() && !shown; i++) {
@@ -238,7 +299,7 @@ Common::Error TerraglyphEngine::run() {
 	setDebugger(new Console());
 	debugC(1, kDebugResource, "Starting %s (generation %d)", getGameId().c_str(), getGeneration());
 
-	// Gen 2 has its archives and pictures and nothing more yet. Detection
+	// Gen 2 has its archives, pictures and sounds, nothing more yet. Detection
 	// marks Gen 3 unsupported, so it should not get here.
 	if (getGeneration() == kGen2)
 		return runGen2();

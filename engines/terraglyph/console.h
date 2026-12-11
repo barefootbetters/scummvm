@@ -35,6 +35,9 @@ private:
 	bool Cmd_mmfwInfo(int argc, const char **argv);
 	bool Cmd_pictInfo(int argc, const char **argv);
 	bool Cmd_pictShow(int argc, const char **argv);
+	bool Cmd_sndInfo(int argc, const char **argv);
+	bool Cmd_sndPlay(int argc, const char **argv);
+	bool Cmd_sndStop(int argc, const char **argv);
 	bool Cmd_room(int argc, const char **argv);
 	bool Cmd_soundList(int argc, const char **argv);
 	bool Cmd_soundPlay(int argc, const char **argv);

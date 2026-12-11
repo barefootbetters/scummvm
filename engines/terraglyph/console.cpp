@@ -25,6 +25,7 @@
 #include "terraglyph/debug_tools.h"
 #include "terraglyph/mmfw_archive.h"
 #include "terraglyph/mmfw_picture.h"
+#include "terraglyph/mmfw_sound.h"
 #include "terraglyph/room.h"
 #include "terraglyph/terraglyph.h"
 #include "terraglyph/sound.h"
@@ -36,9 +37,12 @@ Console::Console() : GUI::Debugger() {
 	registerCmd("mmfw_list", WRAP_METHOD(Console, Cmd_mmfwList));
 	registerCmd("mmfw_info", WRAP_METHOD(Console, Cmd_mmfwInfo));
 	registerCmd("pict_info", WRAP_METHOD(Console, Cmd_pictInfo));
+	registerCmd("snd_info", WRAP_METHOD(Console, Cmd_sndInfo));
 	// The rest are Gen 1's, and need its rooms, inventory and sound.
 	if (g_engine->getGeneration() != kGen1) {
 		registerCmd("pict_show", WRAP_METHOD(Console, Cmd_pictShow));
+		registerCmd("snd_play", WRAP_METHOD(Console, Cmd_sndPlay));
+		registerCmd("snd_stop", WRAP_METHOD(Console, Cmd_sndStop));
 		return;
 	}
 	registerCmd("art_list", WRAP_METHOD(Console, Cmd_artList));
@@ -418,6 +422,76 @@ bool Console::Cmd_pictShow(int argc, const char **argv) {
 	}
 	// Close the console, so the picture is seen.
 	return false;
+}
+
+// The sound a snd_ command names, found as findPicture() finds a picture.
+static const MmfwSounds *findSound(Console &console, int argc, const char **argv, MmfwArchive &scratch,
+                                   MmfwSounds &scratchSounds, int &index) {
+	if (argc != 3) {
+		console.debugPrintf("Usage: %s <archive> <sound>  (an .MMA by file name or full path; mmfw_list lists its sounds)\n", argv[0]);
+		return nullptr;
+	}
+	const MmfwArchive *a = findMmfw(console, argv[1], scratch);
+	if (!a)
+		return nullptr;
+	const MmfwSounds *sounds = g_engine->getSounds(a);
+	if (!sounds && a == &scratch && scratchSounds.open())
+		sounds = &scratchSounds;
+	if (!sounds) {
+		console.debugPrintf("%s has no readable sounds (see the log for why)\n", a->getFileName().c_str());
+		return nullptr;
+	}
+	index = a->findMember(argv[2]);
+	if (index < 0) {
+		console.debugPrintf("%s is not in %s\n", argv[2], a->getFileName().c_str());
+		return nullptr;
+	}
+	return sounds;
+}
+
+bool Console::Cmd_sndInfo(int argc, const char **argv) {
+	MmfwArchive scratch;
+	MmfwSounds scratchSounds(scratch);
+	int index;
+	const MmfwSounds *sounds = findSound(*this, argc, argv, scratch, scratchSounds, index);
+	if (!sounds)
+		return true;
+
+	static const char *const kCodecs[] = { "raw", "DPCM", "compressed", "unknown codec" };
+	const MmfwSounds::Info &info = sounds->getInfo(index);
+	const MmfwArchive::Member &m = sounds->getArchive().getMemberAt(index);
+	const uint32 ms = (uint32)((uint64)info.getLength() * 1000 / info.getRate());
+	debugPrintf("%s: sound %d of %u in %s, %s, %u Hz, %s, %u.%03u seconds (flags 0x%02x)\n", m.name.c_str(), index, sounds->getCount(),
+	            sounds->getArchive().getFileName().c_str(), kCodecs[info.codec], info.getRate(),
+	            info.getChannels() == 2 ? "stereo" : "mono", ms / 1000, ms % 1000, info.flags);
+	debugPrintf("%u bytes, %u of them lip sync, %u decoded\n", m.size, info.lipSyncSize, info.decodedSize);
+
+	Common::Array<int16> samples;
+	if (sounds->decode(index, samples))
+		debugPrintf("md5 %s\n", hashSamples(samples).c_str());
+	else
+		debugPrintf("It cannot be decoded (see the log for why)\n");
+	return true;
+}
+
+bool Console::Cmd_sndPlay(int argc, const char **argv) {
+	MmfwArchive scratch;
+	MmfwSounds scratchSounds(scratch);
+	int index;
+	const MmfwSounds *sounds = findSound(*this, argc, argv, scratch, scratchSounds, index);
+	if (!sounds)
+		return true;
+	if (!g_engine->playSound(*sounds, index)) {
+		debugPrintf("%s cannot be decoded (see the log for why)\n", argv[2]);
+		return true;
+	}
+	// Close the console: it pauses the sound while it is open.
+	return false;
+}
+
+bool Console::Cmd_sndStop(int argc, const char **argv) {
+	g_engine->stopSound();
+	return true;
 }
 
 bool Console::Cmd_room(int argc, const char **argv) {
