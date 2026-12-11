@@ -1942,7 +1942,12 @@ uint LBCode::parseCode(const Common::String &source) {
 				const char *in = source.c_str() + pos - 1;
 				// FIXME: handle floats?
 				char *endptr;
-				long int intValue = strtol(in, &endptr, 0);
+				// Numbers are decimal even with a leading zero: Arthur's
+				// Birthday v2 sets 'curPage=08' and 'curPage=09' on those
+				// pages. Letting strtol pick the base would read them as octal,
+				// stop at the 8 or 9 and leave it behind as a second number.
+				const bool isHex = in[0] == '0' && (in[1] == 'x' || in[1] == 'X');
+				long int intValue = strtol(in, &endptr, isHex ? 16 : 10);
 				assert(endptr > in);
 				pos += (endptr - in) - 1;
 
