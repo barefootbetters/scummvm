@@ -29,6 +29,7 @@
 #include "terraglyph/inventory.h"
 #include "terraglyph/mmfw_archive.h"
 #include "terraglyph/mmfw_picture.h"
+#include "terraglyph/mmfw_script.h"
 #include "terraglyph/mmfw_sound.h"
 #include "terraglyph/room.h"
 #include "terraglyph/menu_rooms.h"
@@ -86,6 +87,8 @@ TerraglyphEngine::~TerraglyphEngine() {
 		delete p;
 	for (MmfwSounds *s : _sounds)
 		delete s;
+	delete _scripts;
+	delete _scriptsArchive;
 	for (MmfwArchive *a : _mmfw)
 		delete a;
 }
@@ -166,13 +169,92 @@ void TerraglyphEngine::stopSound() {
 	_mixer->stopHandle(_soundHandle);
 }
 
+Common::Array<const MmfwArchive *> TerraglyphEngine::getResourceArchives() const {
+	Common::Array<const MmfwArchive *> archives;
+	for (const MmfwPictures *p : _pictures)
+		archives.push_back(&p->getArchive());
+	for (const MmfwSounds *s : _sounds)
+		archives.push_back(&s->getArchive());
+	return archives;
+}
+
+Common::String TerraglyphEngine::describeResource(uint32 value, bool picture) const {
+	MmfwScripts::Resource r;
+	r.value = value;
+	if (r.isNone())
+		return "none";
+	const MmfwArchive *a = MmfwScripts::findResource(getResourceArchives(), r, picture);
+	if (!a)
+		return Common::String::format("0x%08x, in no open %s archive", value, picture ? "pictures" : "sounds");
+	return Common::String::format("%s %u %s", a->getFileName().c_str(), r.getMember(), a->getMemberAt(r.getMember()).name.c_str());
+}
+
+bool TerraglyphEngine::composeMainMenu(Graphics::ManagedSurface &frame, Common::String &summary) const {
+	if (!_scripts) {
+		warning("MMFW: no scripts, so no main menu");
+		return false;
+	}
+	const MmfwScripts &sc = *_scripts;
+	const int root = sc.getRoot();
+	if (root < 0 || sc.getTypeName(sc.getObject(root).type) != "MummyApplication") {
+		warning("MMFW %s: object 0 is not a MummyApplication", sc.getArchive().getFileName().c_str());
+		return false;
+	}
+	const int sceneIndex = sc.resolveObject((int32)READ_LE_UINT32(sc.getRecord(root, 0) + MmfwScripts::kApplicationMainMenu));
+	MmfwScripts::MainMenuScene scene;
+	if (sceneIndex < 0 || !sc.getMainMenuScene(sceneIndex, scene)) {
+		warning("MMFW %s: the application has no main menu scene", sc.getArchive().getFileName().c_str());
+		return false;
+	}
+	Common::Array<MmfwScripts::ThreeStateButton> buttons;
+	if (scene.buttons >= 0)
+		sc.getButtons(scene.buttons, buttons);
+
+	// What to draw, by layer, then in the order the scene gives it.
+	struct Sprite {
+		MmfwScripts::Resource picture;
+		Common::Point at;
+		uint16 layer;
+	};
+	Common::Array<Sprite> sprites;
+	Sprite bg = { scene.background, Common::Point(0, 0), 0 };
+	sprites.push_back(bg);
+	for (const MmfwScripts::ThreeStateButton &b : buttons) {
+		Sprite s = { b.pictures[0], Common::Point(b.x, b.y), b.layer };
+		uint at = sprites.size();
+		while (at > 0 && sprites[at - 1].layer > s.layer)
+			at--;
+		sprites.insert_at(at, s);
+	}
+
+	const Common::Array<const MmfwArchive *> archives = getResourceArchives();
+	frame.create(640, 480, Graphics::PixelFormat::createFormatRGBA32());
+	frame.clear(frame.format.RGBToColor(0, 0, 0));
+	for (const Sprite &s : sprites) {
+		const MmfwArchive *a = MmfwScripts::findResource(archives, s.picture, true);
+		const MmfwPictures *pictures = a ? getPictures(a) : nullptr;
+		Graphics::ManagedSurface picture;
+		if (!pictures || !pictures->decode(s.picture.getMember(), picture)) {
+			warning("MMFW %s: the main menu's picture 0x%08x can't be drawn", sc.getArchive().getFileName().c_str(), s.picture.value);
+			return false;
+		}
+		if (pictures->getInfo(s.picture.getMember()).flags & MmfwPictures::kFlagAlphaMask)
+			frame.blendBlitFrom(picture, s.at);
+		else
+			frame.blitFrom(picture, s.at);
+	}
+	summary = Common::String::format("%s from %s: background %s, %u buttons", sc.getObject(sceneIndex).name.c_str(),
+	                                 sc.getObject(root).name.c_str(), describeResource(scene.background.value, true).c_str(), buttons.size());
+	return true;
+}
+
 Common::Error TerraglyphEngine::runGen2() {
 	syncSoundSettings();
 
 	// Open each films, pictures and sounds archive on the search path, which
 	// holds the game's folder, in file name order so the log is the same
-	// from run to run. The scripts archive (.mms) waits for its own packet
-	// (WP-148 D3).
+	// from run to run. The scripts archive (.mms) is opened on its own,
+	// after the sounds (WP-151), so these lines stay as they were.
 	Common::ArchiveMemberList list;
 	SearchMan.listMatchingMembers(list, "*.mm?");
 	Common::StringArray names;
@@ -230,6 +312,25 @@ Common::Error TerraglyphEngine::runGen2() {
 	}
 	debugC(1, kDebugAudio, "MMFW: sounds of %u archives open, %u failed", _sounds.size(), failed);
 
+	// The scripts (WP-151): the one .mms archive, and its objects.
+	Common::ArchiveMemberList scriptFiles;
+	SearchMan.listMatchingMembers(scriptFiles, "*.mms");
+	if (!scriptFiles.empty()) {
+		const Common::String name = scriptFiles.front()->getName();
+		_scriptsArchive = new MmfwArchive();
+		if (_scriptsArchive->open(Common::Path(name))) {
+			_scripts = new MmfwScripts(*_scriptsArchive);
+			if (!_scripts->open()) {
+				warning("MMFW: the scripts of %s are not readable; skipped", name.c_str());
+				delete _scripts;
+				_scripts = nullptr;
+			}
+		} else {
+			warning("MMFW: %s is not readable; skipped", name.c_str());
+		}
+	}
+	debugC(1, kDebugResource, "MMFW: scripts %s", _scripts ? "open" : "not open");
+
 	// The self-test reads every member back (WP-148) and decodes every
 	// picture (WP-149) and sound (WP-150), then ends as Gen 1's does, for
 	// tools/Invoke-SelfTest.ps1.
@@ -255,7 +356,18 @@ Common::Error TerraglyphEngine::runGen2() {
 		}
 		debugC(3, kDebugAudio, "sound check: %u sounds, %u failed", sounds, bad);
 	}
+	if (debugChannelSet(3, kDebugResource) && _scripts) {
+		const uint bad = _scripts->checkScripts(getResourceArchives());
+		debugC(3, kDebugResource, "script check: %u objects, %u failed", _scripts->getCount(), bad);
+	}
 	if (debugChannelSet(3, kDebugScript)) {
+		// The main menu, composed off-screen, as a launch shows it (D1).
+		Graphics::ManagedSurface menu;
+		Common::String summary;
+		if (composeMainMenu(menu, summary))
+			debugC(3, kDebugGraphics, "menu built: %s, md5 %s", summary.c_str(), hashRgba(menu.rawSurface()).c_str());
+		else
+			debugC(3, kDebugGraphics, "menu built: FAIL");
 		debugC(3, kDebugScript, "self-test done");
 		// The self-test ends here, before the window's loop. An error return
 		// would open a dialog, which hangs a headless run, so stop cleanly.
@@ -263,19 +375,20 @@ Common::Error TerraglyphEngine::runGen2() {
 		return Common::kNoError;
 	}
 
-	// Nothing past the pictures and sounds is written yet: show the main
-	// menu's background and stay open, so the console can look at the
-	// archives. It stays silent: which music goes with the menu is in the
-	// scripts (WP-150 D1).
-	static const char *const kBackground = "BKGD_MainMenu.PICT";
-	bool shown = false;
-	for (uint i = 0; i < _pictures.size() && !shown; i++) {
-		const int index = _pictures[i]->getArchive().findMember(kBackground);
-		shown = index >= 0 && showPicture(*_pictures[i], index);
+	// Show the main menu as the scripts describe it, and stay open, so the
+	// console can look at the archives. It is silent, as its music field is
+	// empty, and takes no input yet (WP-151 D1).
+	Graphics::ManagedSurface menu;
+	Common::String summary;
+	if (!composeMainMenu(menu, summary))
+		return Common::Error(Common::kNoGameDataFoundError, "the main menu, from the scripts");
+	_system->copyRectToScreen(menu.getPixels(), menu.pitch, 0, 0, menu.w, menu.h);
+	if (debugChannelSet(1, kDebugGraphics)) {
+		const Graphics::Surface *screen = _system->lockScreen();
+		debugC(1, kDebugGraphics, "menu %s shown, screen md5 %s", summary.c_str(), screen ? hashRgba(*screen).c_str() : "-");
+		_system->unlockScreen();
 	}
-	if (!shown)
-		return Common::Error(Common::kNoGameDataFoundError, kBackground);
-	warning("%s: the Gen 2 game is not playable yet; its main menu's background is shown", getGameId().c_str());
+	warning("%s: the Gen 2 game is not playable yet; its main menu is shown, without input", getGameId().c_str());
 
 	Common::Event e;
 	Graphics::FrameLimiter limiter(_system, 60);

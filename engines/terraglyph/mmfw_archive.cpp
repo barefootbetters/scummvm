@@ -40,16 +40,24 @@ namespace Terraglyph {
 //   0x1A  u32 x 2   build stamps
 //   0x22  u16       member count N
 //   0x24  u32 x N+1 member offsets, ascending; the last is the file size
-//   then  u16       0
-//   then  char[32] x N  names, NUL-padded ("MM" archives only)
-//   then  u32 x N, then a block of the archive's type, then the members
+//   then  u16       0                    ("MM" archives only)
+//   then  char[32] x N  names, NUL-padded  ("MM" archives only)
+//   then  u32 x N                          ("MM" archives only)
+//   then  a block of the archive's type, then the members
+// The scripts archive is the one "II" archive; it has no names, so its
+// members are named by index, #0000 on, as tools/Get-MmfwIndex.ps1 lists
+// them.
 // See docs/formats/mmfw-container.md in the TerraGlyph repository.
 static const uint32 kHeaderSize = 0x24;
 static const uint32 kNameSize = 32;
 
-/** Where the offset table, the zero u16, the names and the u32 a member end. */
-static uint32 getIndexEnd(uint32 count) {
-	return kHeaderSize + 4 * (count + 1) + 2 + (kNameSize + 4) * count;
+/**
+ * Where the index ends: the offset table, then in an "MM" archive the zero
+ * u16, the names and the u32 a member.
+ */
+static uint32 getIndexEnd(uint32 count, bool bigEndian) {
+	const uint32 table = kHeaderSize + 4 * (count + 1);
+	return bigEndian ? table + 2 + (kNameSize + 4) * count : table;
 }
 
 static const char *const kTags[] = { "Films", "Pictures", "Sounds", "Scripts" };
@@ -144,26 +152,23 @@ bool MmfwArchive::readIndex(Common::SeekableReadStream &file) {
 	}
 
 	// The byte-order mark and the version.
-	if (header[0x10] == 'I' && header[0x11] == 'I') {
-		// Only the scripts archive is little-endian, and its names aren't
-		// where the others have them (WP-148 D3).
-		warning("MMFW %s: a little-endian (\"II\") %s archive; its names are not mapped", fn, tag.c_str());
-		return false;
-	}
-	if (header[0x10] != 'M' || header[0x11] != 'M' || READ_BE_UINT16(header + 0x12) != 3) {
-		warning("MMFW %s: bad marker %02x %02x %02x %02x, not MM 00 03", fn,
+	// The byte-order mark and the version. Only the scripts are
+	// little-endian, and only they.
+	const bool little = header[0x10] == 'I' && header[0x11] == 'I';
+	if (little ? READ_LE_UINT16(header + 0x12) != 3 : (header[0x10] != 'M' || header[0x11] != 'M' || READ_BE_UINT16(header + 0x12) != 3)) {
+		warning("MMFW %s: bad marker %02x %02x %02x %02x, not MM 00 03 or II 03 00", fn,
 		        header[0x10], header[0x11], header[0x12], header[0x13]);
 		return false;
 	}
-	if (tag == "Scripts") {
-		warning("MMFW %s: a scripts archive; its names are not mapped", fn);
+	if (little != (tag == "Scripts")) {
+		warning("MMFW %s: a %s %s archive; only the scripts are little-endian", fn, little ? "little-endian" : "big-endian", tag.c_str());
 		return false;
 	}
 
 	_tag = tag;
-	_bigEndian = true;
-	_archiveId = READ_BE_UINT16(header + 0x18);
-	const uint32 count = READ_BE_UINT16(header + 0x22);
+	_bigEndian = !little;
+	_archiveId = little ? READ_LE_UINT16(header + 0x18) : READ_BE_UINT16(header + 0x18);
+	const uint32 count = little ? READ_LE_UINT16(header + 0x22) : READ_BE_UINT16(header + 0x22);
 
 	// The offset table, then the zero u16, the names and a u32 a member,
 	// must all lie before the first member.
@@ -174,7 +179,7 @@ bool MmfwArchive::readIndex(Common::SeekableReadStream &file) {
 	}
 	Common::Array<uint32> offsets(count + 1);
 	for (uint32 i = 0; i <= count; i++)
-		offsets[i] = file.readUint32BE();
+		offsets[i] = little ? file.readUint32LE() : file.readUint32BE();
 	if (file.err()) {
 		warning("MMFW %s: cannot read the offset table", fn);
 		return false;
@@ -193,10 +198,23 @@ bool MmfwArchive::readIndex(Common::SeekableReadStream &file) {
 		warning("MMFW %s: the last offset 0x%x is not the file size 0x%x", fn, offsets[count], fileSize);
 		return false;
 	}
-	const uint32 indexEnd = getIndexEnd(count);
+	const uint32 indexEnd = getIndexEnd(count, _bigEndian);
 	if (count > 0 && offsets[0] < indexEnd) {
 		warning("MMFW %s: member 0 at 0x%x starts inside the index, which ends at 0x%x", fn, offsets[0], indexEnd);
 		return false;
+	}
+
+	if (little) {
+		_members.resize(count);
+		for (uint32 i = 0; i < count; i++) {
+			Member &m = _members[i];
+			m.name = Common::String::format("#%04u", i);
+			m.offset = offsets[i];
+			m.size = offsets[i + 1] - offsets[i];
+			_index[m.name] = i;
+		}
+		logIndex();
+		return true;
 	}
 
 	const uint16 zero = file.readUint16BE();
@@ -228,16 +246,21 @@ bool MmfwArchive::readIndex(Common::SeekableReadStream &file) {
 			_index[m.name] = i;
 	}
 
-	debugC(1, kDebugResource, "MMFW %s: %s, %s, ID 0x%04x, %u members", fn, _tag.c_str(),
-	       _bigEndian ? "big-endian" : "little-endian", _archiveId, count);
-	for (uint32 i = 0; i < count; i++)
-		debugC(2, kDebugResource, "mmfw %s %u %s 0x%x %u", fn, i, _members[i].name.c_str(), _members[i].offset, _members[i].size);
+	logIndex();
 	return true;
+}
+
+void MmfwArchive::logIndex() const {
+	const char *fn = _fileName.c_str();
+	debugC(1, kDebugResource, "MMFW %s: %s, %s, ID 0x%04x, %u members", fn, _tag.c_str(),
+	       _bigEndian ? "big-endian" : "little-endian", _archiveId, _members.size());
+	for (uint32 i = 0; i < _members.size(); i++)
+		debugC(2, kDebugResource, "mmfw %s %u %s 0x%x %u", fn, i, _members[i].name.c_str(), _members[i].offset, _members[i].size);
 }
 
 bool MmfwArchive::readTypeBlock(Common::Array<byte> &block) const {
 	// readIndex() checked that member 0 starts at or after the index's end.
-	const uint32 start = getIndexEnd(_members.size());
+	const uint32 start = getIndexEnd(_members.size(), _bigEndian);
 	const uint32 end = _members.empty() ? start : _members[0].offset;
 	block.resize(end - start);
 	if (block.empty())

@@ -25,10 +25,13 @@
 #include "terraglyph/debug_tools.h"
 #include "terraglyph/mmfw_archive.h"
 #include "terraglyph/mmfw_picture.h"
+#include "terraglyph/mmfw_script.h"
 #include "terraglyph/mmfw_sound.h"
 #include "terraglyph/room.h"
 #include "terraglyph/terraglyph.h"
 #include "terraglyph/sound.h"
+#include "common/endian.h"
+#include "common/util.h"
 #include "graphics/managed_surface.h"
 
 namespace Terraglyph {
@@ -43,6 +46,8 @@ Console::Console() : GUI::Debugger() {
 		registerCmd("pict_show", WRAP_METHOD(Console, Cmd_pictShow));
 		registerCmd("snd_play", WRAP_METHOD(Console, Cmd_sndPlay));
 		registerCmd("snd_stop", WRAP_METHOD(Console, Cmd_sndStop));
+		registerCmd("mms_list", WRAP_METHOD(Console, Cmd_mmsList));
+		registerCmd("mms_info", WRAP_METHOD(Console, Cmd_mmsInfo));
 		return;
 	}
 	registerCmd("art_list", WRAP_METHOD(Console, Cmd_artList));
@@ -506,6 +511,112 @@ bool Console::Cmd_room(int argc, const char **argv) {
 	}
 	if (!g_engine->debugGotoRoom(argv[1]))
 		debugPrintf("%s could not be drawn\n", argv[1]);
+	return true;
+}
+
+// The Gen 2 scripts' objects (WP-151).
+
+static const MmfwScripts *getScriptsOrSay(Console &console) {
+	const MmfwScripts *sc = g_engine->getScripts();
+	if (!sc)
+		console.debugPrintf("No scripts are open (see the log for why)\n");
+	return sc;
+}
+
+bool Console::Cmd_mmsList(int argc, const char **argv) {
+	if (argc > 2) {
+		debugPrintf("Usage: %s [type]  (lists the scripts' objects, or those of one type)\n", argv[0]);
+		return true;
+	}
+	const MmfwScripts *sc = getScriptsOrSay(*this);
+	if (!sc)
+		return true;
+	uint shown = 0;
+	for (uint i = 0; i < sc->getCount(); i++) {
+		const MmfwScripts::Object &o = sc->getObject(i);
+		const Common::String &type = sc->getTypeName(o.type);
+		if (argc == 2 && !type.equalsIgnoreCase(argv[1]))
+			continue;
+		debugPrintf("%5u  %-36s %-24s %5u x %3u\n", i, o.name.c_str(), type.c_str(), o.records, sc->getTypeSize(o.type));
+		shown++;
+	}
+	debugPrintf("%u of %u objects in %s\n", shown, sc->getCount(), sc->getArchive().getFileName().c_str());
+	return true;
+}
+
+bool Console::Cmd_mmsInfo(int argc, const char **argv) {
+	if (argc != 2) {
+		debugPrintf("Usage: %s <object>  (a name, any case, or an index)\n", argv[0]);
+		return true;
+	}
+	const MmfwScripts *sc = getScriptsOrSay(*this);
+	if (!sc)
+		return true;
+	int index = sc->findObject(argv[1]);
+	if (index < 0 && Common::isDigit(argv[1][0]) && (uint)atoi(argv[1]) < sc->getCount())
+		index = atoi(argv[1]);
+	if (index < 0) {
+		debugPrintf("No object %s\n", argv[1]);
+		return true;
+	}
+
+	const MmfwScripts::Object &o = sc->getObject(index);
+	const Common::String &type = sc->getTypeName(o.type);
+	debugPrintf("%s: object %d, a %s, %u records of %u bytes, %u strings after them\n", o.name.c_str(), index, type.c_str(),
+	            o.records, sc->getTypeSize(o.type), o.strings);
+	const auto objectName = [sc](int32 v) {
+		const int t = sc->resolveObject(v);
+		return v == 0 ? Common::String("none") : t < 0 ? Common::String::format("%d, outside this archive", v)
+		                                             : Common::String::format("object %d %s", t, sc->getObject(t).name.c_str());
+	};
+
+	if (type == "MummyApplication") {
+		for (uint k = 0; k < 51; k++)
+			debugPrintf("  0x%02x  %s\n", 4 * k, objectName((int32)READ_LE_UINT32(sc->getRecord(index, 0) + 4 * k)).c_str());
+	} else if (type == "MainMenuScene") {
+		MmfwScripts::MainMenuScene m;
+		sc->getMainMenuScene(index, m);
+		debugPrintf("  background  %s\n", g_engine->describeResource(m.background.value, true).c_str());
+		debugPrintf("  music       %s\n", g_engine->describeResource(m.music.value, false).c_str());
+		debugPrintf("  sound       %s\n", g_engine->describeResource(m.sounds[0].value, false).c_str());
+		debugPrintf("  sound       %s\n", g_engine->describeResource(m.sounds[1].value, false).c_str());
+		debugPrintf("  buttons     %s\n", objectName((int32)READ_LE_UINT32(sc->getRecord(index, 0) + 16)).c_str());
+	} else if (type == "ThreeStateButton") {
+		Common::Array<MmfwScripts::ThreeStateButton> buttons;
+		sc->getButtons(index, buttons);
+		for (uint r = 0; r < buttons.size(); r++) {
+			const MmfwScripts::ThreeStateButton &b = buttons[r];
+			debugPrintf("  %u: id %u, layer %u, at (%d, %d), cursor 0x%x\n", r, b.id, b.layer, b.x, b.y, b.cursor);
+			debugPrintf("     at rest  %s\n", g_engine->describeResource(b.pictures[0].value, true).c_str());
+			debugPrintf("     state 1  %s\n", g_engine->describeResource(b.pictures[1].value, true).c_str());
+			debugPrintf("     state 2  %s\n", g_engine->describeResource(b.pictures[2].value, true).c_str());
+		}
+	} else if (type == "Picture") {
+		Common::Array<MmfwScripts::Picture> pictures;
+		sc->getPictures(index, pictures);
+		for (uint r = 0; r < pictures.size(); r++)
+			debugPrintf("  %u: %s, at (%d, %d), layer %u\n", r, g_engine->describeResource(pictures[r].picture.value, true).c_str(),
+			            pictures[r].x, pictures[r].y, pictures[r].layer);
+	} else if (type == "Sound") {
+		Common::Array<MmfwScripts::Resource> sounds;
+		sc->getSounds(index, sounds);
+		for (uint r = 0; r < sounds.size(); r++)
+			debugPrintf("  %u: %s\n", r, g_engine->describeResource(sounds[r].value, false).c_str());
+	} else {
+		// Not mapped yet: each record as 16-bit words, up to 20 records.
+		const uint size = sc->getTypeSize(o.type);
+		for (uint r = 0; r < o.records && r < 20; r++) {
+			Common::String line = Common::String::format("  %u:", r);
+			const byte *rec = sc->getRecord(index, r);
+			for (uint k = 0; k + 1 < size; k += 2)
+				line += Common::String::format(" %04x", READ_LE_UINT16(rec + k));
+			if (size & 1)
+				line += Common::String::format(" %02x", rec[size - 1]);
+			debugPrintf("%s\n", line.c_str());
+		}
+		if (o.records > 20)
+			debugPrintf("  ... %u more\n", o.records - 20);
+	}
 	return true;
 }
 
