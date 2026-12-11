@@ -65,7 +65,12 @@ class MidiPort {
 
     @NonNull
     public static ArrayList<MidiPort> getMidiPorts(@NonNull Context context) {
+        ArrayList<MidiPort> ports = new ArrayList<>();
         MidiManager manager = (MidiManager)context.getSystemService(Context.MIDI_SERVICE);
+        if (manager == null) {
+            // Some devices, like TVs, have no MIDI service
+            return ports;
+        }
         MidiDeviceInfo[] devices;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Set<MidiDeviceInfo> infosSet = manager.getDevicesForTransport(MidiManager.TRANSPORT_MIDI_BYTE_STREAM);
@@ -76,7 +81,6 @@ class MidiPort {
             MidiDeviceInfo[] devices_ = manager.getDevices();
             devices = devices_;
         }
-        ArrayList<MidiPort> ports = new ArrayList<>();
         for (MidiDeviceInfo device : devices) {
             for (MidiDeviceInfo.PortInfo port : device.getPorts()) {
                 if (port.getType() != MidiDeviceInfo.PortInfo.TYPE_INPUT) {
