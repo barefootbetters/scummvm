@@ -27,6 +27,7 @@
 #include "common/array.h"
 #include "common/rect.h"
 #include "common/str.h"
+#include "common/hash-str.h"
 #include "common/hashmap.h"
 #include "sky/skydefs.h"
 #include "sky/struc.h"
@@ -255,9 +256,9 @@ private:
 	bool _hdIdentity;                   // current palette equals _hdPalA
 	// HD sprites: hd/spr/<file>.png holds each frame at 4x as palette indices, per pixel
 	// R index, G second index, B blend toward G, A opacity (spritescale.py writes them).
-	// Animated scenery has hd/patch/<room file>-<file>.png instead, painted into the room's HD
-	// image (scenepatch.py), for that room and the place given in the sprite's header. The game draws
-	// some of them a pixel away from that place
+	// Animated scenery has hd/patch/<room file>-<file>-<x>-<y>.png instead, painted into the room's
+	// HD image at that place (scenepatch.py); hd/patch/places.txt lists them. The game draws some
+	// of them a pixel away from where they belong
 	struct HdSprite {
 		const Graphics::Surface *atlas; // RGBA8888, or null for a plain bar of its pixels' colour
 		int x, y, w, h, frame;          // top-left in game pixels (may be off screen), size
@@ -288,13 +289,15 @@ private:
 	Common::Array<HdSprite> _hdPanelSprites;  // what the control panel's buffer holds, in drawing order
 	Common::Array<HdSprite> _hdIntroText;     // the text over an intro still
 	Graphics::Surface *hdLoadArt(const char *folder, const Common::String &name);
-	const Graphics::Surface *hdSpriteArt(uint32 fileNr, uint32 room);
+	const Graphics::Surface *hdSpriteArt(const char *folder, const Common::String &name);
+	void hdLoadPlaces();
 	uint32 hdFullFileNr(uint32 item);
 	bool hdFindText(const uint8 *data, HdSprite &spr);
 	void hdPruneTexts(uint keep);
 	void hdPanelAdd(const HdSprite &spr);
 	Common::Array<HdSprite> _hdSprites; // this frame's sprites with HD art, in drawing order
-	Common::HashMap<uint32, Graphics::Surface *> _hdSprCache; // file (and room << 16 for a patch) -> its HD art, or null
+	Common::HashMap<Common::String, Graphics::Surface *> _hdSprCache; // <folder>/<name> -> its HD art, or null
+	Common::HashMap<uint32, Common::Array<Common::Point> > _hdPlaces; // (room << 16) | sprite file -> its patches' places
 	Common::Array<Graphics::Surface *> _hdSprArt;              // owns the art in _hdSprCache
 	uint8 _hdFg[GAME_SCREEN_WIDTH * GAME_SCREEN_HEIGHT]; // 1 where a foreground layer covers a sprite
 	bool _hdSprOn;

@@ -202,6 +202,8 @@ Screen::Screen(OSystem *pSystem, Disk *pDisk, SkyCompact *skyCompact) {
 	_hdSeqRgb = nullptr;
 	_hdDump = ConfMan.hasKey("sky_hd_dump");
 	_hdSprOn = !(ConfMan.hasKey("sky_hd_sprites_off") && ConfMan.getBool("sky_hd_sprites_off"));
+	if (_hdSprOn)
+		hdLoadPlaces();
 	memset(_hdFg, 0, sizeof(_hdFg));
 	for (int i = 0; i < 3; i++) {
 		_hdFonts[i] = nullptr;
@@ -379,8 +381,8 @@ void Screen::hdDropSprites(bool keepShown) {
 		}
 	}
 	_hdSprArt = kept;
-	Common::HashMap<uint32, Graphics::Surface *> cache;
-	for (Common::HashMap<uint32, Graphics::Surface *>::iterator i = _hdSprCache.begin(); i != _hdSprCache.end(); ++i)
+	Common::HashMap<Common::String, Graphics::Surface *> cache;
+	for (Common::HashMap<Common::String, Graphics::Surface *>::iterator i = _hdSprCache.begin(); i != _hdSprCache.end(); ++i)
 		for (uint n = 0; n < kept.size(); n++)
 			if (i->_value == kept[n])
 				cache[i->_key] = i->_value;
@@ -610,19 +612,34 @@ uint32 Screen::hdFullFileNr(uint32 item) {
 	return item;
 }
 
-// a sprite file's HD art, or with a room, its patch for that room; null if there's none
-const Graphics::Surface *Screen::hdSpriteArt(uint32 fileNr, uint32 room) {
-	const uint32 key = (room << 16) | fileNr;
+// HD art for sprites, kept while the room uses it: hd/<folder>/<name>.png, or null
+const Graphics::Surface *Screen::hdSpriteArt(const char *folder, const Common::String &name) {
+	const Common::String key = Common::String(folder) + "/" + name;
 	if (!_hdSprCache.contains(key)) {
-		Graphics::Surface *atlas = room ? hdLoadArt("patch", Common::String::format("%u-%u", room, fileNr))
-		                                : hdLoadArt("spr", Common::String::format("%u", fileNr));
+		Graphics::Surface *atlas = hdLoadArt(folder, name);
 		if (atlas)
 			_hdSprArt.push_back(atlas);
 		_hdSprCache[key] = atlas;
-		if (atlas || !room)
-			debug(2, "Sky HD: sprite file %u: %s", fileNr, !atlas ? "no HD art" : room ? "hd/patch" : "hd/spr");
+		debug(2, "Sky HD: sprite art hd/%s%s", key.c_str(), atlas ? "" : ": none");
 	}
 	return _hdSprCache[key];
+}
+
+// hd/patch/places.txt lists the scenery patches, each line "<room file> <sprite file> <x> <y>"
+void Screen::hdLoadPlaces() {
+	const Common::FSNode node = Common::FSNode(ConfMan.getPath("path")).getChild("hd").getChild("patch").getChild("places.txt");
+	Common::SeekableReadStream *in = node.exists() ? node.createReadStream() : nullptr;
+	uint count = 0;
+	while (in && !in->eos() && !in->err()) {
+		uint room, file;
+		int x, y;
+		if (sscanf(in->readLine().c_str(), "%u %u %d %d", &room, &file, &x, &y) == 4) {
+			_hdPlaces[(room << 16) | file].push_back(Common::Point(x, y));
+			count++;
+		}
+	}
+	delete in;
+	debug(1, "Sky HD: %u scenery patches", count);
 }
 
 void Screen::hdRecordSprite(const uint8 *spriteInfo, const Compact *sprCompact) {
@@ -646,22 +663,34 @@ void Screen::hdRecordSprite(const uint8 *spriteInfo, const Compact *sprCompact) 
 	auto fits = [&](const Graphics::Surface *a) {
 		return a && a->w == w * SkyEngine::kHdScale && a->h >= (frame + 1) * h * SkyEngine::kHdScale;
 	};
-	// scenery that redraws a piece of this room, in its place or a pixel or two off it
+	// scenery that redraws a piece of this room, in a listed place or a pixel or two off it
 	const int x = sprCompact->xcood + head->s_offset_x - TOP_LEFT_X, y = sprCompact->ycood + head->s_offset_y - TOP_LEFT_Y;
-	const int artX = (int)head->s_x - TOP_LEFT_X, artY = (int)head->s_y - TOP_LEFT_Y;
-	const bool inPlace = ABS(x - artX) <= 2 && ABS(y - artY) <= 2;
-	const Graphics::Surface *atlas = inPlace ? hdSpriteArt(fileNr, hdFullFileNr(Logic::_scriptVariables[LAYER_0_ID])) : nullptr;
+	const uint32 room = hdFullFileNr(Logic::_scriptVariables[LAYER_0_ID]);
+	const Graphics::Surface *atlas = nullptr;
+	Common::Point art;
+	if (_hdPlaces.contains((room << 16) | fileNr)) {
+		int best = 3;
+		for (const Common::Point &p : _hdPlaces[(room << 16) | fileNr]) {
+			const int off = MAX(ABS(x - p.x), ABS(y - p.y));
+			if (off < best) {
+				best = off;
+				art = p;
+			}
+		}
+		if (best < 3)
+			atlas = hdSpriteArt("patch", Common::String::format("%u-%u-%d-%d", room, fileNr, art.x, art.y));
+	}
 	const bool painted = fits(atlas);
 	if (!painted)
-		atlas = hdSpriteArt(fileNr, 0);
+		atlas = hdSpriteArt("spr", Common::String::format("%u", fileNr));
 	if (!fits(atlas))
 		return;
 
 	HdSprite spr;
 	spr.atlas = atlas;
 	spr.painted = painted;
-	spr.artX = artX;
-	spr.artY = artY;
+	spr.artX = art.x;
+	spr.artY = art.y;
 	spr.x = x;
 	spr.y = y;
 	spr.w = w;
