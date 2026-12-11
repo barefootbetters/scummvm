@@ -234,8 +234,9 @@ private:
 	uint8 *_hdRgb;                      // HD image at screen rows, 3 bytes per pixel, or null
 	uint8 *_hdStill;                    // intro still: its original 8-bit pixels, while it's the background
 	uint8 *_hdClean;                    // the still plus the animation drawn over it, without the intro's text
-	// intro animation frames: hd/seq/<file>.idx lists, per frame, the area (in game pixels) where the
-	// frame differs from its still; hd/seq/<file>-<frame>.png is that area at 4x
+	// animation frames: hd/seq/<file>.idx lists, per frame, the area (in game pixels) where the
+	// frame differs from what it's drawn over (an intro still, or for a clip over a room, the screen
+	// as the clip starts); hd/seq/<file>-<frame>.png is that area at 4x
 	uint32 _hdSeqFile;
 	int _hdSeqFrame;
 	Common::Array<Common::Rect> _hdSeqRects;
@@ -244,7 +245,14 @@ private:
 	Common::Array<uint8> _hdSeqUse;     // per game pixel in _hdSeqRect: draw from the frame
 	bool _hdDump;                       // sky_hd_dump: a folder to write every intro frame to
 	Common::String _hdDumpIdx;          // the current sequence's .idx text, while dumping
+	bool _hdSeqItem;                    // a clip over a room is playing, or its last frame still shows
+	uint8 *_hdSeqL0;                    // that room's layer 0 (in tiles), kept while the next room loads
+	uint8 *_hdSeqBase;                  // the screen as the clip started
+	uint8 *_hdSeqClean;                 // that plus the clip's frames so far
 	void hdSeqStart(uint32 fileNr);
+	void hdSeqStartItem(uint16 itemNum);
+	void hdSeqEndItem();
+	void hdSeqLoadIdx(uint32 fileNr);
 	void hdSeqFrame();
 	void hdSeqDrop();
 	uint8 *hdResample(const Graphics::Surface &src, int gameY0, int gameRows);

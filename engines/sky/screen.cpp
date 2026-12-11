@@ -200,6 +200,8 @@ Screen::Screen(OSystem *pSystem, Disk *pDisk, SkyCompact *skyCompact) {
 	_hdSeqFile = 0;
 	_hdSeqFrame = 0;
 	_hdSeqRgb = nullptr;
+	_hdSeqItem = false;
+	_hdSeqL0 = _hdSeqBase = _hdSeqClean = nullptr;
 	_hdDump = ConfMan.hasKey("sky_hd_dump");
 	_hdSprOn = !(ConfMan.hasKey("sky_hd_sprites_off") && ConfMan.getBool("sky_hd_sprites_off"));
 	if (_hdSprOn)
@@ -299,6 +301,7 @@ Screen::~Screen() {
 	free(_hdStill);
 	free(_hdClean);
 	free(_hdSeqRgb);
+	hdSeqEndItem();
 	hdDropSprites();
 	hdPanelForget();
 	_hdIntroText.clear();
@@ -712,7 +715,7 @@ void Screen::hdSyncBackground() {
 	// with no room loaded (the intro), an intro still stays the background
 	if (!item && _hdItem == kHdStill)
 		return;
-	if (item == _hdItem)
+	if (item == _hdItem || _hdSeqItem)
 		return;
 	_hdItem = item;
 	hdDropImage();
@@ -745,8 +748,46 @@ void Screen::hdSeqStart(uint32 fileNr) {
 	_hdSeqRects.clear();
 	_hdDumpIdx.clear();
 	// the last frame of the previous sequence stays until this one's first frame replaces it
-	if (!_hdClean)
+	if (_hdClean)
+		hdSeqLoadIdx(fileNr);
+}
+
+// A clip the game plays over a room (Logic::fnNewSwingSeq). Its frames are drawn over the screen as
+// it is when the clip starts, and the script loads the next room meanwhile, so the room's pixels
+// and HD image are kept until the clip is over and the game redraws the screen.
+void Screen::hdSeqStartItem(uint16 itemNum) {
+	hdSeqEndItem();
+	_hdSeqFile = hdFullFileNr(itemNum);
+	_hdSeqFrame = 0;
+	_hdSeqRects.clear();
+	_hdDumpIdx.clear();
+	const uint8 *layer0 = Logic::_scriptVariables[LAYER_0_ID] ? (const uint8 *)SkyEngine::fetchItem(Logic::_scriptVariables[LAYER_0_ID]) : nullptr;
+	if (!_currentScreen || !layer0 || _hdItem != Logic::_scriptVariables[LAYER_0_ID])
 		return;
+	const uint32 size = GAME_SCREEN_WIDTH * GAME_SCREEN_HEIGHT;
+	_hdSeqL0 = (uint8 *)malloc(size);
+	memcpy(_hdSeqL0, layer0, size);
+	_hdSeqBase = (uint8 *)malloc(size);
+	memcpy(_hdSeqBase, _currentScreen, size);
+	_hdSeqClean = (uint8 *)malloc(size);
+	memcpy(_hdSeqClean, _currentScreen, size);
+	_hdSeqItem = true;
+	debug(1, "Sky HD: clip %u over room %u", _hdSeqFile, hdFullFileNr(_hdItem));
+	hdSeqLoadIdx(_hdSeqFile);
+}
+
+void Screen::hdSeqEndItem() {
+	if (!_hdSeqItem)
+		return;
+	_hdSeqItem = false;
+	free(_hdSeqL0);
+	free(_hdSeqBase);
+	free(_hdSeqClean);
+	_hdSeqL0 = _hdSeqBase = _hdSeqClean = nullptr;
+	hdSeqDrop();
+}
+
+void Screen::hdSeqLoadIdx(uint32 fileNr) {
 	const Common::FSNode node = Common::FSNode(ConfMan.getPath("path")).getChild("hd").getChild("seq").getChild(Common::String::format("%u.idx", fileNr));
 	Common::SeekableReadStream *in = node.exists() ? node.createReadStream() : nullptr;
 	if (!in) {
@@ -767,7 +808,10 @@ void Screen::hdSeqStart(uint32 fileNr) {
 }
 
 void Screen::hdSeqFrame() {
-	if (!_hdClean || !_hdStill)
+	// what the frames are drawn over, and that plus the frames so far
+	const uint8 *base = _hdSeqItem ? _hdSeqBase : _hdStill;
+	const uint8 *clean = _hdSeqItem ? _hdSeqClean : _hdClean;
+	if (!base || !clean)
 		return;
 	const int frame = _hdSeqFrame++;
 
@@ -776,14 +820,14 @@ void Screen::hdSeqFrame() {
 		int x0 = GAME_SCREEN_WIDTH, y0 = GAME_SCREEN_HEIGHT, x1 = -1, y1 = -1;
 		for (int yy = 0; yy < GAME_SCREEN_HEIGHT; yy++)
 			for (int xx = 0; xx < GAME_SCREEN_WIDTH; xx++)
-				if (_hdClean[yy * GAME_SCREEN_WIDTH + xx] != _hdStill[yy * GAME_SCREEN_WIDTH + xx]) {
+				if (clean[yy * GAME_SCREEN_WIDTH + xx] != base[yy * GAME_SCREEN_WIDTH + xx]) {
 					x0 = MIN(x0, xx); x1 = MAX(x1, xx);
 					y0 = MIN(y0, yy); y1 = MAX(y1, yy);
 				}
 		const Common::FSNode dir = Common::FSNode(ConfMan.getPath("sky_hd_dump"));
 		Common::DumpFile f;
 		if (f.open(dir.getChild(Common::String::format("%u-%03d.raw", _hdSeqFile, frame)))) {
-			f.write(_hdClean, GAME_SCREEN_WIDTH * GAME_SCREEN_HEIGHT);
+			f.write(clean, GAME_SCREEN_WIDTH * GAME_SCREEN_HEIGHT);
 			f.close();
 		}
 		if (frame == 0 && f.open(dir.getChild(Common::String::format("%u.pal", _hdSeqFile)))) {
@@ -821,14 +865,14 @@ void Screen::hdSeqFrame() {
 			for (int yy = r.top; yy < r.bottom; yy++)
 				for (int xx = r.left; xx < r.right; xx++) {
 					const int pos = yy * GAME_SCREEN_WIDTH + xx;
-					bool use = _hdClean[pos] != _hdStill[pos];
+					bool use = clean[pos] != base[pos];
 					if (!use) {
 						int changed = 0;
 						for (int dy = -1; dy <= 1; dy++)
 							for (int dx = -1; dx <= 1; dx++) {
 								const int nx = xx + dx, ny = yy + dy;
 								if ((dx || dy) && nx >= 0 && nx < GAME_SCREEN_WIDTH && ny >= 0 && ny < GAME_SCREEN_HEIGHT)
-									changed += _hdClean[ny * GAME_SCREEN_WIDTH + nx] != _hdStill[ny * GAME_SCREEN_WIDTH + nx];
+									changed += clean[ny * GAME_SCREEN_WIDTH + nx] != base[ny * GAME_SCREEN_WIDTH + nx];
 							}
 						use = changed >= 5;
 					}
@@ -973,7 +1017,7 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 
 	// the original pixels the HD image stands for: an intro still, or the room's layer 0 (in tiles)
 	const uint8 *still = (_hdRgb && useHd) ? _hdStill : nullptr;
-	const uint8 *layer0 = (_hdRgb && useHd && !_hdStill) ? (const uint8 *)SkyEngine::fetchItem(_hdItem) : nullptr;
+	const uint8 *layer0 = (_hdRgb && useHd && !_hdStill) ? (_hdSeqItem ? _hdSeqL0 : (const uint8 *)SkyEngine::fetchItem(_hdItem)) : nullptr;
 	const Graphics::PixelFormat &fmt = _screen32.format;
 	const uint32 pitch = _screen32.pitch / 4;
 	const uint32 hdRow = GAME_SCREEN_WIDTH * s * 3;
@@ -1103,6 +1147,10 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 						else if (clean == still[pos])
 							src = hdLine + xx * s * 3;
 					}
+				} else if (layer0 && _hdSeqRgb && _hdSeqItem && _hdSeqRect.contains(xx, yy) && _hdSeqClean[yy * GAME_SCREEN_WIDTH + xx] == idx
+				           && _hdSeqUse[(yy - _hdSeqRect.top) * _hdSeqRect.width() + (xx - _hdSeqRect.left)]) {
+					// a clip over the room has changed this pixel
+					src = _hdSeqRgb + ((sy - SkyEngine::hdRow(_hdSeqRect.top)) * _hdSeqRect.width() + (xx - _hdSeqRect.left)) * s * 3;
 				} else if (layer0) {
 					const uint32 tile = (yy >> 3) * GRID_X + (xx >> 4);
 					const uint8 l0 = layer0[tile * (GRID_W * GRID_H) + (yy & 7) * GRID_W + (xx & 15)];
@@ -1370,6 +1418,9 @@ void Screen::convertPalette(uint8 *inPal, uint8* outPal) {
 }
 
 void Screen::recreate() {
+	// a clip over the room is over once the game redraws the room
+	if (_hdSeqItem && !_seqInfo.running)
+		hdSeqEndItem();
 	// check the game grid for changed blocks
 	if (!Logic::_scriptVariables[LAYER_0_ID])
 		return;
@@ -1660,6 +1711,8 @@ void Screen::startSequence(uint16 fileNum) {
 }
 
 void Screen::startSequenceItem(uint16 itemNum) {
+	if (SkyEngine::isHd())
+		hdSeqStartItem(itemNum);
 	_seqInfo.seqData = (uint8 *)SkyEngine::fetchItem(itemNum);
 	_seqInfo.nextFrame = _system->getMillis() + 60;
 	_seqInfo.framesLeft = _seqInfo.seqData[0] - 1;
@@ -1720,12 +1773,14 @@ void Screen::processSequence() {
 				_currentScreen[screenPos] = _seqInfo.seqDataPos[0];
 				if (_hdClean && !_seqInfo.runningItem)
 					_hdClean[screenPos] = _seqInfo.seqDataPos[0];
+				else if (_hdSeqItem && _seqInfo.runningItem)
+					_hdSeqClean[screenPos] = _seqInfo.seqDataPos[0];
 				_seqInfo.seqDataPos++;
 				screenPos++;
 			}
 		} while (nrToDo == 0xFF);
 	} while (screenPos < (GAME_SCREEN_WIDTH * GAME_SCREEN_HEIGHT));
-	if (SkyEngine::isHd() && !_seqInfo.runningItem)
+	if (SkyEngine::isHd() && (!_seqInfo.runningItem || _hdSeqItem))
 		hdSeqFrame();
 	if (SkyEngine::isIbass() && (isUIOpen() || _paletteDirty)) {
 		renderFinalFrame();
