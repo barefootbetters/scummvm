@@ -28,6 +28,7 @@
 #include "terraglyph/console.h"
 #include "terraglyph/inventory.h"
 #include "terraglyph/mmfw_archive.h"
+#include "terraglyph/mmfw_picture.h"
 #include "terraglyph/room.h"
 #include "terraglyph/menu_rooms.h"
 #include "terraglyph/options_rooms.h"
@@ -51,6 +52,7 @@
 #include "common/system.h"
 #include "engines/util.h"
 #include "graphics/framelimiter.h"
+#include "graphics/managed_surface.h"
 #include "graphics/pixelformat.h"
 
 namespace Terraglyph {
@@ -78,6 +80,8 @@ TerraglyphEngine::~TerraglyphEngine() {
 	_hitFrame.free();
 	delete _currentRoom;
 	delete _art;
+	for (MmfwPictures *p : _pictures)
+		delete p;
 	for (MmfwArchive *a : _mmfw)
 		delete a;
 }
@@ -100,6 +104,33 @@ MmfwArchive *TerraglyphEngine::getMmfw(const Common::String &fileName) const {
 			return a;
 	}
 	return nullptr;
+}
+
+const MmfwPictures *TerraglyphEngine::getPictures(const MmfwArchive *archive) const {
+	for (const MmfwPictures *p : _pictures) {
+		if (&p->getArchive() == archive)
+			return p;
+	}
+	return nullptr;
+}
+
+bool TerraglyphEngine::showPicture(const MmfwPictures &pictures, uint index) {
+	Graphics::ManagedSurface picture;
+	if (!pictures.decode(index, picture))
+		return false;
+
+	Graphics::ManagedSurface frame(_system->getWidth(), _system->getHeight(), _system->getScreenFormat());
+	frame.clear(frame.format.RGBToColor(0, 0, 0));
+	frame.blitFrom(picture, Common::Point(0, 0));
+	_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
+
+	if (debugChannelSet(1, kDebugGraphics)) {
+		const Graphics::Surface *screen = _system->lockScreen();
+		debugC(1, kDebugGraphics, "picture %s %s shown, screen md5 %s", pictures.getArchive().getFileName().c_str(),
+		       pictures.getArchive().getMemberAt(index).name.c_str(), screen ? hashRgba(*screen).c_str() : "-");
+		_system->unlockScreen();
+	}
+	return true;
 }
 
 Common::Error TerraglyphEngine::runGen2() {
@@ -132,25 +163,74 @@ Common::Error TerraglyphEngine::runGen2() {
 	}
 	debugC(1, kDebugResource, "MMFW: %u archives open, %u failed", _mmfw.size(), failed);
 
-	// The self-test reads every member back (WP-148), then ends as Gen 1's
-	// does, for tools/Invoke-SelfTest.ps1.
+	// The pictures archives' type blocks (WP-149).
+	failed = 0;
+	for (const MmfwArchive *a : _mmfw) {
+		if (a->getTag() != "Pictures")
+			continue;
+		MmfwPictures *p = new MmfwPictures(*a);
+		if (p->open()) {
+			_pictures.push_back(p);
+		} else {
+			warning("MMFW: the pictures of %s are not readable; skipped", a->getFileName().c_str());
+			delete p;
+			failed++;
+		}
+	}
+	debugC(1, kDebugResource, "MMFW: pictures of %u archives open, %u failed", _pictures.size(), failed);
+
+	// The self-test reads every member back (WP-148) and decodes every
+	// picture (WP-149), then ends as Gen 1's does, for
+	// tools/Invoke-SelfTest.ps1.
 	if (debugChannelSet(3, kDebugResource)) {
 		uint bad = 0;
 		for (const MmfwArchive *a : _mmfw)
 			bad += a->checkMembers();
 		debugC(3, kDebugResource, "mmfw check: %u archives, %u failed", _mmfw.size(), bad);
 	}
-	if (debugChannelSet(3, kDebugScript))
+	if (debugChannelSet(3, kDebugGraphics)) {
+		uint pictures = 0, bad = 0;
+		for (const MmfwPictures *p : _pictures) {
+			pictures += p->getCount();
+			bad += p->checkPictures();
+		}
+		debugC(3, kDebugGraphics, "picture check: %u pictures, %u failed", pictures, bad);
+	}
+	if (debugChannelSet(3, kDebugScript)) {
 		debugC(3, kDebugScript, "self-test done");
+		// The self-test ends here, before the window's loop. An error return
+		// would open a dialog, which hangs a headless run, so stop cleanly.
+		warning("%s: the Gen 2 game is not playable yet; its archives were read and it stops here", getGameId().c_str());
+		return Common::kNoError;
+	}
 
-	// Nothing past the archives is written yet. An error return would open a
-	// dialog, which hangs a headless run, so stop cleanly (pre-flight F4).
-	warning("%s: the Gen 2 game is not playable yet; its archives were read and it stops here", getGameId().c_str());
+	// Nothing past the pictures is written yet: show the main menu's
+	// background and stay open, so the console can look at the archives.
+	static const char *const kBackground = "BKGD_MainMenu.PICT";
+	bool shown = false;
+	for (uint i = 0; i < _pictures.size() && !shown; i++) {
+		const int index = _pictures[i]->getArchive().findMember(kBackground);
+		shown = index >= 0 && showPicture(*_pictures[i], index);
+	}
+	if (!shown)
+		return Common::Error(Common::kNoGameDataFoundError, kBackground);
+	warning("%s: the Gen 2 game is not playable yet; its main menu's background is shown", getGameId().c_str());
+
+	Common::Event e;
+	Graphics::FrameLimiter limiter(_system, 60);
+	while (!shouldQuit()) {
+		while (_system->getEventManager()->pollEvent(e))
+			;
+		limiter.delayBeforeSwap();
+		_system->updateScreen();
+		limiter.startFrame();
+	}
 	return Common::kNoError;
 }
+
 Common::Error TerraglyphEngine::run() {
-	// The original games draw 640x480 16-bit RGB565 art.
-	const Graphics::PixelFormat format(2, 5, 6, 5, 0, 11, 5, 0, 0);
+	// The original games draw 640x480: Gen 1's art is RGB565, Gen 2's 32-bit.
+	const Graphics::PixelFormat format = getGeneration() == kGen2 ? Graphics::PixelFormat::createFormatRGBA32() : Graphics::PixelFormat(2, 5, 6, 5, 0, 11, 5, 0, 0);
 	initGraphics(640, 480, &format);
 	if (_system->getScreenFormat() != format)
 		return Common::kUnsupportedColorMode;
@@ -158,7 +238,7 @@ Common::Error TerraglyphEngine::run() {
 	setDebugger(new Console());
 	debugC(1, kDebugResource, "Starting %s (generation %d)", getGameId().c_str(), getGeneration());
 
-	// Gen 2 has its archive reader and nothing more yet (WP-148). Detection
+	// Gen 2 has its archives and pictures and nothing more yet. Detection
 	// marks Gen 3 unsupported, so it should not get here.
 	if (getGeneration() == kGen2)
 		return runGen2();

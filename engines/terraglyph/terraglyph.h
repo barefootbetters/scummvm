@@ -46,6 +46,7 @@ namespace Terraglyph {
 class ArtArchive;
 class Inventory;
 class MmfwArchive;
+class MmfwPictures;
 class Music;
 class RoomClass;
 class Room;
@@ -66,6 +67,7 @@ private:
 	Common::RandomSource _randomSource;
 	ArtArchive *_art;
 	Common::Array<MmfwArchive *> _mmfw; // Gen 2 archives, by file name order
+	Common::Array<MmfwPictures *> _pictures; // those of them that hold pictures
 	Common::Error runGen2();
 	Common::INIFile _objectIni;
 	Room *_currentRoom;
@@ -253,6 +255,15 @@ public:
 	 * nullptr
 	 */
 	MmfwArchive *getMmfw(const Common::String &fileName) const;
+
+	/** The pictures of an open Gen 2 archive, or nullptr */
+	const MmfwPictures *getPictures(const MmfwArchive *archive) const;
+
+	/**
+	 * Show a Gen 2 picture's top left 640x480 over black. Returns false,
+	 * after a warning, if it can't be decoded.
+	 */
+	bool showPicture(const MmfwPictures &pictures, uint index);
 
 	/**
 	 * Returns the Gen 1 sound files, or nullptr until run() opens them

@@ -47,6 +47,11 @@ namespace Terraglyph {
 static const uint32 kHeaderSize = 0x24;
 static const uint32 kNameSize = 32;
 
+/** Where the offset table, the zero u16, the names and the u32 a member end. */
+static uint32 getIndexEnd(uint32 count) {
+	return kHeaderSize + 4 * (count + 1) + 2 + (kNameSize + 4) * count;
+}
+
 static const char *const kTags[] = { "Films", "Pictures", "Sounds", "Scripts" };
 
 MmfwArchive::MmfwArchive() : _byNode(false), _open(false), _bigEndian(true), _archiveId(0) {
@@ -188,7 +193,7 @@ bool MmfwArchive::readIndex(Common::SeekableReadStream &file) {
 		warning("MMFW %s: the last offset 0x%x is not the file size 0x%x", fn, offsets[count], fileSize);
 		return false;
 	}
-	const uint32 indexEnd = tableEnd + 2 + (kNameSize + 4) * count;
+	const uint32 indexEnd = getIndexEnd(count);
 	if (count > 0 && offsets[0] < indexEnd) {
 		warning("MMFW %s: member 0 at 0x%x starts inside the index, which ends at 0x%x", fn, offsets[0], indexEnd);
 		return false;
@@ -228,6 +233,19 @@ bool MmfwArchive::readIndex(Common::SeekableReadStream &file) {
 	for (uint32 i = 0; i < count; i++)
 		debugC(2, kDebugResource, "mmfw %s %u %s 0x%x %u", fn, i, _members[i].name.c_str(), _members[i].offset, _members[i].size);
 	return true;
+}
+
+bool MmfwArchive::readTypeBlock(Common::Array<byte> &block) const {
+	// readIndex() checked that member 0 starts at or after the index's end.
+	const uint32 start = getIndexEnd(_members.size());
+	const uint32 end = _members.empty() ? start : _members[0].offset;
+	block.resize(end - start);
+	if (block.empty())
+		return true;
+	Common::SeekableReadStream *file = openFile();
+	const bool ok = file && file->seek(start) && file->read(&block[0], block.size()) == block.size();
+	delete file;
+	return ok;
 }
 
 int MmfwArchive::findMember(const Common::String &name) const {
@@ -289,9 +307,10 @@ const Common::ArchiveMemberPtr MmfwArchive::getMember(const Common::Path &path) 
 
 Common::SeekableReadStream *MmfwArchive::createReadStreamForMember(const Common::Path &path) const {
 	const int index = findMember(path.toString());
-	if (index < 0)
-		return nullptr;
+	return index < 0 ? nullptr : createReadStreamAt(index);
+}
 
+Common::SeekableReadStream *MmfwArchive::createReadStreamAt(uint index) const {
 	Common::SeekableReadStream *file = openFile();
 	if (!file)
 		return nullptr;

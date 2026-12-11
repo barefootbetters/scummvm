@@ -24,17 +24,25 @@
 #include "terraglyph/inventory.h"
 #include "terraglyph/debug_tools.h"
 #include "terraglyph/mmfw_archive.h"
+#include "terraglyph/mmfw_picture.h"
 #include "terraglyph/room.h"
 #include "terraglyph/terraglyph.h"
 #include "terraglyph/sound.h"
+#include "graphics/managed_surface.h"
 
 namespace Terraglyph {
 
 Console::Console() : GUI::Debugger() {
-	registerCmd("art_list", WRAP_METHOD(Console, Cmd_artList));
-	registerCmd("art_info", WRAP_METHOD(Console, Cmd_artInfo));
 	registerCmd("mmfw_list", WRAP_METHOD(Console, Cmd_mmfwList));
 	registerCmd("mmfw_info", WRAP_METHOD(Console, Cmd_mmfwInfo));
+	registerCmd("pict_info", WRAP_METHOD(Console, Cmd_pictInfo));
+	// The rest are Gen 1's, and need its rooms, inventory and sound.
+	if (g_engine->getGeneration() != kGen1) {
+		registerCmd("pict_show", WRAP_METHOD(Console, Cmd_pictShow));
+		return;
+	}
+	registerCmd("art_list", WRAP_METHOD(Console, Cmd_artList));
+	registerCmd("art_info", WRAP_METHOD(Console, Cmd_artInfo));
 	registerCmd("room", WRAP_METHOD(Console, Cmd_room));
 	registerCmd("sound_list", WRAP_METHOD(Console, Cmd_soundList));
 	registerCmd("sound_play", WRAP_METHOD(Console, Cmd_soundPlay));
@@ -336,6 +344,82 @@ bool Console::Cmd_mmfwInfo(int argc, const char **argv) {
 	            a->isBigEndian() ? "big-endian" : "little-endian", a->getArchiveId(), m.offset, m.size);
 	return true;
 }
+
+// The picture a pict_ command names. Its archive is found as findMmfw() finds
+// it; one opened for the command keeps its pictures in @p scratchPictures.
+static const MmfwPictures *findPicture(Console &console, int argc, const char **argv, MmfwArchive &scratch,
+                                       MmfwPictures &scratchPictures, int &index) {
+	if (argc != 3) {
+		console.debugPrintf("Usage: %s <archive> <picture>  (an .MMP by file name or full path; mmfw_list lists its pictures)\n", argv[0]);
+		return nullptr;
+	}
+	const MmfwArchive *a = findMmfw(console, argv[1], scratch);
+	if (!a)
+		return nullptr;
+	const MmfwPictures *pictures = g_engine->getPictures(a);
+	if (!pictures && a == &scratch && scratchPictures.open())
+		pictures = &scratchPictures;
+	if (!pictures) {
+		console.debugPrintf("%s has no readable pictures (see the log for why)\n", a->getFileName().c_str());
+		return nullptr;
+	}
+	index = a->findMember(argv[2]);
+	if (index < 0) {
+		console.debugPrintf("%s is not in %s\n", argv[2], a->getFileName().c_str());
+		return nullptr;
+	}
+	return pictures;
+}
+
+bool Console::Cmd_pictInfo(int argc, const char **argv) {
+	MmfwArchive scratch;
+	MmfwPictures scratchPictures(scratch);
+	int index;
+	const MmfwPictures *pictures = findPicture(*this, argc, argv, scratch, scratchPictures, index);
+	if (!pictures)
+		return true;
+
+	static const char *const kAlpha[] = { "opaque", "on or off alpha", "partial alpha", "alpha 3" };
+	const MmfwPictures::Info &info = pictures->getInfo(index);
+	const MmfwArchive::Member &m = pictures->getArchive().getMemberAt(index);
+	Common::String palette = "no palette";
+	if (info.palette == 1)
+		palette = "its own palette";
+	else if (info.palette >= 2)
+		palette = Common::String::format("shared palette %u", info.palette - 2);
+	debugPrintf("%s: picture %d of %u in %s, %ux%u, %s, %s, %s, %s (flags 0x%02x)\n", m.name.c_str(), index, pictures->getCount(),
+	            pictures->getArchive().getFileName().c_str(), info.width, info.height,
+	            (info.flags & MmfwPictures::kFlag8Bit) ? "8-bit" : "32-bit", palette.c_str(),
+	            (info.flags & MmfwPictures::kFlagRowTable) ? "row table" : "flat",
+	            kAlpha[(info.flags & MmfwPictures::kFlagAlphaMask) >> 2], info.flags);
+	if (info.unpackedSize)
+		debugPrintf("%u bytes, %u decompressed\n", m.size, info.unpackedSize);
+	else
+		debugPrintf("%u bytes, not compressed\n", m.size);
+
+	Graphics::ManagedSurface surface;
+	if (pictures->decode(index, surface))
+		debugPrintf("md5 %s\n", hashRgba(surface.rawSurface()).c_str());
+	else
+		debugPrintf("It cannot be decoded (see the log for why)\n");
+	return true;
+}
+
+bool Console::Cmd_pictShow(int argc, const char **argv) {
+	MmfwArchive scratch;
+	MmfwPictures scratchPictures(scratch);
+	int index;
+	const MmfwPictures *pictures = findPicture(*this, argc, argv, scratch, scratchPictures, index);
+	if (!pictures)
+		return true;
+	if (!g_engine->showPicture(*pictures, index)) {
+		debugPrintf("%s cannot be decoded (see the log for why)\n", argv[2]);
+		return true;
+	}
+	// Close the console, so the picture is seen.
+	return false;
+}
+
 bool Console::Cmd_room(int argc, const char **argv) {
 	if (argc != 2) {
 		debugPrintf("Usage: %s <ROOM_ name>; art_list ROOM_ lists them\n", argv[0]);
