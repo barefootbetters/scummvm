@@ -33,6 +33,7 @@ namespace Mohawk {
 
 class CSTimeCase;
 class CSTimeInterface;
+class CSTimeTunnel;
 class CSTimeView;
 class VideoManager;
 
@@ -123,7 +124,8 @@ enum CSTimeState {
 	kCSTStateStartup,
 	kCSTStateNewCase,
 	kCSTStateNewScene,
-	kCSTStateNormal
+	kCSTStateNormal,
+	kCSTStateTunnel
 };
 
 class MohawkEngine_CSTime : public MohawkEngine {
@@ -148,7 +150,8 @@ public:
 	CSTimeCase *getCase() { return _case; }
 	CSTimeInterface *getInterface() { return _interface; }
 
-	void loadResourceFile(const Common::Path &name);
+	Archive *loadResourceFile(const Common::Path &name);
+	void closeResourceFile(Archive *archive);
 
 	void addEvent(const CSTimeEvent &event);
 	void addEventList(const Common::Array<CSTimeEvent> &list);
@@ -166,13 +169,18 @@ private:
 	CSTimeCase *_case;
 	CSTimeInterface *_interface;
 	CSTimeView *_view;
+	CSTimeTunnel *_tunnel;
 
 	CSTimeState _state;
+
+	// The archives the current case opened, closed when it ends.
+	Common::Array<Archive *> _caseArchives;
 
 	void initCase();
 	void nextScene();
 	void endCase();
 	void update();
+	void updateTunnel();
 
 	uint16 _nextSceneId;
 
