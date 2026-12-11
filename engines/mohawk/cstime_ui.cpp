@@ -20,16 +20,24 @@
  */
 
 #include "mohawk/cstime_game.h"
+#include "mohawk/cstime_graphics.h"
 #include "mohawk/cstime_ui.h"
 #include "mohawk/cstime_view.h"
 #include "mohawk/resource.h"
 #include "common/algorithm.h" // find
+#include "common/config-manager.h"
+#include "common/debug.h"
 #include "common/events.h"
 #include "common/system.h"
 #include "common/textconsole.h"
 #include "graphics/fontman.h"
+#include "graphics/surface.h"
 
 namespace Mohawk {
+
+// With the click to pick up option, a drop that misses every place the item
+// answers to by this many pixels or less takes the nearest one.
+static const uint kNearMissMargin = 24;
 
 // read a null-terminated string from a stream
 static Common::String readString(Common::SeekableReadStream *stream) {
@@ -80,6 +88,14 @@ CSTimeInterface::CSTimeInterface(MohawkEngine_CSTime *vm) : _vm(vm) {
 
 	_draggedItem = 0;
 
+	_forgivingDrop = false;
+	_clickCarry = false;
+	_clickCarryTime = 0;
+	_dragSceneId = 0;
+	_dragHotspot = 0xffff;
+
+	_torchLitBackground = nullptr;
+
 	_mouseWasInScene = false;
 	_state = kCSTimeInterfaceStateNormal;
 
@@ -93,6 +109,8 @@ CSTimeInterface::~CSTimeInterface() {
 	delete _book;
 	delete _note;
 	delete _options;
+
+	stopTorchLight();
 }
 
 const Graphics::Font &CSTimeInterface::getNormalFont() const {
@@ -249,6 +267,11 @@ void CSTimeInterface::mouseDown(Common::Point pos) {
 		return;
 	}
 
+	// A carried item is dropped when the button comes up, as the original
+	// drops a dragged one, so the press itself does nothing.
+	if (_clickCarry && _state == kCSTimeInterfaceStateDragging)
+		return;
+
 	if (!cursorGetState())
 		return;
 	if (_vm->getCase()->getCurrScene()->eventIsActive())
@@ -269,7 +292,7 @@ void CSTimeInterface::mouseDown(Common::Point pos) {
 	}
 
 	if (_book->getState() == 2) {
-		// TODO: _book->mouseDown(pos);
+		_book->mouseDown(pos);
 		return;
 	}
 
@@ -329,7 +352,7 @@ void CSTimeInterface::mouseMove(Common::Point pos) {
 	}
 
 	if (_book->getState() == 2) {
-		// TODO: _book->mouseMove(pos);
+		_book->mouseMove(pos);
 		return;
 	}
 
@@ -339,6 +362,18 @@ void CSTimeInterface::mouseMove(Common::Point pos) {
 	// TODO: case 20 ui craziness is handled separately..
 
 	if (_sceneRect.contains(pos) && !_vm->getCase()->getCurrScene()->eventIsActive()) {
+		// The original (0x434431 in the Windows TIME32.EXE) hands the move to
+		// the scene before it resets the book's and the note's hover below, so
+		// a move straight from either into the scene left it set, and mouseDown
+		// then ignored scene clicks while the note was hovered. Reset them here.
+		if (_state != kCSTimeInterfaceStateDragging && (_book->getState() == 1 || _note->getState() == 1)) {
+			clearTextLine();
+			if (_book->getState() == 1)
+				_book->setState(0);
+			if (_note->getState() == 1)
+				_note->setState(0);
+		}
+
 		_vm->getCase()->getCurrScene()->mouseMove(pos);
 		_mouseWasInScene = true;
 		return;
@@ -426,12 +461,24 @@ void CSTimeInterface::mouseUp(Common::Point pos) {
 		return;
 
 	if (_state == kCSTimeInterfaceStateDragging) {
+		// Some remote controls send each press twice. Don't let the second
+		// one drop an item the first one has just picked up.
+		if (_clickCarry && _vm->_system->getMillis() - _clickCarryTime < 300)
+			return;
+
+		if (_clickCarry && keepClickCarry(pos))
+			return;
+
 		stopDragging();
 		return;
 	}
 
-	if (_state == kCSTimeInterfaceStateDragStart)
+	if (_state == kCSTimeInterfaceStateDragStart) {
+		if (startClickCarry())
+			return;
+
 		_state = kCSTimeInterfaceStateNormal;
+	}
 
 	switch (cursorGetShape()) {
 	case 4:
@@ -454,7 +501,9 @@ void CSTimeInterface::mouseUp(Common::Point pos) {
 	}
 
 	if (_book->getState() == 2) {
-		// TODO: _book->mouseUp(pos);
+		_book->mouseUp(pos);
+		if (_book->getState() != 2)
+			mouseMove(pos);
 		return;
 	}
 
@@ -487,7 +536,7 @@ void CSTimeInterface::mouseUp(Common::Point pos) {
 
 	if (_bookRect.contains(pos)) {
 		// TODO: handle flashing cuffs
-		// TODO: _book->open();
+		_book->open();
 		return;
 	}
 
@@ -501,6 +550,63 @@ void CSTimeInterface::mouseUp(Common::Point pos) {
 		// TODO: special-casing for case 6
 		_inventoryDisplay->mouseUp(pos);
 	}
+}
+
+bool CSTimeInterface::startClickCarry() {
+	// With the click to pick up option, a click on an item picks it up and
+	// the next click drops it. The original only drags with the button held
+	// (its inventory's and scene's mouse-move handlers); the click it would
+	// have run instead happens if the item is dropped straight back.
+	if (!ConfMan.getBool("click_to_pick_up"))
+		return false;
+
+	CSTimeScene *scene = _vm->getCase()->getCurrScene();
+	if (scene->eventIsActive())
+		return false;
+
+	if (grabbedFromInventory())
+		startDragging(_inventoryDisplay->getLastDisplayedClicked());
+	else
+		scene->startDraggingFromCurrentHotspot();
+
+	if (_state != kCSTimeInterfaceStateDragging)
+		return false;
+
+	_clickCarry = true;
+	_clickCarryTime = _vm->_system->getMillis();
+	return true;
+}
+
+bool CSTimeInterface::keepClickCarry(const Common::Point &pos) {
+	// An item carried by a click stays in hand on a click that misses every
+	// place it answers to, so it can be aimed again. A click in the inventory,
+	// or on the place it was picked up from, lets it go.
+	if (_inventoryDisplay->_invRect.contains(pos))
+		return false;
+	if (findDropHotspot(pos) != 0xffff)
+		return false;
+	if (isOverDragOrigin(pos))
+		return false;
+
+	CSTimeScene *scene = _vm->getCase()->getCurrScene();
+	debugDrop(pos, 0xffff, "kept");
+
+	// What the original says to a drop on nothing is still said.
+	CSTimeInventoryObject *invObj = _vm->getCase()->_inventoryObjs[_draggedItem];
+	if (!grabbedFromInventory()) {
+		for (uint i = 0; i < invObj->hotspots.size(); i++) {
+			if (invObj->hotspots[i].sceneId != scene->getId())
+				continue;
+			if (invObj->hotspots[i].hotspotId != 0xfffe)
+				continue;
+			_vm->addEventList(invObj->hotspots[i].events);
+		}
+	}
+
+	if (_vm->getCase()->getId() == 1 && scene->getId() == 4 && _draggedItem == 1)
+		_vm->addEvent(CSTimeEvent(kCSTimeEventCharStartFlapping, 0, 16352));
+
+	return true;
 }
 
 void CSTimeInterface::cursorOverHotspot() {
@@ -636,6 +742,11 @@ void CSTimeInterface::startDragging(uint16 id) {
 
 	cursorSetShape(11);
 	_draggedItem = id;
+	_forgivingDrop = ConfMan.getBool("click_to_pick_up");
+	_clickCarry = false;
+	CSTimeScene *scene = _vm->getCase()->getCurrScene();
+	_dragSceneId = scene->getId();
+	_dragHotspot = grabbedFromInventory() ? 0xffff : scene->getCurrentHotspot();
 
 	if (_draggedItem == TIME_CUFFS_ID) {
 		if (_inventoryDisplay->getCuffsShape() == 11) {
@@ -650,11 +761,11 @@ void CSTimeInterface::startDragging(uint16 id) {
 	if (_vm->getCase()->getId() == 1 && id == 2) {
 		// Hardcoded behavior for the torch in the first case.
 		if (_vm->getCase()->getCurrScene()->getId() == 4) {
-			// This is the dark tomb.
-			// FIXME: apply torch hack
+			// This is the dark tomb: the torch lights the room around it.
+			startTorchLight(invObj->feature);
 			_vm->_caseVariable[2]++;
 		} else {
-			// FIXME: unapply torch hack
+			invObj->feature->_drawProc = (Module::FeatureProc)&CSTimeModule::defaultDrawProc;
 		}
 	}
 
@@ -681,29 +792,17 @@ void CSTimeInterface::stopDragging() {
 	Common::Point mousePos = _vm->_system->getEventManager()->getMousePos();
 	_state = kCSTimeInterfaceStateNormal;
 
+	// Find the inventory object hotspot which is topmost for this drop, if any.
+	uint16 foundInvObjHotspot = findDropHotspot(mousePos);
+	debugDrop(mousePos, foundInvObjHotspot, "dropped");
+
+	bool clickCarry = _clickCarry;
+	_clickCarry = false;
+
 	if (_sceneRect.contains(mousePos))
 		scene->setCursorForCurrentPoint();
 	else
 		setCursorForCurrentPoint();
-
-	// Find the inventory object hotspot which is topmost for this drop, if any.
-	uint16 foundInvObjHotspot = 0xffff;
-	const Common::Array<CSTimeHotspot> &hotspots = scene->getHotspots();
-	for (uint i = 0; i < hotspots.size(); i++) {
-		if (hotspots[i].state != 1)
-			continue;
-		if (!hotspots[i].region.containsPoint(mousePos))
-			continue;
-		for (uint j = 0; j < invObj->hotspots.size(); j++) {
-			if (invObj->hotspots[j].sceneId != scene->getId())
-				continue;
-			if (invObj->hotspots[j].hotspotId != i)
-				continue;
-			if (foundInvObjHotspot != 0xffff && invObj->hotspots[foundInvObjHotspot].hotspotId < invObj->hotspots[j].hotspotId)
-				continue;
-			foundInvObjHotspot = j;
-		}
-	}
 
 	// Work out if we're going to consume (nom-nom) the object after the drop.
 	bool consumeObj = false;
@@ -814,6 +913,18 @@ void CSTimeInterface::stopDragging() {
 		}
 	}
 
+	// An item picked up by a click and dropped straight back where it came
+	// from gets the click the original would have run: its description in the
+	// inventory, or its hotspot's events in the scene.
+	if (clickCarry && foundInvObjHotspot == 0xffff) {
+		if (grabbedFromInventory()) {
+			if (_inventoryDisplay->_itemRect[_inventoryDisplay->getLastSlotClicked()].contains(mousePos))
+				_inventoryDisplay->mouseUp(mousePos);
+		} else if (isOverDragOrigin(mousePos)) {
+			_vm->addEventList(scene->getHotspot(_dragHotspot).events);
+		}
+	}
+
 	if (_vm->getCase()->getId() == 1 && _vm->getCase()->getCurrScene()->getId() == 4) {
 		// Hardcoded behavior for torches in the dark tomb, in the first case.
 		if (_draggedItem == 1 && foundInvObjHotspot == 0xffff) {
@@ -825,8 +936,200 @@ void CSTimeInterface::stopDragging() {
 		}
 	}
 
+	stopTorchLight();
+
 	// TODO: Is this necessary?
 	_draggedItem = 0xffff;
+}
+
+uint16 CSTimeInterface::findDropHotspot(const Common::Point &pos) {
+	CSTimeScene *scene = _vm->getCase()->getCurrScene();
+	CSTimeInventoryObject *invObj = _vm->getCase()->_inventoryObjs[_draggedItem];
+
+	uint16 found = scene->findDropHotspot(invObj, pos);
+	if (!_forgivingDrop || !_sceneRect.contains(pos))
+		return found;
+
+	// A drop back on the place the item was picked up from lets it go there.
+	if (found == 0xffff && isOverDragOrigin(pos))
+		return 0xffff;
+
+	// With the click to pick up option, an item is aimed with its picture as
+	// much as with the pointer, which sits in the middle of it, so setting the
+	// bottom of the item on a place counts too. The place under the pointer
+	// wins, unless it also lies under the bottom: then the place found there,
+	// which may lie on top of it, does.
+	Common::Point base = getDraggedItemBase(pos);
+	if (_sceneRect.contains(base)) {
+		bool baseCounts = (found == 0xffff);
+		if (!baseCounts) {
+			Common::Point point = base;
+			baseCounts = scene->getHotspot(invObj->hotspots[found].hotspotId).region.containsPoint(point);
+		}
+		if (baseCounts) {
+			uint16 foundBase = scene->findDropHotspot(invObj, base);
+			if (foundBase != 0xffff)
+				found = foundBase;
+		}
+	}
+	if (found != 0xffff)
+		return found;
+
+	// A remote's arrow keys make near misses, so a near miss takes the nearest
+	// of the item's places.
+	uint squareDistance, squareDistanceBase;
+	found = scene->findNearestDropHotspot(invObj, pos, squareDistance);
+	if (_sceneRect.contains(base)) {
+		uint16 nearestBase = scene->findNearestDropHotspot(invObj, base, squareDistanceBase);
+		if (squareDistanceBase < squareDistance) {
+			found = nearestBase;
+			squareDistance = squareDistanceBase;
+		}
+	}
+	if (squareDistance > kNearMissMargin * kNearMissMargin)
+		return 0xffff;
+	return found;
+}
+
+Common::Point CSTimeInterface::getDraggedItemBase(const Common::Point &pos) {
+	// The middle of the bottom edge of the carried item's picture, placed
+	// where it is drawn when the pointer is at pos.
+	Feature *feature = _vm->getCase()->_inventoryObjs[_draggedItem]->feature;
+	if (!feature)
+		return pos;
+
+	CSTimeView *view = _vm->getView();
+	uint16 compoundSHAPId = view->getCompoundSHAPId(feature->_data.compoundSHAPIndex);
+	Common::Rect picture;
+	for (uint i = 0; i < FEATURE_BITMAP_ITEMS && feature->_data.bitmapIds[i]; i++) {
+		uint16 width, height;
+		view->getGfx()->getSubImageSize(compoundSHAPId, feature->_data.bitmapIds[i] - 1, width, height);
+		Common::Rect rect(width, height);
+		rect.moveTo(feature->_data.bitmapPos[i]);
+		if (picture.isEmpty())
+			picture = rect;
+		else
+			picture.extend(rect);
+	}
+	if (picture.isEmpty())
+		return pos;
+
+	const Common::Point &posDiff = ((NewFeature *)feature)->_posDiff;
+	picture.translate(pos.x - posDiff.x - feature->_data.currentPos.x, pos.y - posDiff.y - feature->_data.currentPos.y);
+	return Common::Point((picture.left + picture.right) / 2, picture.bottom - 1);
+}
+
+bool CSTimeInterface::isOverDragOrigin(const Common::Point &pos) {
+	if (grabbedFromInventory() || _dragHotspot == 0xffff)
+		return false;
+	if (_inventoryDisplay->_invRect.contains(pos))
+		return false;
+
+	CSTimeScene *scene = _vm->getCase()->getCurrScene();
+	if (_dragSceneId != scene->getId())
+		return false;
+
+	const CSTimeHotspot &hotspot = scene->getHotspot(_dragHotspot);
+	Common::Point point = pos;
+	return hotspot.state == 1 && hotspot.region.containsPoint(point);
+}
+
+void CSTimeInterface::debugDrop(const Common::Point &pos, uint16 invHotspot, const char *result) {
+	if (gDebugLevel < 1)
+		return;
+
+	CSTimeScene *scene = _vm->getCase()->getCurrScene();
+	CSTimeInventoryObject *invObj = _vm->getCase()->_inventoryObjs[_draggedItem];
+
+	Common::String hit = "nothing";
+	if (_inventoryDisplay->_invRect.contains(pos))
+		hit = "the inventory";
+	else if (invHotspot != 0xffff)
+		hit = Common::String::format("hotspot %d", invObj->hotspots[invHotspot].hotspotId);
+
+	// The scene's own topmost hotspot under the point, whether or not the
+	// item answers to it.
+	Common::String under = "none";
+	Common::Point point = pos;
+	const Common::Array<CSTimeHotspot> &hotspots = scene->getHotspots();
+	for (uint i = 0; i < hotspots.size(); i++) {
+		if (hotspots[i].state == 1 && hotspots[i].region.containsPoint(point)) {
+			under = Common::String::format("%d", i);
+			break;
+		}
+	}
+
+	uint squareDistance;
+	uint16 nearest = scene->findNearestDropHotspot(invObj, pos, squareDistance);
+	Common::String nearestText = "none";
+	if (nearest != 0xffff)
+		nearestText = Common::String::format("hotspot %d at %.1f px", invObj->hotspots[nearest].hotspotId, sqrt((double)squareDistance));
+
+	Common::String baseText;
+	if (_forgivingDrop) {
+		Common::Point base = getDraggedItemBase(pos);
+		baseText = Common::String::format(", its bottom at (%d, %d)", base.x, base.y);
+	}
+
+	debug(1, "Item %d %s at (%d, %d)%s in scene %d%s: on %s (scene hotspot %s); nearest of its places: %s",
+		_draggedItem, result, pos.x, pos.y, baseText.c_str(), scene->getId(), _clickCarry ? " (click)" : "", hit.c_str(), under.c_str(), nearestText.c_str());
+}
+
+void CSTimeInterface::startTorchLight(Feature *feature) {
+	stopTorchLight();
+
+	// The lit room, with the second note piece on the floor until it's taken.
+	const Graphics::Surface *lit = _vm->_gfx->findImage(16001)->getSurface();
+	_torchLitBackground = new Graphics::Surface();
+	_torchLitBackground->copyFrom(*lit);
+	if (!_note->havePiece(1)) {
+		const Graphics::Surface *piece = _vm->_gfx->findImage(16002)->getSurface();
+		_torchLitBackground->copyRectToSurfaceWithKey(*piece, 133, 270, Common::Rect(piece->w, piece->h), 0);
+	}
+
+	// The light (the size of the mask) starts 110 pixels up and left of the
+	// torch's top-left corner, and moves with the torch.
+	_torchLightOffset = feature->_data.bitmapPos[0] - feature->_data.currentPos + Common::Point(-110, -110);
+
+	feature->_drawProc = (Module::FeatureProc)&CSTimeModule::torchDrawProc;
+}
+
+void CSTimeInterface::stopTorchLight() {
+	if (!_torchLitBackground)
+		return;
+
+	_torchLitBackground->free();
+	delete _torchLitBackground;
+	_torchLitBackground = nullptr;
+}
+
+void CSTimeInterface::drawTorchLight(Feature *feature) {
+	if (!_torchLitBackground || _state != kCSTimeInterfaceStateDragging || _draggedItem != 2)
+		return;
+
+	const Graphics::Surface *mask = _vm->_gfx->findImage(9000)->getSurface();
+	Common::Rect light(mask->w, mask->h);
+	light.moveTo(feature->_data.currentPos + _torchLightOffset);
+
+	// Only the scene is lit. The original copies the interface (and the
+	// rollover text) into its light buffer instead, which looks the same.
+	Common::Rect drawRect = light.findIntersectingRect(_sceneRect);
+	drawRect.clip(Common::Rect(_torchLitBackground->w, _torchLitBackground->h));
+	if (drawRect.isEmpty())
+		return;
+
+	// Where the mask is set, draw the lit room over the dark one.
+	Graphics::Surface *screen = _vm->_system->lockScreen();
+	for (int y = drawRect.top; y < drawRect.bottom; y++) {
+		const byte *maskRow = (const byte *)mask->getBasePtr(drawRect.left - light.left, y - light.top);
+		const byte *litRow = (const byte *)_torchLitBackground->getBasePtr(drawRect.left, y);
+		byte *dst = (byte *)screen->getBasePtr(drawRect.left, y);
+		for (int x = 0; x < drawRect.width(); x++) {
+			if (maskRow[x] && litRow[x])
+				dst[x] = litRow[x];
+		}
+	}
+	_vm->_system->unlockScreen();
 }
 
 void CSTimeInterface::setGrabPoint() {
@@ -1283,9 +1586,82 @@ bool CSTimeInventoryDisplay::isItemDisplayed(uint16 id) {
 	return false;
 }
 
+// Rects are left, top, right, bottom, in screen coordinates.
+
+// The open Chronopedia.
+static const int16 kBookRect[4] = { 25, 6, 610, 442 };
+// Clicking the left or right half of the book turns the page, except in the tab strip.
+static const int16 kBookPrevRect[4] = { 25, 6, 305, 442 };
+static const int16 kBookNextRect[4] = { 345, 6, 610, 442 };
+static const int16 kBookTabStripRect[4] = { 80, 380, 565, 442 };
+
+// The tabs for cases 1 to 20. There is no case 2, so its tab shares case 1's.
+static const int16 kBookTabRects[NUM_BOOK_TABS][4] = {
+	{  87, 393, 132, 403 }, {  87, 393, 132, 403 }, { 113, 405, 148, 425 }, { 144, 393, 169, 403 },
+	{ 167, 415, 193, 425 }, { 191, 393, 216, 403 }, { 214, 415, 239, 425 }, { 238, 393, 262, 403 },
+	{ 262, 415, 288, 425 }, { 285, 393, 310, 403 }, { 309, 415, 335, 425 }, { 332, 393, 357, 403 },
+	{ 356, 415, 381, 425 }, { 379, 393, 404, 403 }, { 403, 415, 428, 425 }, { 426, 393, 451, 403 },
+	{ 452, 415, 477, 425 }, { 472, 393, 498, 403 }, { 499, 415, 524, 425 }, { 509, 393, 557, 403 }
+};
+
+// Where each case's marker goes on the map.
+static const int16 kBookMapMarkerPos[NUM_BOOK_TABS][2] = {
+	{ 405, 238 }, { 405, 238 }, { 395, 226 }, { 350, 218 }, { 474, 232 },
+	{ 384, 216 }, { 469, 216 }, { 380, 250 }, { 389, 222 }, { 339, 272 },
+	{ 381, 230 }, { 393, 226 }, { 322, 247 }, { 384, 215 }, { 334, 230 },
+	{ 310, 224 }, { 397, 222 }, { 339, 225 }, { 411, 215 }, { 308, 230 }
+};
+
+static bool bookRectContains(const int16 rect[4], const Common::Point &pos) {
+	return Common::Rect(rect[0], rect[1], rect[2], rect[3]).contains(pos);
+}
+
+// The text of both pages is laid out on two 230x345 pages, side by side.
+#define BOOK_TEXT_LEFT 75
+#define BOOK_TEXT_TOP 25
+#define BOOK_RIGHT_PAGE_LEFT 345
+#define BOOK_PAGE_WIDTH 230
+#define BOOK_PAGE_HEIGHT 345
+// The first page leaves room for the case picture; the others for the page number.
+#define BOOK_FIRST_PAGE_TOP 130
+#define BOOK_PAGE_TOP 20
+// A new section doesn't start on a page with less room than this left.
+#define BOOK_MIN_SECTION_SPACE 32
+#define BOOK_TEXT_COLOR 241
+
+#define BOOK_NUM_STRINGS 9
+#define BOOK_PAGE_BREAK '\x11'
+
+enum {
+	kBookControlNone = -1,
+	kBookControlPrev = -2,
+	kBookControlNext = -3
+	// Values from 0 are tabs.
+};
+
 CSTimeBook::CSTimeBook(MohawkEngine_CSTime *vm) : _vm(vm) {
 	_state = 0;
 	_smallBookFeature = nullptr;
+
+	_resourcesLoaded = false;
+	_baseId = 300;
+	_currCase = 1;
+	_maxCase = 1;
+	_currPage = 0;
+	_picturePage = 0;
+	_mapPage = 0;
+	_pageCount = 0;
+	_textChanged = false;
+	_overControl = false;
+
+	_bookFeature = nullptr;
+	_textFeature = nullptr;
+	_extraFeature = nullptr;
+	for (uint i = 0; i < NUM_BOOK_TABS; i++)
+		_tabFeatures[i] = nullptr;
+	_pictureFeatures[0] = _pictureFeatures[1] = nullptr;
+	_mapFeature = nullptr;
+	_markerFeature = nullptr;
 }
 
 CSTimeBook::~CSTimeBook() {
@@ -1297,6 +1673,341 @@ void CSTimeBook::drawSmallBook() {
 	} else {
 		_smallBookFeature->resetFeature(false, nullptr, 0);
 	}
+}
+
+void CSTimeBook::loadResources() {
+	if (_resourcesLoaded)
+		return;
+
+	_vm->loadResourceFile("data/history");
+
+	// The demo uses hardcoded system fonts
+	if (!(_vm->getFeatures() & GF_DEMO)) {
+		if (!_quoteFont.loadFromFON("Int1010.fon"))
+			error("failed to load Chronopedia quote font");
+		if (!_headingFont.loadFromFON("IntBld12.fon"))
+			error("failed to load Chronopedia heading font");
+	}
+
+	_resourcesLoaded = true;
+}
+
+const Graphics::Font &CSTimeBook::getFont(CSTimeBookTextStyle style) const {
+	if (style == kCSTimeBookTextBody)
+		return _vm->getInterface()->getDialogFont();
+
+	// HACK: Use a ScummVM GUI font in place of a system one for the demo
+	if (_vm->getFeatures() & GF_DEMO)
+		return *FontMan.getFontByUsage(Graphics::FontManager::kGUIFont);
+
+	if (style == kCSTimeBookTextQuote)
+		return _quoteFont;
+	return _headingFont;
+}
+
+void CSTimeBook::open() {
+	CSTimeConversation *conv = _vm->getCase()->getCurrConversation();
+	if (conv->getState() != (uint)~0)
+		conv->end(false);
+	CSTimeHelp *help = _vm->getInterface()->getHelp();
+	if (help->getState() != (uint)~0)
+		help->end();
+	// TODO: kill symbols too
+
+	_vm->getInterface()->cursorSetShape(3);
+
+	loadResources();
+
+	// Without saved progress, the current case is the furthest the player has got.
+	_currCase = _vm->getCase()->getId();
+	_maxCase = _currCase;
+	_baseId = (_currCase == 20) ? 600 : 300;
+	_vm->getView()->installGroup(_baseId, 88, 0, true, _baseId);
+
+	if (_smallBookFeature) {
+		_vm->getView()->removeFeature(_smallBookFeature, true);
+		_smallBookFeature = nullptr;
+	}
+
+	uint32 flags = kFeatureSortStatic | kFeatureNewNoLoop;
+	_bookFeature = _vm->getView()->installViewFeature(_baseId, flags, nullptr);
+
+	_textFeature = _vm->getView()->installViewFeature(0, 0, nullptr);
+	_textFeature->_data.bounds = Common::Rect(BOOK_TEXT_LEFT, BOOK_TEXT_TOP, BOOK_RIGHT_PAGE_LEFT + BOOK_PAGE_WIDTH, BOOK_TEXT_TOP + BOOK_PAGE_HEIGHT);
+	_textFeature->_data.bitmapIds[0] = 0;
+	_textFeature->_moveProc = (Module::FeatureProc)&CSTimeModule::bookTextMoveProc;
+	_textFeature->_drawProc = (Module::FeatureProc)&CSTimeModule::bookTextDrawProc;
+	_textFeature->_timeProc = nullptr;
+	_textFeature->_flags = kFeatureOldSortForeground; // FIXME: not in original
+
+	_extraFeature = _vm->getView()->installViewFeature(_baseId + 5, flags, nullptr);
+
+	setupCase();
+	_state = 2;
+
+	// Replace the wait cursor with the one for where the mouse is.
+	_overControl = true;
+	Common::Point pos = _vm->getEventManager()->getMousePos();
+	mouseMove(pos);
+}
+
+void CSTimeBook::close() {
+	removeCaseFeatures();
+	removeFeature(_extraFeature);
+	removeFeature(_textFeature);
+	removeFeature(_bookFeature);
+	_pages.clear();
+
+	_vm->getView()->removeGroup(_baseId);
+	drawSmallBook();
+	_state = 0;
+}
+
+void CSTimeBook::removeFeature(Feature *&feature) {
+	if (!feature)
+		return;
+	_vm->getView()->removeFeature(feature, true);
+	feature = nullptr;
+}
+
+void CSTimeBook::removeCaseFeatures() {
+	for (uint i = 0; i < NUM_BOOK_TABS; i++)
+		removeFeature(_tabFeatures[i]);
+	removeFeature(_pictureFeatures[0]);
+	removeFeature(_pictureFeatures[1]);
+	removeFeature(_mapFeature);
+	removeFeature(_markerFeature);
+}
+
+void CSTimeBook::setupCase() {
+	removeCaseFeatures();
+
+	layoutText();
+	_currPage = 0;
+
+	uint32 flags = kFeatureSortStatic | kFeatureNewNoLoop;
+	for (uint i = 0; i < NUM_BOOK_TABS; i++) {
+		if (i >= _maxCase || i == (uint)_currCase - 1)
+			continue;
+		_tabFeatures[i] = _vm->getView()->installViewFeature(_baseId + 6 + i, flags, nullptr);
+	}
+	_tabFeatures[_currCase - 1] = _vm->getView()->installViewFeature(_baseId + 25 + _currCase, flags, nullptr);
+
+	updatePageFeatures();
+	_textChanged = true;
+}
+
+void CSTimeBook::layoutText() {
+	_pages.clear();
+	_pages.resize(1);
+
+	uint page = 0;
+	uint y = BOOK_FIRST_PAGE_TOP;
+
+	for (uint i = 0; i < BOOK_NUM_STRINGS; i++) {
+		CSTimeBookTextStyle style;
+		if (i == 0)
+			style = kCSTimeBookTextQuote;
+		else if (i % 2)
+			style = kCSTimeBookTextHeading;
+		else
+			style = kCSTimeBookTextBody;
+		const Graphics::Font &font = getFont(style);
+		uint height = font.getFontHeight();
+
+		Common::SeekableReadStream *stream = _vm->getResource(ID_STRI, 1000 + _currCase * 100 + i);
+		Common::String text = readString(stream);
+		delete stream;
+
+		// A page break ends the section's page.
+		bool pageBreak = false;
+		size_t breakPos = text.findFirstOf(BOOK_PAGE_BREAK);
+		if (breakPos != Common::String::npos) {
+			text = Common::String(text.c_str(), breakPos);
+			pageBreak = true;
+		}
+
+		// Each line break ends a line, and a final one doesn't start another.
+		Common::Array<Common::String> lines;
+		Common::String paragraph;
+		for (uint j = 0; j <= text.size(); j++) {
+			if (j < text.size() && text[j] == '\r')
+				continue;
+			if (j < text.size() && text[j] != '\n') {
+				paragraph += text[j];
+				continue;
+			}
+			if (j == text.size() && paragraph.empty())
+				break;
+			if (paragraph.empty())
+				lines.push_back(paragraph);
+			else
+				font.wordWrapText(paragraph, BOOK_PAGE_WIDTH, lines);
+			paragraph.clear();
+		}
+
+		for (uint j = 0; j < lines.size(); j++) {
+			if (y + height > BOOK_PAGE_HEIGHT) {
+				page++;
+				_pages.resize(page + 1);
+				y = BOOK_PAGE_TOP;
+			}
+			CSTimeBookLine line;
+			line.text = lines[j];
+			line.y = y;
+			line.style = style;
+			_pages[page].push_back(line);
+			y += height;
+		}
+
+		if (pageBreak)
+			y = BOOK_PAGE_HEIGHT;
+		if (i + 1 < BOOK_NUM_STRINGS && BOOK_PAGE_HEIGHT - y < BOOK_MIN_SECTION_SPACE) {
+			page++;
+			_pages.resize(page + 1);
+			y = BOOK_PAGE_TOP;
+		}
+	}
+
+	// Drop a page started for text that never came.
+	if (_pages.size() > 1 && _pages.back().empty())
+		_pages.pop_back();
+
+	// The second picture takes the left page of the next spread, and the map its right page.
+	uint lastTextPage = _pages.size() - 1;
+	_picturePage = ((lastTextPage + 2) / 2) * 2;
+	_mapPage = _picturePage + 1;
+	_pageCount = _mapPage + 1;
+}
+
+void CSTimeBook::updatePageFeatures() {
+	uint32 flags = kFeatureSortStatic | kFeatureNewNoLoop;
+
+	if (_currPage == 0) {
+		if (!_pictureFeatures[0])
+			_pictureFeatures[0] = _vm->getView()->installViewFeature(_baseId + 44 + _currCase * 2, flags, nullptr);
+	} else {
+		removeFeature(_pictureFeatures[0]);
+	}
+
+	if (_currPage == _picturePage && _currCase != 20) {
+		if (!_pictureFeatures[1])
+			_pictureFeatures[1] = _vm->getView()->installViewFeature(_baseId + 45 + _currCase * 2, flags, nullptr);
+	} else {
+		removeFeature(_pictureFeatures[1]);
+	}
+
+	if (_currPage + 1 == _mapPage) {
+		if (!_mapFeature)
+			_mapFeature = _vm->getView()->installViewFeature(_baseId + 86, flags, nullptr);
+		if (!_markerFeature) {
+			Common::Point pos(kBookMapMarkerPos[_currCase - 1][0], kBookMapMarkerPos[_currCase - 1][1]);
+			_markerFeature = _vm->getView()->installViewFeature(_baseId + 87, flags, &pos);
+		}
+	} else {
+		removeFeature(_mapFeature);
+		removeFeature(_markerFeature);
+	}
+}
+
+void CSTimeBook::turnToPage(uint page) {
+	_currPage = page;
+	updatePageFeatures();
+	_bookFeature->resetFeature(false, nullptr, 0);
+	_textChanged = true;
+}
+
+int CSTimeBook::getControlAt(const Common::Point &pos) {
+	bool inTabStrip = bookRectContains(kBookTabStripRect, pos);
+	if (bookRectContains(kBookPrevRect, pos) && !inTabStrip) {
+		if (_currPage != 0)
+			return kBookControlPrev;
+	} else if (bookRectContains(kBookNextRect, pos) && !inTabStrip) {
+		if (_currPage + 2 < _pageCount)
+			return kBookControlNext;
+	} else {
+		for (uint i = 0; i < NUM_BOOK_TABS; i++)
+			if (bookRectContains(kBookTabRects[i], pos) && i + 1 <= _maxCase)
+				return i;
+	}
+
+	return kBookControlNone;
+}
+
+void CSTimeBook::mouseDown(Common::Point &pos) {
+	_vm->getInterface()->cursorSetShape(getControlAt(pos) != kBookControlNone ? 5 : 4);
+}
+
+void CSTimeBook::mouseMove(Common::Point &pos) {
+	bool overControl = getControlAt(pos) != kBookControlNone;
+	bool mouseIsDown = _vm->getEventManager()->getButtonState() & 1;
+
+	if (_overControl && !overControl) {
+		_vm->getInterface()->cursorSetShape(mouseIsDown ? 4 : 1);
+		_overControl = false;
+	}
+
+	if (overControl) {
+		_vm->getInterface()->cursorSetShape(mouseIsDown ? 5 : 2);
+		_overControl = true;
+	}
+}
+
+void CSTimeBook::mouseUp(Common::Point &pos) {
+	_vm->getInterface()->cursorChangeShape(1);
+
+	if (!bookRectContains(kBookRect, pos)) {
+		close();
+		return;
+	}
+
+	int control = getControlAt(pos);
+	if (control == kBookControlPrev) {
+		turnToPage(_currPage - 2);
+	} else if (control == kBookControlNext) {
+		turnToPage(_currPage + 2);
+	} else if (control >= 0) {
+		_currCase = control + 1;
+		setupCase();
+		_bookFeature->resetFeature(false, nullptr, 0);
+	}
+
+	mouseMove(pos);
+}
+
+bool CSTimeBook::checkTextChanged() {
+	bool changed = _textChanged;
+	_textChanged = false;
+	return changed;
+}
+
+void CSTimeBook::drawText() {
+	Graphics::Surface *screen = _vm->_system->lockScreen();
+
+	for (uint side = 0; side < 2; side++) {
+		uint page = _currPage + side;
+		if (page >= _pages.size())
+			continue;
+
+		int x = side ? BOOK_RIGHT_PAGE_LEFT : BOOK_TEXT_LEFT;
+		for (uint i = 0; i < _pages[page].size(); i++) {
+			const CSTimeBookLine &line = _pages[page][i];
+			Graphics::TextAlign align = (line.style == kCSTimeBookTextBody) ? Graphics::kTextAlignLeft : Graphics::kTextAlignCenter;
+			getFont(line.style).drawString(screen, line.text, x, BOOK_TEXT_TOP + line.y, BOOK_PAGE_WIDTH, BOOK_TEXT_COLOR, align);
+		}
+	}
+
+	// Page numbers, at the top of both pages (except the first).
+	const Graphics::Font &font = getFont(kCSTimeBookTextQuote);
+	int width = BOOK_RIGHT_PAGE_LEFT + BOOK_PAGE_WIDTH - BOOK_TEXT_LEFT;
+	if (_currPage != 0) {
+		Common::String text = Common::String::format("%d of %d", _currPage + 1, _pageCount);
+		font.drawString(screen, text, BOOK_TEXT_LEFT, BOOK_TEXT_TOP, width, BOOK_TEXT_COLOR, Graphics::kTextAlignLeft);
+	}
+	Common::String text = Common::String::format("%d of %d", _currPage + 2, _pageCount);
+	font.drawString(screen, text, BOOK_TEXT_LEFT, BOOK_TEXT_TOP, width, BOOK_TEXT_COLOR, Graphics::kTextAlignRight);
+
+	_vm->_system->unlockScreen();
 }
 
 CSTimeCarmenNote::CSTimeCarmenNote(MohawkEngine_CSTime *vm) : _vm(vm) {
@@ -1398,8 +2109,52 @@ void CSTimeCarmenNote::drawBigNote() {
 	if (_feature)
 		_vm->getView()->removeFeature(_feature, true);
 	_feature = _vm->getView()->installViewFeature(id, kFeatureSortStatic | kFeatureNewNoLoop, nullptr);
-	// FIXME: attach note drawing proc
+	_feature->_drawProc = (Module::FeatureProc)&CSTimeModule::noteTextDrawProc;
 	_state = 2;
+}
+
+// Where each slot's text goes on the big note (0x4cfa70 in TIME32.EXE).
+static const Common::Rect kNoteTextRects[NUM_NOTE_PIECES] = {
+	Common::Rect(215, 20, 457, 98),
+	Common::Rect(220, 157, 457, 271),
+	Common::Rect(215, 314, 457, 394)
+};
+
+#define NOTE_TEXT_COLOR 241
+
+void CSTimeCarmenNote::drawBigNoteText() {
+	const Graphics::Font &font = _vm->getInterface()->getNormalFont();
+	int height = font.getFontHeight();
+
+	Graphics::Surface *screen = _vm->_system->lockScreen();
+
+	for (uint i = 0; i < NUM_NOTE_PIECES; i++) {
+		if (_pieces[i] == 0xffff)
+			continue;
+
+		// The text goes by slot, not by piece, as the art does: the note
+		// fills from the top in the order the pieces were found (as in the
+		// original's draw proc, 0x437e10 in TIME32.EXE). Case 19 has only
+		// the first string.
+		uint16 id = 8000 + i;
+		if (!_vm->hasResource(ID_STRI, id))
+			continue;
+		Common::SeekableReadStream *stream = _vm->getResource(ID_STRI, id);
+		Common::String text = readString(stream);
+		delete stream;
+
+		const Common::Rect &rect = kNoteTextRects[i];
+		Common::Array<Common::String> lines;
+		font.wordWrapText(text, rect.width(), lines);
+
+		// Centred both ways in the slot's rect, and clipped to it.
+		Graphics::Surface area = screen->getSubArea(rect);
+		int y = rect.height() / 2 - (int)lines.size() * height / 2;
+		for (uint j = 0; j < lines.size(); j++)
+			font.drawString(&area, lines[j], 0, y + j * height, rect.width(), NOTE_TEXT_COLOR, Graphics::kTextAlignCenter);
+	}
+
+	_vm->_system->unlockScreen();
 }
 
 void CSTimeCarmenNote::closeNote() {

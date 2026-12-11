@@ -450,11 +450,18 @@ bool RivenOptionsWidget::save() {
 #endif
 
 MohawkDefaultOptionsWidget::MohawkDefaultOptionsWidget(GuiObject *boss, const Common::String &name, const Common::String &domain) :
-	OptionsContainerWidget(boss, name, "MohawkEngineOptionsDialog", domain) {
+	OptionsContainerWidget(boss, name, "MohawkEngineOptionsDialog", domain),
+	_clickToPickUpCheckbox(nullptr) {
 
 	_audioPopFixCheckbox = new GUI::CheckboxWidget(widgetsBoss(), "MohawkEngineOptionsDialog.AudioDiscontinuityFix",
 		_("Fix audio pops/clicks"),
 		_("Reduces audible pops at the end of some sound effects (Non Myst/Riven only)."));
+
+	if (ConfMan.get("gameid", domain) == "cstime") {
+		_clickToPickUpCheckbox = new GUI::CheckboxWidget(widgetsBoss(), "MohawkEngineOptionsDialog.ClickToPickUp",
+			_("Click to pick up and drop items"),
+			_("Click an item to pick it up and click again to drop it, instead of holding the mouse button down while dragging it."));
+	}
 }
 
 MohawkDefaultOptionsWidget::~MohawkDefaultOptionsWidget() {
@@ -465,16 +472,24 @@ void MohawkDefaultOptionsWidget::defineLayout(GUI::ThemeEval &layouts, const Com
 		.addLayout(GUI::ThemeLayout::kLayoutVertical)
 			.addPadding(0, 0, 0, 0)
 			.addWidget("AudioDiscontinuityFix", "Checkbox")
+			.addWidget("ClickToPickUp", "Checkbox")
 		.closeLayout()
 	.closeDialog();
 }
 
 void MohawkDefaultOptionsWidget::load() {
 	_audioPopFixCheckbox->setState(ConfMan.getBool("fix_audio_pops", _domain));
+
+	if (_clickToPickUpCheckbox)
+		_clickToPickUpCheckbox->setState(ConfMan.getBool("click_to_pick_up", _domain));
 }
 
 bool MohawkDefaultOptionsWidget::save() {
 	ConfMan.setBool("fix_audio_pops", _audioPopFixCheckbox->getState(), _domain);
+
+	if (_clickToPickUpCheckbox)
+		ConfMan.setBool("click_to_pick_up", _clickToPickUpCheckbox->getState(), _domain);
+
 	return true;
 }
 

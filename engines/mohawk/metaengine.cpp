@@ -277,6 +277,11 @@ Common::KeymapArray MohawkMetaEngine::initKeymaps(const char *target) const {
 		return Mohawk::MohawkEngine_Riven::initKeymaps(target);
 	}
 #endif
+#ifdef ENABLE_CSTIME
+	if (gameId == "cstime") {
+		return Mohawk::MohawkEngine_CSTime::initKeymaps(target);
+	}
+#endif
 
 	// Every other game this engine runs is a Living Books game.
 	if (gameId != "cstime")
@@ -340,6 +345,10 @@ void MohawkMetaEngine::registerDefaultSettings(const Common::String &target) con
 
 	// Rest of the Mohawk games.
 	ConfMan.registerDefault("fix_audio_pops", true);
+
+	// A port for a device without a mouse may already have turned this on.
+	if (gameId == "cstime" && !ConfMan.hasDefault("click_to_pick_up"))
+		ConfMan.registerDefault("click_to_pick_up", false);
 
 	if (!ConfMan.hasKey("fix_audio_pops", target)) {
 		ConfMan.setBool("fix_audio_pops", true, target);

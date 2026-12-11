@@ -25,6 +25,10 @@
 #include "mohawk/cstime.h"
 #include "graphics/fonts/winfont.h"
 
+namespace Graphics {
+struct Surface;
+}
+
 namespace Mohawk {
 
 struct CSTimeHelpQaR {
@@ -105,6 +109,7 @@ public:
 	bool isItemDisplayed(uint16 id);
 	uint16 getDisplayedNum(uint id) { return _displayedItems[id]; }
 	uint16 getLastDisplayedClicked() { return getDisplayedNum(_draggedItem); }
+	uint getLastSlotClicked() { return _draggedItem; }
 
 	void setState(uint state) { _state = state; }
 	uint getState() { return _state; }
@@ -122,6 +127,19 @@ protected:
 	uint16 _displayedItems[MAX_DISPLAYED_ITEMS];
 };
 
+enum CSTimeBookTextStyle {
+	kCSTimeBookTextQuote,
+	kCSTimeBookTextHeading,
+	kCSTimeBookTextBody
+};
+
+struct CSTimeBookLine {
+	Common::String text;
+	uint16 y;
+	CSTimeBookTextStyle style;
+};
+
+#define NUM_BOOK_TABS 20
 class CSTimeBook {
 public:
 	CSTimeBook(MohawkEngine_CSTime *vm);
@@ -132,11 +150,50 @@ public:
 
 	void drawSmallBook();
 
+	void open();
+	void close();
+
+	void mouseDown(Common::Point &pos);
+	void mouseMove(Common::Point &pos);
+	void mouseUp(Common::Point &pos);
+
+	bool checkTextChanged();
+	void drawText();
+
 protected:
 	MohawkEngine_CSTime *_vm;
 
 	uint _state;
 	Feature *_smallBookFeature;
+
+	bool _resourcesLoaded;
+	Graphics::WinFont _quoteFont, _headingFont;
+
+	uint16 _baseId;
+	uint16 _currCase, _maxCase;
+	uint _currPage, _picturePage, _mapPage, _pageCount;
+	Common::Array<Common::Array<CSTimeBookLine> > _pages;
+	bool _textChanged;
+	bool _overControl;
+
+	Feature *_bookFeature;
+	Feature *_textFeature;
+	Feature *_extraFeature;
+	Feature *_tabFeatures[NUM_BOOK_TABS];
+	Feature *_pictureFeatures[2];
+	Feature *_mapFeature;
+	Feature *_markerFeature;
+
+	void loadResources();
+	void setupCase();
+	void layoutText();
+	void updatePageFeatures();
+	void removeCaseFeatures();
+	void removeFeature(Feature *&feature);
+	void turnToPage(uint page);
+	int getControlAt(const Common::Point &pos);
+
+	const Graphics::Font &getFont(CSTimeBookTextStyle style) const;
 };
 
 #define NUM_NOTE_PIECES 3
@@ -153,6 +210,7 @@ public:
 	void addPiece(uint16 piece, uint16 speech);
 	void drawSmallNote();
 	void drawBigNote();
+	void drawBigNoteText();
 	void closeNote();
 
 protected:
@@ -212,8 +270,11 @@ public:
 	uint16 getDraggedNum() { return _draggedItem; }
 	Common::Point getGrabPoint() { return _grabPoint; }
 	bool grabbedFromInventory();
+	uint16 findDropHotspot(const Common::Point &pos);
 
 	void dropItemInInventory(uint16 id);
+
+	void drawTorchLight(Feature *feature);
 
 	CSTimeInterfaceState getState() { return _state; }
 	void setState(CSTimeInterfaceState state) { _state = state; }
@@ -263,6 +324,30 @@ protected:
 
 	uint16 _draggedItem;
 	Common::Point _grabPoint;
+
+	// The click to pick up option: whether it's on for this drag, so that the
+	// drop is forgiving, whether the item was picked up by a click, and when.
+	bool _forgivingDrop;
+	bool _clickCarry;
+	uint32 _clickCarryTime;
+	// The scene and hotspot the item being dragged came from (0xffff for none).
+	uint _dragSceneId;
+	uint16 _dragHotspot;
+
+	bool startClickCarry();
+	bool keepClickCarry(const Common::Point &pos);
+	bool isOverDragOrigin(const Common::Point &pos);
+	Common::Point getDraggedItemBase(const Common::Point &pos);
+
+	void debugDrop(const Common::Point &pos, uint16 invHotspot, const char *result);
+
+	void startTorchLight(Feature *feature);
+	void stopTorchLight();
+
+	// The lit torch in case 1's dark tomb: the lit background, and where the
+	// light sits relative to the torch's position.
+	Graphics::Surface *_torchLitBackground;
+	Common::Point _torchLightOffset;
 
 	Graphics::WinFont _normalFont, _dialogFont, _rolloverFont;
 

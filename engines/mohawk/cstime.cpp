@@ -28,12 +28,17 @@
 #include "mohawk/cursors.h"
 #include "mohawk/video.h"
 
+#include "backends/keymapper/action.h"
+#include "backends/keymapper/keymap.h"
+#include "backends/keymapper/standard-actions.h"
+
 #include "common/config-manager.h"
 #include "common/error.h"
 #include "common/events.h"
 #include "common/fs.h"
 #include "common/textconsole.h"
 #include "common/system.h"
+#include "common/translation.h"
 
 namespace Mohawk {
 
@@ -58,6 +63,7 @@ MohawkEngine_CSTime::MohawkEngine_CSTime(OSystem *syst, const MohawkGameDescript
 	_interface = 0;
 	_view = 0;
 	_needsUpdate = false;
+	_showHotspots = false;
 	_case = 0;
 	_nextSceneId = 1;
 }
@@ -69,6 +75,47 @@ MohawkEngine_CSTime::~MohawkEngine_CSTime() {
 	delete _video;
 	delete _gfx;
 	delete _rnd;
+}
+
+Common::KeymapArray MohawkEngine_CSTime::initKeymaps(const char *target) {
+	using namespace Common;
+
+	Keymap *engineKeyMap = new Keymap(Keymap::kKeymapTypeGame, "cstime", "Where in Time is Carmen Sandiego?");
+
+	engineKeyMap->setPartialMatchAllowed(false);
+
+	// The game reads only the mouse buttons and the space bar. No direction
+	// is bound, so a gamepad's or a TV remote's D-pad moves the virtual mouse.
+	Action *act;
+
+	act = new Action(kStandardActionLeftClick, _("Left click"));
+	act->setLeftClickEvent();
+	act->addDefaultInputMapping("MOUSE_LEFT");
+	act->addDefaultInputMapping("JOY_A");
+	// The D-pad's center button, a TV remote's OK.
+	act->addDefaultInputMapping("JOY_CENTER");
+	engineKeyMap->addAction(act);
+
+	act = new Action(kStandardActionRightClick, _("Right click"));
+	act->setRightClickEvent();
+	act->addDefaultInputMapping("MOUSE_RIGHT");
+	act->addDefaultInputMapping("JOY_B");
+	engineKeyMap->addAction(act);
+
+	// The original cuts a speech line short with a right click, so Skip
+	// sends one.
+	act = new Action(kStandardActionSkip, _("Skip"));
+	act->setRightClickEvent();
+	act->addDefaultInputMapping("ESCAPE");
+	act->addDefaultInputMapping("JOY_Y");
+	engineKeyMap->addAction(act);
+
+	act = new Action(kStandardActionPause, _("Pause"));
+	act->setKeyEvent(KeyState(KEYCODE_SPACE, ' '));
+	act->addDefaultInputMapping("SPACE");
+	engineKeyMap->addAction(act);
+
+	return Keymap::arrayOf(engineKeyMap);
 }
 
 Common::Error MohawkEngine_CSTime::run() {
@@ -238,6 +285,19 @@ void MohawkEngine_CSTime::nextScene() {
 	// TODO: maybe startMusic();
 }
 
+void MohawkEngine_CSTime::endCase() {
+	// The original (app state 0x19 at 0x450db5 in the Windows TIME32.EXE)
+	// fades to black here, marks the case as solved in the player's record
+	// and saves it, then shows the time tunnel, which asks whether to go on
+	// to the next case. None of that exists yet.
+	// TODO: fade to black
+	// TODO: mark the case as solved and save the player's record
+	// TODO: the time tunnel, and the next case
+	warning("end of case %d: the time tunnel isn't implemented yet", _case->getId());
+	_events.clear();
+	quitGame();
+}
+
 void MohawkEngine_CSTime::loadResourceFile(const Common::Path &name) {
 	MohawkArchive *archive = new MohawkArchive();
 	if (!archive->openFile(name.append(".mhk")))
@@ -325,6 +385,27 @@ void MohawkEngine_CSTime::eventIdle() {
 			default:
 				done = true;
 				break;
+			}
+			break;
+
+		case kCSTimeEventEndOfCase:
+			// This is like kCSTimeEventCharPlayNIS, but once the NIS is done,
+			// the case ends instead of the character going back to its ambients
+			// (0x42d21c in the Windows TIME32.EXE).
+			if (_NISRunning) {
+				CSTimeChar *chr = _case->getCurrScene()->getChar(event.param1);
+				if (chr->NISIsDone()) {
+					chr->removeNIS();
+					_NISRunning = false;
+					_events.pop_front();
+					processEvent = false;
+					done = true;
+					endCase();
+				} else {
+					done = true;
+				}
+			} else {
+				advanceQueue = false;
 			}
 			break;
 
@@ -543,6 +624,12 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 		_case->getCurrScene()->getChar(event.param1)->_unknown2 = 0;
 		break;
 
+	case kCSTimeEventRemoveChar:
+		// The original only removes the character's talk and rest features
+		// here (0x4289f9 in the Windows TIME32.EXE), leaving its ambients.
+		_case->getCurrScene()->getChar(event.param1)->removeChr();
+		break;
+
 	case kCSTimeEventWait:
 		warning("ignoring wait");
 		// FIXME
@@ -590,6 +677,14 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 			_interface->closeBubble();
 			break;
 		}
+		break;
+
+	case kCSTimeEventEndOfCase:
+		// param1 is the character and param2 its NIS, as for kCSTimeEventCharPlayNIS.
+		// eventIdle() ends the case once the NIS is done.
+		_interface->clearTextLine();
+		_case->getCurrScene()->getChar(event.param1)->playNIS(event.param2);
+		_NISRunning = true;
 		break;
 
 	case kCSTimeEventInitScene:

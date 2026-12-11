@@ -134,12 +134,15 @@ public:
 	MohawkEngine_CSTime(OSystem *syst, const MohawkGameDescription *gamedesc);
 	~MohawkEngine_CSTime() override;
 
+	static Common::Array<Common::Keymap *> initKeymaps(const char *target);
+
 	Common::RandomSource *_rnd;
 
 	VideoManager *_video;
 	Sound *_sound;
 	CSTimeGraphics *_gfx;
 	bool _needsUpdate;
+	bool _showHotspots;
 
 	CSTimeView *getView() { return _view; }
 	CSTimeCase *getCase() { return _case; }
@@ -168,6 +171,7 @@ private:
 
 	void initCase();
 	void nextScene();
+	void endCase();
 	void update();
 
 	uint16 _nextSceneId;

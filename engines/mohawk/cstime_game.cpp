@@ -77,6 +77,33 @@ bool Region::containsPoint(Common::Point &pos) const {
 	return false;
 }
 
+uint Region::getSquareDistance(const Common::Point &pos) const {
+	uint best = 0xffffffff;
+
+	for (uint i = 0; i < _rects.size(); i++) {
+		const Common::Rect &rect = _rects[i];
+		if (rect.isEmpty())
+			continue;
+
+		// The right and bottom edges are exclusive.
+		int dx = 0, dy = 0;
+		if (pos.x < rect.left)
+			dx = rect.left - pos.x;
+		else if (pos.x >= rect.right)
+			dx = pos.x - rect.right + 1;
+		if (pos.y < rect.top)
+			dy = rect.top - pos.y;
+		else if (pos.y >= rect.bottom)
+			dy = pos.y - rect.bottom + 1;
+
+		uint dist = dx * dx + dy * dy;
+		if (dist < best)
+			best = dist;
+	}
+
+	return best;
+}
+
 CSTimeChar::CSTimeChar(MohawkEngine_CSTime *vm, CSTimeScene *scene, uint id) : _vm(vm), _scene(scene), _id(id) {
 	_resting = true;
 	_flappingState = 0xffff;
@@ -959,61 +986,44 @@ void CSTimeScene::mouseMove(Common::Point &pos) {
 	if (_vm->getInterface()->getState() == kCSTimeInterfaceStateDragStart) {
 		Common::Point grabPoint = _vm->getInterface()->getGrabPoint();
 		if (mouseIsDown && (abs(grabPoint.x - pos.x) > 2 || abs(grabPoint.y - pos.y) > 2)) {
-			if (_vm->getInterface()->grabbedFromInventory()) {
+			if (_vm->getInterface()->grabbedFromInventory())
 				_vm->getInterface()->startDragging(_vm->getInterface()->getInventoryDisplay()->getLastDisplayedClicked());
-			} else {
-				CSTimeHotspot &hotspot = _hotspots[_currHotspot];
-				if (_vm->_haveInvItem[hotspot.invObjId]) {
-					_vm->getInterface()->setState(kCSTimeInterfaceStateNormal);
-				} else {
-					// FIXME: special-casing for cases 9, 13, 15, 18 19
-
-					CSTimeInventoryObject *invObj = _vm->getCase()->_inventoryObjs[hotspot.invObjId];
-					if (invObj->feature)
-						error("Inventory object already had feature when dragging from scene");
-					uint16 id = 9000 + (invObj->id - 1);
-					// FIXME: 0x2000 is set! help?
-					uint32 flags = kFeatureNewNoLoop | 0x2000;
-					invObj->feature = _vm->getView()->installViewFeature(id, flags, &grabPoint);
-					invObj->featureDisabled = false;
-					_vm->getInterface()->startDragging(hotspot.invObjId);
-				}
-			}
+			else
+				startDraggingFromCurrentHotspot();
 		}
 	}
 
-	for (uint i = 0; i < _hotspots.size(); i++) {
-		CSTimeHotspot &hotspot = _hotspots[i];
-		if (hotspot.state != 1)
-			continue;
-		if (!hotspot.region.containsPoint(pos))
-			continue;
-
-		if (_vm->getInterface()->getState() == kCSTimeInterfaceStateDragging) {
-			// Only show a hotspot here if the dragged object can be dropped onto it.
-			CSTimeInventoryObject *invObj = _vm->getCase()->_inventoryObjs[_vm->getInterface()->getDraggedNum()];
-			bool showText = false;
-			for (uint j = 0; j < invObj->hotspots.size(); j++) {
-				if (invObj->hotspots[j].sceneId != _id)
-					continue;
-				if (invObj->hotspots[j].hotspotId != i)
-					continue;
-				showText = true;
-			}
-			if (!showText)
+	if (_vm->getInterface()->getState() == kCSTimeInterfaceStateDragging) {
+		// Only show a hotspot here if the dragged object would be dropped onto it.
+		CSTimeInventoryObject *invObj = _vm->getCase()->_inventoryObjs[_vm->getInterface()->getDraggedNum()];
+		uint16 invHotspot = _vm->getInterface()->findDropHotspot(pos);
+		if (invHotspot != 0xffff) {
+			uint id = invObj->hotspots[invHotspot].hotspotId;
+			if (id != _hoverHotspot)
+				_vm->getInterface()->clearTextLine();
+			cursorOverHotspot(id);
+			_hoverHotspot = id;
+			return;
+		}
+	} else {
+		for (uint i = 0; i < _hotspots.size(); i++) {
+			CSTimeHotspot &hotspot = _hotspots[i];
+			if (hotspot.state != 1)
 				continue;
-		} else {
+			if (!hotspot.region.containsPoint(pos))
+				continue;
+
 			// If we're not dragging but the mouse is down, ignore all hotspots
 			// except the one which was clicked on.
 			if (mouseIsDown && (i != _currHotspot))
 				continue;
-		}
 
-		if (i != _hoverHotspot)
-			_vm->getInterface()->clearTextLine();
-		cursorOverHotspot(i);
-		_hoverHotspot = i;
-		return;
+			if (i != _hoverHotspot)
+				_vm->getInterface()->clearTextLine();
+			cursorOverHotspot(i);
+			_hoverHotspot = i;
+			return;
+		}
 	}
 
 	if (_vm->getInterface()->getState() != kCSTimeInterfaceStateDragging) {
@@ -1055,6 +1065,82 @@ void CSTimeScene::mouseMove(Common::Point &pos) {
 	}
 
 	_hoverHotspot = 0xffff;
+}
+
+void CSTimeScene::startDraggingFromCurrentHotspot() {
+	CSTimeHotspot &hotspot = _hotspots[_currHotspot];
+	if (_vm->_haveInvItem[hotspot.invObjId]) {
+		_vm->getInterface()->setState(kCSTimeInterfaceStateNormal);
+		return;
+	}
+
+	// FIXME: special-casing for cases 9, 13, 15, 18 19
+
+	Common::Point grabPoint = _vm->getInterface()->getGrabPoint();
+	CSTimeInventoryObject *invObj = _vm->getCase()->_inventoryObjs[hotspot.invObjId];
+	if (invObj->feature)
+		error("Inventory object already had feature when dragging from scene");
+	uint16 id = 9000 + (invObj->id - 1);
+	// FIXME: 0x2000 is set! help?
+	uint32 flags = kFeatureNewNoLoop | 0x2000;
+	invObj->feature = _vm->getView()->installViewFeature(id, flags, &grabPoint);
+	invObj->featureDisabled = false;
+	_vm->getInterface()->startDragging(hotspot.invObjId);
+}
+
+uint16 CSTimeScene::findDropHotspot(const CSTimeInventoryObject *invObj, const Common::Point &pos) {
+	// The entry in the item's list of places for the place it would be
+	// dropped on at pos, if any: of the active hotspots under pos which the
+	// item lists for this scene, the one with the lowest id.
+	Common::Point point = pos;
+	uint16 found = 0xffff;
+	for (uint i = 0; i < _hotspots.size(); i++) {
+		if (_hotspots[i].state != 1)
+			continue;
+		if (!_hotspots[i].region.containsPoint(point))
+			continue;
+		for (uint j = 0; j < invObj->hotspots.size(); j++) {
+			if (invObj->hotspots[j].sceneId != _id)
+				continue;
+			if (invObj->hotspots[j].hotspotId != i)
+				continue;
+			if (found != 0xffff && invObj->hotspots[found].hotspotId < invObj->hotspots[j].hotspotId)
+				continue;
+			found = j;
+		}
+	}
+
+	return found;
+}
+
+uint16 CSTimeScene::findNearestDropHotspot(const CSTimeInventoryObject *invObj, const Common::Point &pos, uint &squareDistance) {
+	// The entry in the item's list of places for the active place in this
+	// scene nearest to pos (the lowest hotspot id on a tie), and the square
+	// of its distance in pixels. The inventory (0xffff) and a drop on nothing
+	// (0xfffe) aren't places in the scene.
+	uint16 found = 0xffff;
+	squareDistance = 0xffffffff;
+	for (uint j = 0; j < invObj->hotspots.size(); j++) {
+		const CSTimeInventoryHotspot &invHotspot = invObj->hotspots[j];
+		if (invHotspot.sceneId != _id)
+			continue;
+		if (invHotspot.hotspotId >= _hotspots.size())
+			continue;
+		if (_hotspots[invHotspot.hotspotId].state != 1)
+			continue;
+
+		uint dist = _hotspots[invHotspot.hotspotId].region.getSquareDistance(pos);
+		if (found != 0xffff) {
+			if (dist > squareDistance)
+				continue;
+			if (dist == squareDistance && invObj->hotspots[found].hotspotId < invHotspot.hotspotId)
+				continue;
+		}
+		found = j;
+		squareDistance = dist;
+	}
+
+	return found;
 }
 
 void CSTimeScene::mouseUp(Common::Point &pos) {
@@ -1149,7 +1235,9 @@ void CSTimeScene::cursorOverHotspot(uint id) {
 			else
 				_vm->getInterface()->cursorSetShape(5);
 		}
-	} else {
+	} else if (_vm->getInterface()->getState() != kCSTimeInterfaceStateDragging) {
+		// An item can be carried with the button up (the click to pick up
+		// option); it keeps the dragging cursor.
 		if (hotspot.cursor == 2)
 			_vm->getInterface()->cursorSetShape(13);
 		else if (_vm->getInterface()->cursorGetShape() != 8 && _vm->getInterface()->cursorGetShape() != 11)

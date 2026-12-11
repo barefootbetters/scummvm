@@ -29,6 +29,8 @@
 #include "common/system.h"
 #include "common/textconsole.h"
 
+#include "graphics/cursorman.h"
+
 namespace Mohawk {
 
 CSTimeView::CSTimeView(MohawkEngine_CSTime *vm) : View(vm) {
@@ -193,10 +195,15 @@ void CSTimeView::setBitmapCursor(uint16 id) {
 		return;
 
 	if (!id) {
-		_vm->_cursor->showCursor();
+		_vm->_cursor->setDefaultCursor();
 	} else {
-		_vm->_cursor->hideCursor();
+		// The pointer is drawn with the scene, in cursorDrawProc. Keep the
+		// system's one shown but empty, rather than hidden, as the game still
+		// has a pointer.
+		static const byte emptyCursor = 0;
+		CursorMan.replaceCursor(&emptyCursor, 1, 1, 0, 0, 0);
 	}
+	_vm->_cursor->showCursor();
 
 	_bitmapCursorId = id;
 }
@@ -220,8 +227,10 @@ void CSTimeView::dragFeature(NewFeature *feature, Common::Point pos, uint mode, 
 }
 
 void CSTimeView::finishDraw() {
-	// TODO: This is a kinda stupid hack, here just for debugging.
-	((MohawkEngine_CSTime *)_vm)->getCase()->getCurrScene()->drawHotspots();
+	// Debug: Show hotspot rects
+	MohawkEngine_CSTime *vm = (MohawkEngine_CSTime *)_vm;
+	if (vm->_showHotspots)
+		vm->getCase()->getCurrScene()->drawHotspots();
 }
 
 CSTimeModule::CSTimeModule(MohawkEngine_CSTime *vm) : _vm(vm) {
@@ -517,7 +526,9 @@ void CSTimeModule::rolloverTextMoveProc(Feature *feature) {
 }
 
 void CSTimeModule::rolloverTextDrawProc(Feature *feature) {
-	// TODO: if timeBook->getState() is 2, return
+	if (_vm->getInterface()->getBook()->getState() == 2)
+		return;
+
 	const Common::String &text = _vm->getInterface()->getRolloverText();
 	if (!text.empty()) {
 		Common::Rect &rect = feature->_data.bounds;
@@ -525,7 +536,6 @@ void CSTimeModule::rolloverTextDrawProc(Feature *feature) {
 		_vm->getInterface()->getRolloverFont().drawString(screen, text, rect.left, rect.top, rect.width(), 32, Graphics::kTextAlignCenter);
 		g_system->unlockScreen();
 	}
-	// TODO: some special case about dragging in case 1, scene 4 (torch?)
 	// TODO: unset text changed flag
 }
 
@@ -567,6 +577,27 @@ void CSTimeModule::bubbleTextDrawProc(Feature *feature) {
 	for (uint i = 0; i < lines.size(); i++)
 		font.drawString(screen, lines[i], bounds.left, bounds.top + i*height, bounds.width(), 32, Graphics::kTextAlignCenter);
 	_vm->_system->unlockScreen();
+}
+
+void CSTimeModule::bookTextMoveProc(Feature *feature) {
+	if (_vm->getInterface()->getBook()->checkTextChanged())
+		feature->_dirty = true;
+}
+
+void CSTimeModule::bookTextDrawProc(Feature *feature) {
+	_vm->getInterface()->getBook()->drawText();
+}
+
+void CSTimeModule::noteTextDrawProc(Feature *feature) {
+	// Carmen's words go over the big note's art.
+	defaultDrawProc(feature);
+	_vm->getInterface()->getCarmenNote()->drawBigNoteText();
+}
+
+void CSTimeModule::torchDrawProc(Feature *feature) {
+	// The light goes under the torch.
+	_vm->getInterface()->drawTorchLight(feature);
+	defaultDrawProc(feature);
 }
 
 } // End of namespace Mohawk

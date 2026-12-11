@@ -833,6 +833,7 @@ CSTimeConsole::CSTimeConsole(MohawkEngine_CSTime *vm) : GUI::Debugger(), _vm(vm)
 	registerCmd("changeScene",			WRAP_METHOD(CSTimeConsole, Cmd_ChangeScene));
 	registerCmd("caseVariable",			WRAP_METHOD(CSTimeConsole, Cmd_CaseVariable));
 	registerCmd("invItem",			WRAP_METHOD(CSTimeConsole, Cmd_InvItem));
+	registerVar("show_hotspots",		&_vm->_showHotspots);
 }
 
 CSTimeConsole::~CSTimeConsole() {

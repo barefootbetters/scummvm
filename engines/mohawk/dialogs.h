@@ -157,6 +157,7 @@ private:
 	void defineLayout(GUI::ThemeEval &layouts, const Common::String &layoutName, const Common::String &overlayedLayout) const override;
 
 	GUI::CheckboxWidget *_audioPopFixCheckbox;
+	GUI::CheckboxWidget *_clickToPickUpCheckbox;
 };
 
 } // End of namespace Mohawk
