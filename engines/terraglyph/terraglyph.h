@@ -22,6 +22,7 @@
 #ifndef TERRAGLYPH_H
 #define TERRAGLYPH_H
 
+#include "audio/mixer.h"
 #include "common/scummsys.h"
 #include "common/array.h"
 #include "common/error.h"
@@ -47,6 +48,7 @@ class ArtArchive;
 class Inventory;
 class MmfwArchive;
 class MmfwPictures;
+class MmfwSounds;
 class Music;
 class RoomClass;
 class Room;
@@ -68,6 +70,8 @@ private:
 	ArtArchive *_art;
 	Common::Array<MmfwArchive *> _mmfw; // Gen 2 archives, by file name order
 	Common::Array<MmfwPictures *> _pictures; // those of them that hold pictures
+	Common::Array<MmfwSounds *> _sounds; // and those that hold sounds
+	Audio::SoundHandle _soundHandle; // the Gen 2 sound playSound() started
 	Common::Error runGen2();
 	Common::INIFile _objectIni;
 	Room *_currentRoom;
@@ -264,6 +268,16 @@ public:
 	 * after a warning, if it can't be decoded.
 	 */
 	bool showPicture(const MmfwPictures &pictures, uint index);
+
+	/** The sounds of an open Gen 2 archive, or nullptr */
+	const MmfwSounds *getSounds(const MmfwArchive *archive) const;
+
+	/**
+	 * Play a Gen 2 sound once, in place of the one before. Returns false,
+	 * after a warning, if it can't be decoded.
+	 */
+	bool playSound(const MmfwSounds &sounds, uint index);
+	void stopSound();
 
 	/**
 	 * Returns the Gen 1 sound files, or nullptr until run() opens them

@@ -57,7 +57,9 @@ MODULE_OBJS = \
 	magnet_room_check.o \
 	menu_rooms.o \
 	mmfw_archive.o \
+	mmfw_codec.o \
 	mmfw_picture.o \
+	mmfw_sound.o \
 	office_rooms.o \
 	passage_check.o \
 	passage_rooms.o \
