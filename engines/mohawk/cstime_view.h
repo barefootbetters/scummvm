@@ -73,6 +73,9 @@ public:
 	void installGroup(uint16 resourceId, uint size, uint count, bool regs, uint16 baseId);
 	void removeGroup(uint16 resourceId);
 
+	// Stop redrawing a scene's background, once the scene is gone.
+	void clearBackground() { _backgroundId = 0xffff; }
+
 	void loadBitmapCursors(uint16 baseId);
 	void setBitmapCursor(uint16 id);
 	uint16 getBitmapCursor() { return _bitmapCursorId; }
