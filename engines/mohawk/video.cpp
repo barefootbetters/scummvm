@@ -167,8 +167,10 @@ void VideoEntry::setVolume(int volume) {
 }
 
 VideoManager::VideoManager(MohawkEngine *vm) : _vm(vm) {
-	// Set dithering enabled, if required
-	_enableDither = (_vm->getGameType() == GType_MYST || _vm->getGameType() == GType_MAKINGOF) && !_vm->isGameVariant(GF_ME);
+	// Set dithering enabled, if required. Carmen Sandiego's time tunnel plays
+	// Cinepak movies in an 8bpp game.
+	_enableDither = ((_vm->getGameType() == GType_MYST || _vm->getGameType() == GType_MAKINGOF) && !_vm->isGameVariant(GF_ME)) ||
+	                _vm->getGameType() == GType_CSTIME;
 }
 
 VideoManager::~VideoManager() {
