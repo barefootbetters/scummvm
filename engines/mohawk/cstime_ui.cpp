@@ -228,6 +228,26 @@ void CSTimeInterface::install() {
 	_rolloverTextFeature->_flags = kFeatureOldSortForeground; // FIXME: not in original
 }
 
+void CSTimeInterface::uninstall() {
+	// The interface's part of the original's case teardown (0x447f57 in the
+	// Windows TIME32.EXE): take down what install() and draw() put up.
+	stopTorchLight();
+	_book->uninstall();
+	_note->uninstall();
+	_inventoryDisplay->uninstall();
+
+	Feature **features[] = { &_bubbleTextFeature, &_rolloverTextFeature, &_dialogTextFeature, &_uiFeature };
+	for (uint i = 0; i < ARRAYSIZE(features); i++) {
+		if (!*features[i])
+			continue;
+		_vm->getView()->removeFeature(*features[i], true);
+		*features[i] = nullptr;
+	}
+
+	_vm->getView()->removeGroup(100);
+	_state = kCSTimeInterfaceStateNormal;
+}
+
 void CSTimeInterface::draw() {
 	// TODO
 	if (!_uiFeature) {
@@ -1365,6 +1385,18 @@ void CSTimeInventoryDisplay::install() {
 	_vm->getView()->installGroup(9000, count, 0, true, 9000);
 }
 
+void CSTimeInventoryDisplay::uninstall() {
+	Common::Array<CSTimeInventoryObject *> &invObjs = _vm->getCase()->_inventoryObjs;
+	for (uint i = 0; i < invObjs.size(); i++) {
+		if (!invObjs[i]->feature)
+			continue;
+		_vm->getView()->removeFeature(invObjs[i]->feature, true);
+		invObjs[i]->feature = nullptr;
+	}
+
+	_vm->getView()->removeGroup(9000);
+}
+
 void CSTimeInventoryDisplay::draw() {
 	for (uint i = 0; i < MAX_DISPLAYED_ITEMS; i++) {
 		if (_displayedItems[i] == 0xffff)
@@ -1673,6 +1705,12 @@ void CSTimeBook::drawSmallBook() {
 	} else {
 		_smallBookFeature->resetFeature(false, nullptr, 0);
 	}
+}
+
+void CSTimeBook::uninstall() {
+	if (_state)
+		close();
+	removeFeature(_smallBookFeature);
 }
 
 void CSTimeBook::loadResources() {
@@ -2160,6 +2198,14 @@ void CSTimeCarmenNote::drawBigNoteText() {
 void CSTimeCarmenNote::closeNote() {
 	_state = 0;
 	drawSmallNote();
+}
+
+void CSTimeCarmenNote::uninstall() {
+	_state = 0;
+	if (!_feature)
+		return;
+	_vm->getView()->removeFeature(_feature, true);
+	_feature = nullptr;
 }
 
 CSTimeOptions::CSTimeOptions(MohawkEngine_CSTime *vm) : _vm(vm) {
