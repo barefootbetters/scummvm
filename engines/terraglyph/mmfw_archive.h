@@ -82,6 +82,14 @@ public:
 	const Member &getMemberAt(uint index) const { return _members[index]; }
 	/** A member's index by name, ignoring case, or -1. */
 	int findMember(const Common::String &name) const;
+	/** A member's stream by index, or nullptr if the file can't be opened. */
+	Common::SeekableReadStream *createReadStreamAt(uint index) const;
+
+	/**
+	 * Read the block of the archive's own type, from the end of the index to
+	 * the first member. Returns false if it can't be read.
+	 */
+	bool readTypeBlock(Common::Array<byte> &block) const;
 
 	/**
 	 * Read every member back through createReadStreamForMember() and check

@@ -45,6 +45,7 @@ MODULE_OBJS = \
 	kitchen_rooms.o \
 	kst_check.o \
 	kst_rooms.o \
+	lzo1x.o \
 	maze_check.o \
 	maze_interior_check.o \
 	maze_interior_rooms.o \
@@ -56,6 +57,7 @@ MODULE_OBJS = \
 	magnet_room_check.o \
 	menu_rooms.o \
 	mmfw_archive.o \
+	mmfw_picture.o \
 	office_rooms.o \
 	passage_check.o \
 	passage_rooms.o \
