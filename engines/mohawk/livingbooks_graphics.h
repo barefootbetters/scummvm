@@ -35,6 +35,8 @@ public:
 
 	void setPalette(uint16 id) override;
 	void copyOffsetAnimImageToScreen(uint16 image, int left = 0, int top = 0);
+	/** Where copyOffsetAnimImageToScreen() draws the image */
+	Common::Rect getOffsetImageBounds(uint16 image, int left, int top);
 	bool imageIsTransparentAt(uint16 image, bool useOffsets, int x, int y);
 
 protected:

@@ -63,6 +63,16 @@ void LBGraphics::copyOffsetAnimImageToScreen(uint16 image, int left, int top) {
 	GraphicsManager::copyAnimImageToScreen(image, left, top);
 }
 
+Common::Rect LBGraphics::getOffsetImageBounds(uint16 image, int left, int top) {
+	MohawkSurface *mhkSurface = findImage(image);
+
+	left -= mhkSurface->getOffsetX();
+	top -= mhkSurface->getOffsetY();
+
+	const Graphics::Surface *surface = mhkSurface->getSurface();
+	return Common::Rect(left, top, left + surface->w, top + surface->h);
+}
+
 bool LBGraphics::imageIsTransparentAt(uint16 image, bool useOffsets, int x, int y) {
 	MohawkSurface *mhkSurface = findImage(image);
 

@@ -103,9 +103,24 @@ bool LBValue::isNumeric() const {
 	if (type == kLBValueInteger || type == kLBValueReal)
 		return true;
 
-	// TODO: string checks
+	// Scripts keep numbers in strings too: 'RedRounds="0"', and later
+	// 'RedRounds>="3"' or 'CheckBlock+1'.
+	if (type == kLBValueString && !string.empty()) {
+		char *end;
+		strtod(string.c_str(), &end);
+		return end != string.c_str() && !*end;
+	}
 
 	return false;
+}
+
+int LBValue::compare(const LBValue &x) const {
+	if (type == kLBValueString && x.type == kLBValueString && !(isNumeric() && x.isNumeric()))
+		return string.compareTo(x.string);
+
+	const double a = toDouble();
+	const double b = x.toDouble();
+	return (a < b) ? -1 : (a > b);
 }
 
 bool LBValue::isZero() const {
@@ -126,11 +141,29 @@ Common::String LBValue::toString() const {
 }
 
 int LBValue::toInt() const {
-	return integer; // FIXME
+	switch (type) {
+	case kLBValueString:
+		return atoi(string.c_str());
+	case kLBValueInteger:
+		return integer;
+	case kLBValueReal:
+		return (int)real;
+	default:
+		return 0; // FIXME
+	}
 }
 
 double LBValue::toDouble() const {
-	return real; // FIXME
+	switch (type) {
+	case kLBValueString:
+		return atof(string.c_str());
+	case kLBValueInteger:
+		return integer;
+	case kLBValueReal:
+		return real;
+	default:
+		return 0.0; // FIXME
+	}
 }
 
 Common::Point LBValue::toPoint() const {
@@ -392,22 +425,21 @@ void LBCode::parseComparisons() {
 	LBValue val2 = _stack.pop();
 	LBValue val1 = _stack.pop();
 	bool result = false;
-	// FIXME: should work for non-integers!!
 	switch (comparison) {
 	case kTokenEquals:
 		result = (val1 == val2);
 		break;
 	case kTokenLessThan:
-		result = (val1.integer < val2.integer);
+		result = (val1.compare(val2) < 0);
 		break;
 	case kTokenGreaterThan:
-		result = (val1.integer > val2.integer);
+		result = (val1.compare(val2) > 0);
 		break;
 	case kTokenLessThanEq:
-		result = (val1.integer <= val2.integer);
+		result = (val1.compare(val2) <= 0);
 		break;
 	case kTokenGreaterThanEq:
-		result = (val1.integer >= val2.integer);
+		result = (val1.compare(val2) >= 0);
 		break;
 	case kTokenNotEq:
 		result = (val1 != val2);
@@ -780,9 +812,9 @@ void LBCode::parseMain() {
 			error("+/- prefix failed");
 		LBValue val = _stack.pop();
 		assert(val.isNumeric());
-		// FIXME
+		// FIXME: reals
 		if (prefix == kTokenMinus)
-			val.integer = -val.integer;
+			val = -val.toInt();
 		_stack.push(val);
 	}
 }
@@ -861,6 +893,8 @@ Common::Rect LBCode::getRectFromParams(const Common::Array<LBValue> &params) {
 		return _currSource->getRect();
 	} else if (params.size() == 1) {
 		const LBValue &val = params[0];
+		if (val.type == kLBValueRect || val.type == kLBValuePoint)
+			return val.toRect();
 		LBItem *item = _vm->getItemByName(val.toString());
 		if (item)
 			return item->getRect();
@@ -907,9 +941,9 @@ CodeCommandInfo generalCommandInfo[NUM_GENERAL_COMMANDS] = {
 	{ "setCursor", nullptr },
 	{ "width", &LBCode::cmdWidth },
 	{ "height", &LBCode::cmdHeight },
-	{ "getFrameBounds", nullptr }, // also "getFrameRect"
+	{ "getFrameBounds", &LBCode::cmdGetFrameBounds }, // also "getFrameRect"
 	{ "traceRect", nullptr },
-	{ "sqrt", nullptr },
+	{ "sqrt", &LBCode::cmdSqrt },
 	// 0x20
 	{ "deleteVar", &LBCode::cmdDeleteVar },
 	{ "saveVars", nullptr },
@@ -1133,7 +1167,7 @@ void LBCode::cmdTopLeft(const Common::Array<LBValue> &params) {
 		error("too many parameters (%d) to topLeft", params.size());
 
 	Common::Rect rect = getRectFromParams(params);
-	_stack.push(Common::Point(rect.top, rect.left));
+	_stack.push(Common::Point(rect.left, rect.top));
 }
 
 void LBCode::cmdBottomRight(const Common::Array<LBValue> &params) {
@@ -1141,7 +1175,7 @@ void LBCode::cmdBottomRight(const Common::Array<LBValue> &params) {
 		error("too many parameters (%d) to bottomRight", params.size());
 
 	Common::Rect rect = getRectFromParams(params);
-	_stack.push(Common::Point(rect.bottom, rect.right));
+	_stack.push(Common::Point(rect.right, rect.bottom));
 }
 
 void LBCode::cmdMousePos(const Common::Array<LBValue> &params) {
@@ -1235,7 +1269,43 @@ void LBCode::cmdMove(const Common::Array<LBValue> &params) {
 }
 
 void LBCode::cmdSetDragParams(const Common::Array<LBValue> &params) {
-	warning("ignoring setDragParams");
+	// Arthur's Birthday passes the item, "0,0" and the area its top left corner
+	// must stay in, the page less the size of the item.
+	// TODO: the second one is perhaps a grid to drag on
+	if (params.size() != 3) {
+		warning("ignoring setDragParams with %d parameters", params.size());
+		return;
+	}
+
+	LBItem *item = resolveItem(params[0]);
+	if (!item) {
+		warning("ignoring setDragParams on invalid item (%s)", params[0].toString().c_str());
+		return;
+	}
+
+	item->setDragBounds(params[2].toRect());
+}
+
+void LBCode::cmdGetFrameBounds(const Common::Array<LBValue> &params) {
+	if (params.size() != 1 && params.size() != 2)
+		error("incorrect number of parameters (%d) to getFrameBounds", params.size());
+
+	LBItem *item = resolveItem(params[0]);
+	if (!item)
+		error("attempted getFrameBounds on invalid item (%s)", params[0].toString().c_str());
+
+	// TODO: the only use known, in Arthur's Birthday, passes 0 as the second
+	// parameter. It seeks the item first and wants the frame it's at.
+	_stack.push(item->getFrameBounds());
+}
+
+void LBCode::cmdSqrt(const Common::Array<LBValue> &params) {
+	if (params.size() != 1)
+		error("incorrect number of parameters (%d) to sqrt", params.size());
+
+	// Scripts go on to take the result's digits apart, so it's an integer
+	const double value = params[0].toDouble();
+	_stack.push(value > 0 ? (int)sqrt(value) : 0);
 }
 
 void LBCode::cmdNewList(const Common::Array<LBValue> &params) {
@@ -1480,30 +1550,30 @@ CodeCommandInfo itemCommandInfo[NUM_ITEM_COMMANDS] = {
 	{ "show", nullptr },
 	{ "getFrame", nullptr },
 	{ "getParent", nullptr },
-	{ "getPosition" , nullptr },
+	{ "getPosition" , &LBCode::itemGetPosition },
 	{ "getText", nullptr },
 	{ "getZNext", nullptr },
 	{ "getZPrev", nullptr },
-	{ "hitTest", nullptr },
+	{ "hitTest", &LBCode::itemHitTest },
 	// 0x10
 	{ "isAmbient", nullptr },
 	{ "isEnabled", nullptr },
 	{ "isMuted", nullptr },
 	{ "isPlaying", &LBCode::itemIsPlaying },
-	{ "isVisible", nullptr },
+	{ "isVisible", &LBCode::itemIsVisible },
 	{ "isLoaded", &LBCode::itemIsLoaded },
 	{ "isDragging", nullptr },
 	{ "load", nullptr },
 	{ "moveTo", &LBCode::itemMoveTo },
 	{ "mute", nullptr },
-	{ "play", nullptr },
+	{ "play", &LBCode::itemPlay },
 	{ "seek", &LBCode::itemSeek },
 	{ "seekToFrame", &LBCode::itemSeekToFrame },
 	{ "setParent", &LBCode::itemSetParent },
-	{ "setZOrder", nullptr },
+	{ "setZOrder", &LBCode::itemSetZOrder },
 	{ "setText", nullptr },
 	// 0x20
-	{ "stop", nullptr },
+	{ "stop", &LBCode::itemStop },
 	{ "unload", nullptr },
 	{ "unloadSync", nullptr}
 };
@@ -1549,6 +1619,80 @@ void LBCode::itemIsLoaded(const Common::Array<LBValue> &params) {
 		_stack.push(0);
 	else
 		_stack.push(1);
+}
+
+void LBCode::itemGetPosition(const Common::Array<LBValue> &params) {
+	if (params.size() != 1)
+		error("incorrect number of parameters (%d) to getPosition", params.size());
+
+	LBItem *item = resolveItem(params[0]);
+	if (!item)
+		error("attempted getPosition on invalid item (%s)", params[0].toString().c_str());
+	// What seek takes: 'xFrame=@GetPosition(DanceNum);@Stop(DanceNum);@seek(DanceNum,xFrame)'
+	_stack.push((int)item->getPosition());
+}
+
+void LBCode::itemHitTest(const Common::Array<LBValue> &params) {
+	if (params.size() != 2)
+		error("incorrect number of parameters (%d) to hitTest", params.size());
+
+	// Arthur's Birthday asks for the box of no one in particular, "Box", when a
+	// gift is dropped before the pointer has been on any of the guests.
+	LBItem *item = resolveItem(params[0]);
+	_stack.push(item && item->hitTest(params[1].toPoint()) ? 1 : 0);
+}
+
+void LBCode::itemIsVisible(const Common::Array<LBValue> &params) {
+	if (params.size() != 1)
+		error("incorrect number of parameters (%d) to isVisible", params.size());
+
+	LBItem *item = resolveItem(params[0]);
+	_stack.push(item && item->isVisible() ? 1 : 0);
+}
+
+void LBCode::itemPlay(const Common::Array<LBValue> &params) {
+	if (params.size() != 1)
+		error("incorrect number of parameters (%d) to play", params.size());
+
+	LBItem *item = resolveItem(params[0]);
+	if (!item)
+		error("attempted play on invalid item (%s)", params[0].toString().c_str());
+	item->togglePlaying(false, true);
+}
+
+void LBCode::itemStop(const Common::Array<LBValue> &params) {
+	if (params.size() != 1)
+		error("incorrect number of parameters (%d) to stop", params.size());
+
+	LBItem *item = resolveItem(params[0]);
+	if (!item)
+		error("attempted stop on invalid item (%s)", params[0].toString().c_str());
+	item->stop();
+}
+
+void LBCode::itemSetZOrder(const Common::Array<LBValue> &params) {
+	if (params.size() != 2)
+		error("incorrect number of parameters (%d) to setZOrder", params.size());
+
+	LBItem *item = resolveItem(params[0]);
+	if (!item) {
+		// The scripts still order items that they have destroyed
+		debug(2, "setZOrder: no item '%s'", params[0].toString().c_str());
+		return;
+	}
+
+	// The second parameter is the item to put this one right behind, as in
+	// Windows' SetWindowPos(), or 0 to put it in front of everything.
+	if (params[1].type == kLBValueInteger && params[1].integer == 0) {
+		_vm->setZOrder(item, nullptr);
+		return;
+	}
+
+	LBItem *inFront = resolveItem(params[1]);
+	if (inFront)
+		_vm->setZOrder(item, inFront);
+	else
+		debug(2, "setZOrder: no item '%s' to put '%s' behind", params[1].toString().c_str(), item->getName().c_str());
 }
 
 void LBCode::itemMoveTo(const Common::Array<LBValue> &params) {
@@ -1702,10 +1846,10 @@ static const char *const functionNameAliases[][2] = {
  * Given a name, appends the appropriate data to the provided code array and
  * returns true if it's a function, or false otherwise.
  */
-bool LBCode::parseCodeSymbol(Common::String name, uint &pos, Common::Array<byte> &code, bool useAllAliases) {
+bool LBCode::parseCodeSymbol(Common::String name, uint &pos, Common::Array<byte> &code, bool useAllAliases, bool isCall) {
 	// Check to see if we have one of the older function names
 	// and remap it to the newer function names
-	for (uint i = 0; i < ARRAYSIZE(functionNameAliases); i++) {
+	for (uint i = 0; isCall && i < ARRAYSIZE(functionNameAliases); i++) {
 		if (name.equalsIgnoreCase(functionNameAliases[i][0])) {
 			if (name.size() == 1 && !useAllAliases)
 				continue;
@@ -1715,7 +1859,7 @@ bool LBCode::parseCodeSymbol(Common::String name, uint &pos, Common::Array<byte>
 	}
 
 	// first, check whether the name matches a known function
-	for (uint i = 0; i < 2; i++) {
+	for (uint i = 0; isCall && i < 2; i++) {
 		byte cmdToken;
 		CodeCommandInfo *cmdInfo = nullptr;
 		uint cmdCount = 0;
@@ -1777,12 +1921,13 @@ uint LBCode::parseCode(const Common::String &source) {
 		byte lookahead2Op;
 	};
 
-	#define NUM_LB_OPERATORS 11
+	#define NUM_LB_OPERATORS 12
 	static const LBCodeOperator operators[NUM_LB_OPERATORS] = {
 		{ '+', kTokenPlus, '+', kTokenPlusPlus, '=', kTokenPlusEquals },
 		{ '-', kTokenMinus, '-', kTokenMinusMinus, '=', kTokenMinusEquals },
 		{ '/', kTokenDivide, '=', kTokenDivideEquals, 0, 0 },
 		{ '*', kTokenMultiply, '=', kTokenMultiplyEquals, 0, 0 },
+		{ '%', kTokenModulo, 0, 0, 0, 0 },
 		{ '=', kTokenAssign, '=', kTokenEquals, 0, 0 },
 		{ '>', kTokenGreaterThan, '=', kTokenGreaterThanEq, 0, 0 },
 		{ '<', kTokenLessThan, '=', kTokenLessThanEq, 0, 0 },
@@ -1971,7 +2116,13 @@ uint LBCode::parseCode(const Common::String &source) {
 				} else if (tempString.equalsIgnoreCase("false")) {
 					code.push_back(kTokenFalse);
 				} else {
-					wasFunction = parseCodeSymbol(tempString, pos, code, false);
+					// A variable can have a function's name: Arthur's Birthday
+					// has 'xPos=@MakePt(Tailx, Taily)'.
+					uint next = pos;
+					while (next < source.size() && source[next] == ' ')
+						next++;
+					const bool isCall = next < source.size() && source[next] == '(';
+					wasFunction = parseCodeSymbol(tempString, pos, code, false, isCall);
 				}
 			} else {
 				error("while parsing script '%s', couldn't parse '%c'", source.c_str(), token);

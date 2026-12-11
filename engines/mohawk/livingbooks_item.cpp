@@ -54,6 +54,10 @@ LBItem::LBItem(MohawkEngine_LivingBooks *vm, LBPage *page, Common::Rect rect) : 
 
 	_isAmbient = false;
 	_doHitTest = true;
+
+	_rollover = false;
+	_mouseInside = false;
+	_hasDragBounds = false;
 }
 
 LBItem::~LBItem() {
@@ -84,8 +88,13 @@ void LBItem::setEnabled(bool enabled) {
 void LBItem::setGlobalEnabled(bool enabled) {
 	bool wasEnabled = _loaded && _enabled && _globalEnabled;
 	_globalEnabled = enabled;
-	if (wasEnabled != (_loaded && _enabled && _globalEnabled))
+	if (wasEnabled != (_loaded && _enabled && _globalEnabled)) {
+		// Enabling globally later must bring back an item that was enabled on
+		// its own: Arthur's Birthday does so for each turn in its tail game.
+		const bool itemEnabled = _enabled;
 		setEnabled(enabled);
+		_enabled = itemEnabled;
+	}
 }
 
 bool LBItem::contains(Common::Point point) {
@@ -98,7 +107,52 @@ bool LBItem::contains(Common::Point point) {
 	if (!_playing && _timingMode == kLBAutoUserIdle)
 		setNextTime(_periodMin, _periodMax);
 
-	return _visible && _globalVisible && _rect.contains(point);
+	return _visible && _globalVisible && hitTest(point);
+}
+
+bool LBItem::hitTest(const Common::Point &point) {
+	return _rect.contains(point);
+}
+
+void LBItem::setDragBounds(const Common::Rect &bounds) {
+	_hasDragBounds = true;
+	_dragBounds = bounds;
+}
+
+void LBItem::startDrag() {
+	if (_vm->getDragItem() == this)
+		return;
+
+	_vm->setDragItem(this);
+	runScript(kLBEventDragStart);
+}
+
+void LBItem::dragTo(Common::Point pos) {
+	if (_hasDragBounds) {
+		pos.x = MAX(_dragBounds.left, MIN(pos.x, _dragBounds.right));
+		pos.y = MAX(_dragBounds.top, MIN(pos.y, _dragBounds.bottom));
+	}
+
+	moveTo(pos);
+	runScript(kLBEventDragMove);
+}
+
+void LBItem::endDrag() {
+	if (_vm->getDragItem() != this)
+		return;
+
+	_vm->setDragItem(nullptr);
+	runScript(kLBEventDragEnd);
+}
+
+void LBItem::setRollover(bool on) {
+	_rollover = on;
+	if (!on)
+		_vm->endRollover(this);
+}
+
+bool LBItem::wantsRollover(const Common::Point &point) {
+	return _rollover && _loaded && _enabled && _globalEnabled && isVisible() && hitTest(point);
 }
 
 void LBItem::update() {
@@ -146,18 +200,27 @@ void LBItem::handleMouseDown(Common::Point pos) {
 		return;
 
 	_vm->setFocus(this);
+	_mouseInside = true;
 	runScript(kLBEventMouseDown);
 	runScript(kLBEventMouseTrackIn);
 }
 
 void LBItem::handleMouseMove(Common::Point pos) {
-	// TODO: handle drag
+	// The whole rect counts, not only what's drawn in it, so a button whose
+	// picture changes while it's held stays held.
+	const bool inside = _rect.contains(pos);
+	if (inside == _mouseInside)
+		return;
+
+	_mouseInside = inside;
+	runScript(inside ? kLBEventMouseTrackIn : kLBEventMouseTrackOut);
 }
 
 void LBItem::handleMouseUp(Common::Point pos) {
 	_vm->setFocus(nullptr);
+	const bool inside = _mouseInside;
 	runScript(kLBEventMouseUp);
-	runScript(kLBEventMouseUpIn);
+	runScript(inside ? kLBEventMouseUpIn : kLBEventMouseUpOut);
 }
 
 bool LBItem::togglePlaying(bool playing, bool restart) {
@@ -332,10 +395,11 @@ void LBItem::unload() {
 
 void LBItem::moveBy(const Common::Point &pos) {
 	_rect.translate(pos.x, pos.y);
+	_vm->_needsRedraw = true;
 }
 
 void LBItem::moveTo(const Common::Point &pos) {
-	_rect.moveTo(pos);
+	moveBy(Common::Point(pos.x - _rect.left, pos.y - _rect.top));
 }
 
 LBItem *LBItem::clone(uint16 newId, const Common::String &newName) {

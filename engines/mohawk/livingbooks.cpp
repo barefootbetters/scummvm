@@ -98,6 +98,11 @@ MohawkEngine_LivingBooks::MohawkEngine_LivingBooks(OSystem *syst, const MohawkGa
 	_video = nullptr;
 	_page = nullptr;
 
+	_focus = nullptr;
+	_dragItem = nullptr;
+	_rolloverItem = nullptr;
+	_clickCarry = false;
+
 	const Common::FSNode gameDataDir(ConfMan.getPath("path"));
 	// Rugrats
 	SearchMan.addSubDirectoryMatching(gameDataDir, "program", 0, 2);
@@ -200,14 +205,41 @@ Common::Error MohawkEngine_LivingBooks::run() {
 			switch (event.type) {
 			case Common::EVENT_MOUSEMOVE:
 				_needsUpdate = true;
+				if (_dragItem)
+					_dragItem->dragTo(event.mouse - _dragOffset);
+				if (_focus && !_clickCarry)
+					_focus->handleMouseMove(event.mouse);
+				updateRollover(event.mouse);
 				break;
 
 			case Common::EVENT_LBUTTONUP:
-				if (_focus)
-					_focus->handleMouseUp(event.mouse);
+				if (!_focus || _clickCarry)
+					break;
+				if (_dragItem == _focus && ABS(event.mouse.x - _pressPos.x) < kClickCarryDistance &&
+						ABS(event.mouse.y - _pressPos.y) < kClickCarryDistance) {
+					// A click on something that is dragged with the button held
+					// would pick it up and put it back at once. Keep it in hand
+					// until the next click instead: with a TV remote, pointing
+					// while holding the button is hard or impossible.
+					debug(2, "Click on an item to drag: carrying it until the next click");
+					_clickCarry = true;
+					break;
+				}
+				_focus->handleMouseUp(event.mouse);
 				break;
 
 			case Common::EVENT_LBUTTONDOWN:
+				_pressPos = event.mouse;
+				if (_clickCarry) {
+					// Put down what the last click picked up, as letting go of
+					// the button does
+					_clickCarry = false;
+					if (_focus) {
+						_focus->handleMouseUp(event.mouse);
+						break;
+					}
+				}
+
 				// A click skips the introduction, as Escape does. While the book
 				// reads to the player, with the pointer hidden, a click goes on
 				// to the next stanza, and once it has read the page, a click on
@@ -230,12 +262,7 @@ Common::Error MohawkEngine_LivingBooks::run() {
 					break;
 				}
 
-				for (Common::List<LBItem *>::const_iterator i = _orderedItems.begin(); i != _orderedItems.end(); ++i) {
-					if ((*i)->contains(event.mouse)) {
-						found = *i;
-						break;
-					}
-				}
+				found = findItemAt(event.mouse);
 
 				if (!CursorMan.isVisible())
 					break;
@@ -342,6 +369,9 @@ void MohawkEngine_LivingBooks::destroyPage() {
 	_notifyEvents.clear();
 
 	_focus = nullptr;
+	_dragItem = nullptr;
+	_rolloverItem = nullptr;
+	_clickCarry = false;
 }
 
 // Replace any colons (originally a slash) with another character
@@ -609,15 +639,17 @@ void MohawkEngine_LivingBooks::updatePage() {
 				i--;
 				_orderedItems.remove(delayedEvent.item);
 				_page->itemDestroyed(delayedEvent.item);
+				forgetItem(delayedEvent.item);
 				delete delayedEvent.item;
-				if (_focus == delayedEvent.item)
-					_focus = nullptr;
 				break;
 			case kLBDelayedEventSetNotVisible:
 				_items[i]->setVisible(false);
 				break;
 			case kLBDelayedEventDone:
 				_items[i]->done(true);
+				break;
+			case kLBDelayedEventStop:
+				_items[i]->stop();
 				break;
 			default:
 				break;
@@ -672,10 +704,93 @@ void MohawkEngine_LivingBooks::removeItems(const Common::Array<LBItem *> &items)
 		}
 		assert(found);
 		_orderedItems.erase(items[i]->_iterator);
+		forgetItem(items[i]);
 	}
 }
 
+void MohawkEngine_LivingBooks::forgetItem(const LBItem *item) {
+	if (_focus == item) {
+		_focus = nullptr;
+		_clickCarry = false;
+	}
+	if (_dragItem == item)
+		_dragItem = nullptr;
+	if (_rolloverItem == item)
+		_rolloverItem = nullptr;
+}
+
+void MohawkEngine_LivingBooks::setZOrder(LBItem *item, LBItem *inFront) {
+	if (item == inFront)
+		return;
+
+	_orderedItems.erase(item->_iterator);
+	Common::List<LBItem *>::iterator before = _orderedItems.begin();
+	if (inFront) {
+		before = inFront->_iterator;
+		++before;
+	}
+	_orderedItems.insert(before, item);
+	item->_iterator = --before;
+
+	_needsRedraw = true;
+}
+
+LBItem *MohawkEngine_LivingBooks::findItemAt(const Common::Point &pos) {
+	// Asking an item can stop it and so run its scripts, which may reorder the
+	// items. What's held to the pointer isn't what the pointer points at.
+	Common::Array<LBItem *> items;
+	for (Common::List<LBItem *>::const_iterator i = _orderedItems.begin(); i != _orderedItems.end(); ++i)
+		items.push_back(*i);
+
+	for (uint i = 0; i < items.size(); i++)
+		if (items[i] != _dragItem && items[i]->contains(pos))
+			return items[i];
+
+	return nullptr;
+}
+
+void MohawkEngine_LivingBooks::setDragItem(LBItem *item) {
+	_dragItem = item;
+	if (item)
+		_dragOffset = _eventMan->getMousePos() - Common::Point(item->getRect().left, item->getRect().top);
+}
+
+void MohawkEngine_LivingBooks::updateRollover(const Common::Point &pos) {
+	LBItem *found = nullptr;
+	for (Common::List<LBItem *>::const_iterator i = _orderedItems.begin(); i != _orderedItems.end(); ++i) {
+		if (*i != _dragItem && (*i)->wantsRollover(pos)) {
+			found = *i;
+			break;
+		}
+	}
+
+	if (found == _rolloverItem) {
+		if (found)
+			found->trackRollover(kLBEventRolloverMove);
+		return;
+	}
+
+	LBItem *last = _rolloverItem;
+	_rolloverItem = found;
+	if (last)
+		last->trackRollover(kLBEventRolloverEnd);
+	if (found)
+		found->trackRollover(kLBEventRolloverBegin);
+}
+
+void MohawkEngine_LivingBooks::endRollover(LBItem *item) {
+	if (_rolloverItem != item)
+		return;
+
+	_rolloverItem = nullptr;
+	item->trackRollover(kLBEventRolloverEnd);
+}
+
 LBItem *MohawkEngine_LivingBooks::getItemById(uint16 id) {
+	// A destroyed item has no id for the rest of its time
+	if (!id)
+		return nullptr;
+
 	for (uint16 i = 0; i < _items.size(); i++)
 		if (_items[i]->getId() == id)
 			return _items[i];
@@ -685,7 +800,7 @@ LBItem *MohawkEngine_LivingBooks::getItemById(uint16 id) {
 
 LBItem *MohawkEngine_LivingBooks::getItemByName(Common::String name) {
 	for (uint16 i = 0; i < _items.size(); i++)
-		if (_items[i]->getName() == name)
+		if (_items[i]->getName().equalsIgnoreCase(name)) // "BlackOutBox" is also "BlackoutBox"
 			return _items[i];
 
 	return nullptr;
@@ -979,6 +1094,12 @@ void MohawkEngine_LivingBooks::handleNotify(NotifyEvent &event) {
 		debug(2, "kLBNotifyCursorChange: %d", event.param);
 
 		// TODO: show/hide cursor according to parameter?
+		break;
+
+	case kLBNotifyUnknownB:
+		// Arthur's Birthday sends this when it goes back from a game to the page
+		// the game was opened on, right before it changes the page.
+		debug(2, "kLBNotifyUnknownB: %d", event.param);
 		break;
 
 	case kLBNotifyPrintPage:

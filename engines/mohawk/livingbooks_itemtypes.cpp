@@ -131,7 +131,6 @@ void LBGroupItem::destroySelf() {
 
 void LBGroupItem::setEnabled(bool enabled) {
 	if (_starting) {
-		_starting = false;
 		LBItem::setEnabled(enabled);
 	} else {
 		for (uint i = 0; i < _groupEntries.size(); i++) {
@@ -189,7 +188,9 @@ void LBGroupItem::setGlobalVisible(bool visible) {
 }
 
 void LBGroupItem::startPhase(uint phase) {
-	_starting = true;
+	// Until load(), which is the last thing to happen to the group itself;
+	// what its scripts then do is for the members.
+	_starting = (phase == _phase);
 	LBItem::startPhase(phase);
 	_starting = false;
 }
@@ -202,7 +203,27 @@ void LBGroupItem::stop() {
 	}
 }
 
+void LBGroupItem::runEvent(uint event) {
+	LBItem::runEvent(event);
+
+	// The events are for the members: Arthur's Birthday opens and closes its
+	// notebook by sending them to groups without any scripts.
+	for (uint i = 0; i < _groupEntries.size(); i++) {
+		LBItem *item = _vm->getItemById(_groupEntries[i].entryId);
+		if (item)
+			item->runEvent(event);
+	}
+}
+
 void LBGroupItem::load() {
+	// As with setEnabled(), the group starting its own phase isn't for the
+	// members. Those of Arthur's Birthday's notebook wait for a script.
+	if (_starting) {
+		_starting = false;
+		LBItem::load();
+		return;
+	}
+
 	for (uint i = 0; i < _groupEntries.size(); i++) {
 		LBItem *item = _vm->getItemById(_groupEntries[i].entryId);
 		if (item)
@@ -288,6 +309,7 @@ bool LBPaletteItem::togglePlaying(bool playing, bool restart) {
 	if (playing) {
 		_fadeInStart = _vm->_system->getMillis();
 		_fadeInCurrent = 0;
+		_vm->_system->getPaletteManager()->grabPalette(_fadeFrom, 0, 256);
 
 		return true;
 	}
@@ -309,16 +331,20 @@ void LBPaletteItem::update() {
 		if (_fadeInCurrent != divTime) {
 			_fadeInCurrent = divTime;
 
-			// TODO: actual fading-in
 			if (_visible && _globalVisible) {
-				_vm->_system->getPaletteManager()->setPalette(_palette + _drawStart * 3, _drawStart, _drawCount - _drawStart);
+				byte colors[256 * 3];
+				for (uint i = _drawStart * 3; i < _drawCount * 3u; i++)
+					colors[i] = _fadeFrom[i] + ((int)_palette[i] - _fadeFrom[i]) * (int)divTime / _fadeInPeriod;
+				_vm->_system->getPaletteManager()->setPalette(colors + _drawStart * 3, _drawStart, _drawCount - _drawStart);
 				_vm->_needsRedraw = true;
 			}
 		}
 
 		if (elapsedTime >= (uint32)_fadeInPeriod * (uint32)_fadeInStep) {
-			// TODO: correct?
+			// Arthur's Birthday opens its games, and a page's later scenes, once
+			// a fade is done.
 			_fadeInStart = 0;
+			done(true);
 		}
 	}
 
@@ -621,8 +647,8 @@ void LBPictureItem::readData(uint16 type, uint16 size, Common::MemoryReadStreamE
 	}
 }
 
-bool LBPictureItem::contains(Common::Point point) {
-	if (!LBItem::contains(point))
+bool LBPictureItem::hitTest(const Common::Point &point) {
+	if (!LBItem::hitTest(point))
 		return false;
 
 	if (!_doHitTest)

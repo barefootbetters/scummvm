@@ -228,6 +228,7 @@ enum {
 	kLBNotifyIntroDone = 5,
 	kLBNotifyChangeMode = 6,
 	kLBNotifyCursorChange = 7,
+	kLBNotifyUnknownB = 0xb,
 	kLBNotifyPrintPage = 0xc,
 	kLBNotifyQuit = 0xd
 };
