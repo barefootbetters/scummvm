@@ -89,6 +89,7 @@ public:
 	~CSTimeInventoryDisplay();
 
 	void install();
+	void uninstall();
 	void draw();
 	void show();
 	void hide();
@@ -149,6 +150,7 @@ public:
 	void setState(uint state) { _state = state; }
 
 	void drawSmallBook();
+	void uninstall();
 
 	void open();
 	void close();
@@ -212,6 +214,7 @@ public:
 	void drawBigNote();
 	void drawBigNoteText();
 	void closeNote();
+	void uninstall();
 
 protected:
 	MohawkEngine_CSTime *_vm;
@@ -244,6 +247,7 @@ public:
 
 	void openResFile();
 	void install();
+	void uninstall();
 	void draw();
 	void idle();
 	void mouseDown(Common::Point pos);
