@@ -58,6 +58,7 @@ MODULE_OBJS = \
 	menu_rooms.o \
 	mmfw_archive.o \
 	mmfw_codec.o \
+	mmfw_input.o \
 	mmfw_picture.o \
 	mmfw_script.o \
 	mmfw_sound.o \

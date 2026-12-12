@@ -28,6 +28,7 @@
 #include "terraglyph/console.h"
 #include "terraglyph/inventory.h"
 #include "terraglyph/mmfw_archive.h"
+#include "terraglyph/mmfw_input.h"
 #include "terraglyph/mmfw_picture.h"
 #include "terraglyph/mmfw_script.h"
 #include "terraglyph/mmfw_sound.h"
@@ -54,9 +55,11 @@
 #include "common/memstream.h"
 #include "common/system.h"
 #include "engines/util.h"
+#include "graphics/cursorman.h"
 #include "graphics/framelimiter.h"
 #include "graphics/managed_surface.h"
 #include "graphics/pixelformat.h"
+#include "graphics/wincursor.h"
 
 namespace Terraglyph {
 
@@ -87,6 +90,7 @@ TerraglyphEngine::~TerraglyphEngine() {
 		delete p;
 	for (MmfwSounds *s : _sounds)
 		delete s;
+	delete _cursors;
 	delete _scripts;
 	delete _scriptsArchive;
 	for (MmfwArchive *a : _mmfw)
@@ -194,58 +198,155 @@ bool TerraglyphEngine::composeMainMenu(Graphics::ManagedSurface &frame, Common::
 		warning("MMFW: no scripts, so no main menu");
 		return false;
 	}
-	const MmfwScripts &sc = *_scripts;
-	const int root = sc.getRoot();
-	if (root < 0 || sc.getTypeName(sc.getObject(root).type) != "MummyApplication") {
-		warning("MMFW %s: object 0 is not a MummyApplication", sc.getArchive().getFileName().c_str());
+	MmfwMainMenu menu;
+	if (!menu.load(*_scripts, *this, summary))
 		return false;
-	}
-	const int sceneIndex = sc.resolveObject((int32)READ_LE_UINT32(sc.getRecord(root, 0) + MmfwScripts::kApplicationMainMenu));
-	MmfwScripts::MainMenuScene scene;
-	if (sceneIndex < 0 || !sc.getMainMenuScene(sceneIndex, scene)) {
-		warning("MMFW %s: the application has no main menu scene", sc.getArchive().getFileName().c_str());
-		return false;
-	}
-	Common::Array<MmfwScripts::ThreeStateButton> buttons;
-	if (scene.buttons >= 0)
-		sc.getButtons(scene.buttons, buttons);
-
-	// What to draw, by layer, then in the order the scene gives it.
-	struct Sprite {
-		MmfwScripts::Resource picture;
-		Common::Point at;
-		uint16 layer;
-	};
-	Common::Array<Sprite> sprites;
-	Sprite bg = { scene.background, Common::Point(0, 0), 0 };
-	sprites.push_back(bg);
-	for (const MmfwScripts::ThreeStateButton &b : buttons) {
-		Sprite s = { b.pictures[0], Common::Point(b.x, b.y), b.layer };
-		uint at = sprites.size();
-		while (at > 0 && sprites[at - 1].layer > s.layer)
-			at--;
-		sprites.insert_at(at, s);
-	}
-
-	const Common::Array<const MmfwArchive *> archives = getResourceArchives();
-	frame.create(640, 480, Graphics::PixelFormat::createFormatRGBA32());
-	frame.clear(frame.format.RGBToColor(0, 0, 0));
-	for (const Sprite &s : sprites) {
-		const MmfwArchive *a = MmfwScripts::findResource(archives, s.picture, true);
-		const MmfwPictures *pictures = a ? getPictures(a) : nullptr;
-		Graphics::ManagedSurface picture;
-		if (!pictures || !pictures->decode(s.picture.getMember(), picture)) {
-			warning("MMFW %s: the main menu's picture 0x%08x can't be drawn", sc.getArchive().getFileName().c_str(), s.picture.value);
-			return false;
-		}
-		if (pictures->getInfo(s.picture.getMember()).flags & MmfwPictures::kFlagAlphaMask)
-			frame.blendBlitFrom(picture, s.at);
-		else
-			frame.blitFrom(picture, s.at);
-	}
-	summary = Common::String::format("%s from %s: background %s, %u buttons", sc.getObject(sceneIndex).name.c_str(),
-	                                 sc.getObject(root).name.c_str(), describeResource(scene.background.value, true).c_str(), buttons.size());
+	menu.compose(frame);
 	return true;
+}
+
+void TerraglyphEngine::showGameCursor(uint32 id) {
+	if (id == _cursorShown)
+		return;
+	_cursorShown = id;
+	_cursorFrame = 0;
+	_cursorFrameAt = _system->getMillis();
+	const MmfwCursors::Cursor *c = _cursors ? _cursors->find(id) : nullptr;
+	const bool alpha = _system->hasFeature(OSystem::kFeatureCursorAlpha);
+	if (c && alpha) {
+		CursorMan.replaceCursor(c->frames[0]->rawSurface(), c->hotX, c->hotY, 0);
+		debugC(2, kDebugGraphics, "cursor %u %s shown", id, c->name.c_str());
+		return;
+	}
+	// ScummVM's own arrow, with a warning once for each cursor.
+	if (Common::find(_cursorsWarned.begin(), _cursorsWarned.end(), id) == _cursorsWarned.end()) {
+		_cursorsWarned.push_back(id);
+		if (!alpha)
+			warning("%s: this backend can't draw a cursor with alpha, so cursor %u is ScummVM's arrow", getGameId().c_str(), id);
+		else
+			warning("%s: there is no cursor %u, so ScummVM's arrow is shown", getGameId().c_str(), id);
+	}
+	// It is 8-bit; made 32-bit, as the game's are, every renderer draws it.
+	Graphics::Cursor *arrow = Graphics::makeDefaultWinCursor();
+	Graphics::ManagedSurface s(arrow->getWidth(), arrow->getHeight(), Graphics::PixelFormat::createFormatRGBA32());
+	const byte *pixels = arrow->getSurface(), *palette = arrow->getPalette();
+	const uint first = arrow->getPaletteStartIndex(), count = arrow->getPaletteCount();
+	for (int y = 0; y < s.h; y++) {
+		for (int x = 0; x < s.w; x++) {
+			const byte index = pixels[y * s.w + x];
+			uint32 v = 0;
+			if (index != arrow->getKeyColor() && index >= first && index < first + count)
+				v = s.format.ARGBToColor(255, palette[3 * (index - first)], palette[3 * (index - first) + 1], palette[3 * (index - first) + 2]);
+			s.setPixel(x, y, v);
+		}
+	}
+	CursorMan.replaceCursor(s.rawSurface(), arrow->getHotspotX(), arrow->getHotspotY(), 0);
+	delete arrow;
+}
+
+void TerraglyphEngine::animateGameCursor() {
+	const MmfwCursors::Cursor *c = _cursors ? _cursors->find(_cursorShown) : nullptr;
+	if (!c || c->frames.size() < 2 || c->frameTime == 0 || !_system->hasFeature(OSystem::kFeatureCursorAlpha))
+		return;
+	const uint32 now = _system->getMillis();
+	if (now - _cursorFrameAt < c->frameTime)
+		return;
+	_cursorFrameAt = now;
+	_cursorFrame = (_cursorFrame + 1) % c->frames.size();
+	CursorMan.replaceCursor(c->frames[_cursorFrame]->rawSurface(), c->hotX, c->hotY, 0);
+}
+
+void TerraglyphEngine::runMenuInputCheck() {
+	// The main menu's input with no window or mouse: each button under the
+	// mouse, pressed and released, as the game's region handles it.
+	MmfwMainMenu menu;
+	Common::String summary;
+	if (!_scripts || !menu.load(*_scripts, *this, summary)) {
+		debugC(3, kDebugGraphics, "menu input: FAIL, no menu");
+		return;
+	}
+	const auto cursorName = [this](uint32 id) {
+		const MmfwCursors::Cursor *c = _cursors ? _cursors->find(id) : nullptr;
+		return Common::String::format("%u %s", id, c ? c->name.c_str() : "(missing)");
+	};
+	// Each cursor the menu asks for, as a launch would show it.
+	Common::Array<uint32> wanted;
+	const uint32 background = MmfwMainMenu::kBackgroundCursor;
+	wanted.push_back(background);
+	for (uint i = 0; i < menu.getButtonCount(); i++) {
+		if (Common::find(wanted.begin(), wanted.end(), menu.getButton(i).record.cursor) == wanted.end())
+			wanted.push_back(menu.getButton(i).record.cursor);
+	}
+	for (uint32 id : wanted) {
+		if (!_cursors || !_cursors->find(id))
+			warning("%s: there is no cursor %u, so a launch shows ScummVM's arrow for it", getGameId().c_str(), id);
+	}
+	const auto look = [this, &menu](uint index) {
+		const MmfwMainMenu::Button &b = menu.getButton(index);
+		Graphics::ManagedSurface frame;
+		menu.compose(frame);
+		return Common::String::format("state %u %s, menu md5 %s", b.state, describeResource(b.record.pictures[b.state].value, true).c_str(),
+		                              hashRgba(frame.rawSurface()).c_str());
+	};
+
+	uint failed = 0, clicks = 0;
+	Common::Point off;
+	if (!menu.findOffPoint(off)) {
+		debugC(3, kDebugGraphics, "menu input: FAIL, no point off the buttons");
+		return;
+	}
+	menu.mouseMove(off, false);
+	debugC(3, kDebugGraphics, "menu input: off the buttons at (%d, %d), cursor %s", off.x, off.y, cursorName(menu.getCursorId()).c_str());
+	if (menu.getCursorId() != MmfwMainMenu::kBackgroundCursor)
+		failed++;
+
+	for (uint i = 0; i < menu.getButtonCount(); i++) {
+		const MmfwMainMenu::Button &b = menu.getButton(i);
+		const uint32 id = b.record.id;
+		Common::Point p;
+		if (!menu.findPoint(i, p)) {
+			debugC(3, kDebugGraphics, "menu input: button %u FAIL, no opaque point", id);
+			failed++;
+			continue;
+		}
+		MmfwMainMenu::Changes c = menu.mouseMove(p, false);
+		MmfwScripts::Resource sound;
+		const Common::String voice = menu.getRolloverSound(id, sound) ? describeResource(sound.value, false) : Common::String("none");
+		debugC(3, kDebugGraphics, "menu input: button %u at (%d, %d) under the mouse: %s, cursor %s, sound %s", id, p.x, p.y, look(i).c_str(),
+		       cursorName(menu.getCursorId()).c_str(), voice.c_str());
+		if (c.entered != (int)id || b.state != MmfwMainMenu::kUnderMouse || menu.getCursorId() != b.record.cursor)
+			failed++;
+
+		menu.mouseDown(p);
+		debugC(3, kDebugGraphics, "menu input: button %u pressed: %s", id, look(i).c_str());
+		if (b.state != MmfwMainMenu::kPressed)
+			failed++;
+
+		c = menu.mouseUp(p);
+		debugC(3, kDebugGraphics, "menu input: button %u released: %s, click %d, to %s", id, look(i).c_str(), c.clicked,
+		       menu.describeClick(*_scripts, id).c_str());
+		if (c.clicked == (int)id)
+			clicks++;
+		else
+			failed++;
+
+		c = menu.mouseMove(off, false);
+		debugC(3, kDebugGraphics, "menu input: button %u left: %s, cursor %s", id, look(i).c_str(), cursorName(menu.getCursorId()).c_str());
+		if (c.left != (int)id || b.state != MmfwMainMenu::kAtRest || menu.getCursorId() != MmfwMainMenu::kBackgroundCursor)
+			failed++;
+	}
+
+	// A press on a button, released off it, isn't a click.
+	Common::Point p;
+	if (menu.getButtonCount() && menu.findPoint(0, p)) {
+		menu.mouseDown(p);
+		menu.mouseMove(off, true);
+		const MmfwMainMenu::Changes c = menu.mouseUp(off);
+		debugC(3, kDebugGraphics, "menu input: button %u pressed and released off it: click %d", menu.getButton(0).record.id, c.clicked);
+		if (c.clicked >= 0)
+			failed++;
+	}
+	debugC(3, kDebugGraphics, "menu input: %u buttons, %u clicks, %u failed", menu.getButtonCount(), clicks, failed);
 }
 
 Common::Error TerraglyphEngine::runGen2() {
@@ -360,6 +461,13 @@ Common::Error TerraglyphEngine::runGen2() {
 		const uint bad = _scripts->checkScripts(getResourceArchives());
 		debugC(3, kDebugResource, "script check: %u objects, %u failed", _scripts->getCount(), bad);
 	}
+	// The game's cursors (WP-152), each logged at resource level 3.
+	if (_scripts) {
+		_cursors = new MmfwCursors();
+		const uint bad = _cursors->load(*_scripts, *this);
+		debugC(1, kDebugResource, "MMFW: %u cursors, %u failed", _cursors->getCount(), bad);
+	}
+
 	if (debugChannelSet(3, kDebugScript)) {
 		// The main menu, composed off-screen, as a launch shows it (D1).
 		Graphics::ManagedSurface menu;
@@ -368,6 +476,8 @@ Common::Error TerraglyphEngine::runGen2() {
 			debugC(3, kDebugGraphics, "menu built: %s, md5 %s", summary.c_str(), hashRgba(menu.rawSurface()).c_str());
 		else
 			debugC(3, kDebugGraphics, "menu built: FAIL");
+		if (debugChannelSet(3, kDebugGraphics))
+			runMenuInputCheck();
 		debugC(3, kDebugScript, "self-test done");
 		// The self-test ends here, before the window's loop. An error return
 		// would open a dialog, which hangs a headless run, so stop cleanly.
@@ -375,26 +485,66 @@ Common::Error TerraglyphEngine::runGen2() {
 		return Common::kNoError;
 	}
 
-	// Show the main menu as the scripts describe it, and stay open, so the
-	// console can look at the archives. It is silent, as its music field is
-	// empty, and takes no input yet (WP-151 D1).
-	Graphics::ManagedSurface menu;
-	Common::String summary;
-	if (!composeMainMenu(menu, summary))
+	// Show the main menu as the scripts describe it, with the game's cursors
+	// and its buttons' input. A click is logged with the scene it would open,
+	// and the menu stays (WP-152 D1). Its music field is empty, so it is
+	// silent until the mouse enters a button with a voice (D3).
+	if (!_scripts)
 		return Common::Error(Common::kNoGameDataFoundError, "the main menu, from the scripts");
-	_system->copyRectToScreen(menu.getPixels(), menu.pitch, 0, 0, menu.w, menu.h);
+	MmfwMainMenu menu;
+	Common::String summary;
+	if (!menu.load(*_scripts, *this, summary))
+		return Common::Error(Common::kNoGameDataFoundError, "the main menu, from the scripts");
+	Graphics::ManagedSurface menuFrame;
+	menu.compose(menuFrame);
+	_system->copyRectToScreen(menuFrame.getPixels(), menuFrame.pitch, 0, 0, menuFrame.w, menuFrame.h);
 	if (debugChannelSet(1, kDebugGraphics)) {
 		const Graphics::Surface *screen = _system->lockScreen();
 		debugC(1, kDebugGraphics, "menu %s shown, screen md5 %s", summary.c_str(), screen ? hashRgba(*screen).c_str() : "-");
 		_system->unlockScreen();
 	}
-	warning("%s: the Gen 2 game is not playable yet; its main menu is shown, without input", getGameId().c_str());
+	warning("%s: the Gen 2 game is not playable yet; its main menu is shown, and its buttons go nowhere", getGameId().c_str());
+
+	showGameCursor(menu.getCursorId());
+	CursorMan.showMouse(true);
 
 	Common::Event e;
 	Graphics::FrameLimiter limiter(_system, 60);
+	bool held = false;
 	while (!shouldQuit()) {
-		while (_system->getEventManager()->pollEvent(e))
-			;
+		while (_system->getEventManager()->pollEvent(e)) {
+			MmfwMainMenu::Changes c;
+			if (e.type == Common::EVENT_MOUSEMOVE) {
+				c = menu.mouseMove(e.mouse, held);
+			} else if (e.type == Common::EVENT_LBUTTONDOWN) {
+				held = true;
+				c = menu.mouseDown(e.mouse);
+			} else if (e.type == Common::EVENT_LBUTTONUP) {
+				held = false;
+				c = menu.mouseUp(e.mouse);
+			} else {
+				continue;
+			}
+			MmfwScripts::Resource sound;
+			if (c.entered >= 0 && menu.getRolloverSound(c.entered, sound)) {
+				const MmfwArchive *a = MmfwScripts::findResource(getResourceArchives(), sound, false);
+				const MmfwSounds *sounds = a ? getSounds(a) : nullptr;
+				if (!sounds || !playSound(*sounds, sound.getMember()))
+					warning("%s: button %d's sound 0x%08x can't be played", getGameId().c_str(), c.entered, sound.value);
+			}
+			if (c.clicked >= 0) {
+				const Common::String to = menu.describeClick(*_scripts, c.clicked);
+				debugC(1, kDebugScript, "menu click: button %d, to %s", c.clicked, to.c_str());
+				warning("%s: the main menu's button %d goes to %s, which isn't built yet; the menu stays", getGameId().c_str(), c.clicked,
+				        to.c_str());
+			}
+			if (c.redraw) {
+				menu.compose(menuFrame);
+				_system->copyRectToScreen(menuFrame.getPixels(), menuFrame.pitch, 0, 0, menuFrame.w, menuFrame.h);
+			}
+			showGameCursor(menu.getCursorId());
+		}
+		animateGameCursor();
 		limiter.delayBeforeSwap();
 		_system->updateScreen();
 		limiter.startFrame();

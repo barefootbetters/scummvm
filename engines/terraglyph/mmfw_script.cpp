@@ -393,6 +393,45 @@ bool MmfwScripts::getSounds(uint index, Common::Array<Resource> &sounds) const {
 	return true;
 }
 
+bool MmfwScripts::getCursorSet(uint index, Common::Array<int> &cursors) const {
+	cursors.clear();
+	if (index >= _objects.size() || _typeNames[_objects[index].type] != "CursorSet" || _typeSizes[_objects[index].type] < 4)
+		return false;
+	for (uint i = 0; i < _objects[index].records; i++)
+		cursors.push_back(resolveObject((int32)READ_LE_UINT32(getRecord(index, i))));
+	return true;
+}
+
+bool MmfwScripts::getCursor(uint index, Cursor &cursor) const {
+	if (index >= _objects.size() || _typeNames[_objects[index].type] != "Cursor" || _typeSizes[_objects[index].type] < 20 ||
+	    _objects[index].records < 1)
+		return false;
+	const byte *r = getRecord(index, 0);
+	cursor.id = READ_LE_UINT32(r);
+	cursor.hotX = (int16)READ_LE_UINT16(r + 4);
+	cursor.hotY = (int16)READ_LE_UINT16(r + 6);
+	cursor.frameTime = READ_LE_UINT32(r + 8);
+	cursor.pictures = resolveObject((int32)READ_LE_UINT32(r + 12));
+	cursor.field10 = READ_LE_UINT32(r + 16);
+	return true;
+}
+
+bool MmfwScripts::getRawPictures(uint index, Common::Array<Resource> &pictures) const {
+	pictures.clear();
+	if (index >= _objects.size() || _typeSizes[_objects[index].type] < 4)
+		return false;
+	const Common::String &type = _typeNames[_objects[index].type];
+	// Case File #1 names the same 4-byte list PictureList.
+	if (type != "RawPicture" && type != "PictureList")
+		return false;
+	for (uint i = 0; i < _objects[index].records; i++) {
+		Resource p;
+		p.value = READ_LE_UINT32(getRecord(index, i));
+		pictures.push_back(p);
+	}
+	return true;
+}
+
 Common::Array<MmfwScripts::ResourceField> MmfwScripts::getResourceFields(const Common::String &type) {
 	Common::Array<ResourceField> f;
 	ResourceField x;
