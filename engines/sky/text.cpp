@@ -27,6 +27,7 @@
 #include "sky/disk.h"
 #include "sky/logic.h"
 #include "sky/text.h"
+#include "sky/screen.h"
 #include "sky/sky.h"
 #include "sky/skydefs.h"
 #include "sky/struc.h"
@@ -358,6 +359,19 @@ DisplayedText Text::displayText(char *textPtr, uint32 bufLen, uint8 *dest, Graph
 
 	align = Graphics::convertTextAlignH(align, _vm->_systemVars->textDirRTL);
 
+	// in HD, note where each letter goes, to draw the text from the HD font too
+	Common::Array<Screen::HdGlyph> glyphs;
+	bool hdText = !isBig5 && Screen::hdInstance();
+	const byte *pixelStart = dest + sizeof(DataFileHeader);
+	auto drawLetter = [&](uint8 c) {
+		if (hdText) {
+			const int pos = curDest - pixelStart;
+			const Screen::HdGlyph glyph = { c, pos % pixelWidth, pos / pixelWidth };
+			glyphs.push_back(glyph);
+		}
+		makeGameCharacter(c, _characterSet, curDest, color, pixelWidth);
+	};
+
 	do {
 		Common::String line("");
 
@@ -392,17 +406,20 @@ DisplayedText Text::displayText(char *textPtr, uint32 bufLen, uint8 *dest, Graph
 
 		if (_vm->_systemVars->textDirRTL) {
 			for (int i = line.size() - 1; i >= 0; --i) {
-				makeGameCharacter(line[i], _characterSet, curDest, color, pixelWidth);
+				drawLetter(line[i]);
 			}
 		} else {
 			for (auto &c : line) {
-				makeGameCharacter(c, _characterSet, curDest, color, pixelWidth);
+				drawLetter(c);
 			}
 		}
 
 		prevDest = curDest = prevDest + dtLineSize;	//start of last line + start of next
 
 	} while (textChar >= 10);
+
+	if (hdText)
+		Screen::hdInstance()->hdMakeText(dest, _curCharSet, glyphs);
 
 	DisplayedText ret;
 	memset(&ret, 0, sizeof(ret));
