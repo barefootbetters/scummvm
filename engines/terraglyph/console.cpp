@@ -597,8 +597,8 @@ bool Console::Cmd_mmsInfo(int argc, const char **argv) {
 			const MmfwScripts::ThreeStateButton &b = buttons[r];
 			debugPrintf("  %u: id %u, layer %u, at (%d, %d), cursor 0x%x\n", r, b.id, b.layer, b.x, b.y, b.cursor);
 			debugPrintf("     at rest  %s\n", g_engine->describeResource(b.pictures[0].value, true).c_str());
-			debugPrintf("     state 1  %s\n", g_engine->describeResource(b.pictures[1].value, true).c_str());
-			debugPrintf("     state 2  %s\n", g_engine->describeResource(b.pictures[2].value, true).c_str());
+			debugPrintf("     under the mouse  %s\n", g_engine->describeResource(b.pictures[1].value, true).c_str());
+			debugPrintf("     pressed  %s\n", g_engine->describeResource(b.pictures[2].value, true).c_str());
 		}
 	} else if (type == "Picture") {
 		Common::Array<MmfwScripts::Picture> pictures;
@@ -606,6 +606,23 @@ bool Console::Cmd_mmsInfo(int argc, const char **argv) {
 		for (uint r = 0; r < pictures.size(); r++)
 			debugPrintf("  %u: %s, at (%d, %d), layer %u\n", r, g_engine->describeResource(pictures[r].picture.value, true).c_str(),
 			            pictures[r].x, pictures[r].y, pictures[r].layer);
+	} else if (type == "CursorSet") {
+		Common::Array<int> cursors;
+		sc->getCursorSet(index, cursors);
+		for (uint r = 0; r < cursors.size(); r++)
+			debugPrintf("  %u: %s\n", r, objectName((int32)READ_LE_UINT32(sc->getRecord(index, r))).c_str());
+	} else if (type == "Cursor") {
+		MmfwScripts::Cursor c;
+		if (sc->getCursor(index, c)) {
+			debugPrintf("  id %u, %s, hotspot (%d, %d), frame time %u, field 0x10 0x%08x\n", c.id,
+			            c.id >= MmfwScripts::kFirstAnimatedCursor ? "animated" : "still", c.hotX, c.hotY, c.frameTime, c.field10);
+			debugPrintf("  pictures  %s\n", objectName((int32)READ_LE_UINT32(sc->getRecord(index, 0) + 12)).c_str());
+		}
+	} else if (type == "RawPicture" || type == "PictureList") {
+		Common::Array<MmfwScripts::Resource> pictures;
+		sc->getRawPictures(index, pictures);
+		for (uint r = 0; r < pictures.size(); r++)
+			debugPrintf("  %u: %s\n", r, g_engine->describeResource(pictures[r].value, true).c_str());
 	} else if (type == "Sound") {
 		Common::Array<MmfwScripts::Resource> sounds;
 		sc->getSounds(index, sounds);
