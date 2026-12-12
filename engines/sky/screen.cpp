@@ -297,6 +297,8 @@ Screen::~Screen() {
 	free(_scrollScreen);
 	_screen32.free();
 	_iconSurface.free();
+	_hdSlideOld.free();
+	_hdSlideNew.free();
 	free(_hdRgb);
 	free(_hdStill);
 	free(_hdClean);
@@ -1399,7 +1401,8 @@ void Screen::showScreen(uint16 fileNum, bool fullscreen) {
 
 void Screen::showScreen(uint8 *pScreen, bool fullscreen) {
 	// Draw the buffer given, which is not always _currentScreen: the room
-	// scroll in fnFadeUp passes _scrollScreen here frame by frame.
+	// scroll in fnFadeUp passes _scrollScreen here frame by frame. HD draws
+	// the room from its own images; its scroll frames come from showScrollFrame.
 	if (SkyEngine::isHd())
 		renderFinalFrame();
 	else
@@ -1533,6 +1536,8 @@ void Screen::fnFadeDown(uint32 scroll) {
 	} else {
 		// scrolling is performed by fnFadeUp. It's just prepared here
 		_scrollScreen = _currentScreen;
+		if (SkyEngine::isHd() && _screen32.getPixels())
+			_hdSlideOld.copyFrom(_screen32);	// the old room as it is on screen, in HD
 		_currentScreen = (uint8 *)malloc(FULL_SCREEN_WIDTH * FULL_SCREEN_HEIGHT);
 		// the game will draw the new room into _currentScreen which
 		// will be scrolled into the visible screen by fnFadeUp
@@ -1632,7 +1637,7 @@ void Screen::fnFadeUp(uint32 palNum, uint32 scroll) {
 				scrNewPtr += GAME_SCREEN_WIDTH;
 				scrOldPtr += GAME_SCREEN_WIDTH;
 			}
-			showScreen(_scrollScreen);
+			showScrollFrame(scroll, (scrollCnt + 1) * SCROLL_JUMP);
 			waitForTick();
 		}
 		showScreen(_currentScreen);
@@ -1648,7 +1653,7 @@ void Screen::fnFadeUp(uint32 palNum, uint32 scroll) {
 				scrNewPtr += GAME_SCREEN_WIDTH;
 				scrOldPtr += GAME_SCREEN_WIDTH;
 			}
-			showScreen(_scrollScreen);
+			showScrollFrame(scroll, (scrollCnt + 1) * SCROLL_JUMP);
 			waitForTick();
 		}
 		showScreen(_currentScreen);
@@ -1657,6 +1662,44 @@ void Screen::fnFadeUp(uint32 palNum, uint32 scroll) {
 		free(_scrollScreen);
 		_scrollScreen = NULL;
 	}
+	_hdSlideOld.free();
+	_hdSlideNew.free();
+}
+
+// One frame of a scrolling room exit, 'shift' game pixels in: _scrollScreen holds it at 320x192.
+// In HD the 8-bit frame can't be drawn (the HD images are one room each), so the two rooms'
+// HD frames slide across each other by the same amount at kHdScale.
+void Screen::showScrollFrame(uint32 scroll, uint16 shift) {
+	if (!SkyEngine::isHd() || !_hdSlideOld.getPixels()) {
+		showScreen(_scrollScreen);
+		return;
+	}
+	if (!_hdSlideNew.getPixels()) {
+		// the new room in HD, into _screen32 without showing it
+		renderHd(_currentScreen, 0, 0, GAME_SCREEN_WIDTH, GAME_SCREEN_HEIGHT);
+		_paletteDirty = false;
+		_hdSlideNew.copyFrom(_screen32);
+	}
+	if (_hdSlideOld.w != _screen32.w || _hdSlideOld.h != _screen32.h || _screen32.format.bytesPerPixel != 4) {
+		renderFinalFrame();
+		return;
+	}
+	const int w = _screen32.w;
+	const int px = MIN<int>(shift * SkyEngine::kHdScale, w);
+	for (int y = 0; y < _screen32.h; y++) {
+		uint32 *out = (uint32 *)_screen32.getBasePtr(0, y);
+		const uint32 *oldRow = (const uint32 *)_hdSlideOld.getBasePtr(0, y);
+		const uint32 *newRow = (const uint32 *)_hdSlideNew.getBasePtr(0, y);
+		if (scroll == 123) {	// old room leaves to the left, new room comes in from the right
+			memcpy(out, oldRow + px, (w - px) * 4);
+			memcpy(out + w - px, newRow, px * 4);
+		} else {				// old room leaves to the right, new room comes in from the left
+			memcpy(out, newRow + w - px, px * 4);
+			memcpy(out + px, oldRow, (w - px) * 4);
+		}
+	}
+	_system->copyRectToScreen(_screen32.getPixels(), _screen32.pitch, 0, 0, _screen32.w, _screen32.h);
+	_system->updateScreen();
 }
 
 void Screen::waitForTick() {

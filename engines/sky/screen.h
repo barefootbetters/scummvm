@@ -231,6 +231,9 @@ private:
 	// CL-004 HD backgrounds: hd/<dsk file>.png (RGB at kHdScale) and hd/<dsk file>.pal,
 	// the palette the background was drawn with
 	uint32 _hdItem;                     // layer-0 item the HD image belongs to, or kHdStill
+	// a scrolling room exit: both rooms as HD frames, slid across each other like _scrollScreen
+	Graphics::Surface _hdSlideOld, _hdSlideNew;
+	void showScrollFrame(uint32 scroll, uint16 shift);
 	uint8 *_hdRgb;                      // HD image at screen rows, 3 bytes per pixel, or null
 	uint8 *_hdStill;                    // intro still: its original 8-bit pixels, while it's the background
 	uint8 *_hdClean;                    // the still plus the animation drawn over it, without the intro's text
