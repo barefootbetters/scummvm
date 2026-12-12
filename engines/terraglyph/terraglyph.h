@@ -51,6 +51,7 @@ namespace Terraglyph {
 class ArtArchive;
 class Inventory;
 class MmfwArchive;
+class MmfwCursors;
 class MmfwPictures;
 class MmfwScripts;
 class MmfwSounds;
@@ -78,6 +79,14 @@ private:
 	Common::Array<MmfwSounds *> _sounds; // and those that hold sounds
 	MmfwArchive *_scriptsArchive = nullptr; // the scripts (.mms), opened on their own
 	MmfwScripts *_scripts = nullptr;        // and their objects
+	MmfwCursors *_cursors = nullptr;        // the game's cursors (WP-152)
+	uint32 _cursorShown = 0xFFFFFFFF;       // the cursor's ID, or none
+	uint _cursorFrame = 0;                  // its frame, for an animated one
+	uint32 _cursorFrameAt = 0;              // getMillis() when it was shown
+	Common::Array<uint32> _cursorsWarned;   // missing ones already warned of
+	void showGameCursor(uint32 id);
+	void animateGameCursor();
+	void runMenuInputCheck(); // the self-test's scripted pass (WP-152)
 	Audio::SoundHandle _soundHandle; // the Gen 2 sound playSound() started
 	Common::Error runGen2();
 	Common::INIFile _objectIni;

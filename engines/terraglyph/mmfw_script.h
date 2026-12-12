@@ -40,8 +40,9 @@ class MmfwArchive;
  * docs/formats/mmfw-scripts.md in the TerraGlyph repository.
  *
  * Five types are mapped, as Jinx's Scooby.exe reads them (WP-151 D2):
- * MummyApplication, MainMenuScene, ThreeStateButton, Picture and Sound.
- * Every other type's records are read and size-checked only.
+ * MummyApplication, MainMenuScene, ThreeStateButton, Picture and Sound;
+ * and since WP-152 the cursors' CursorSet, Cursor and RawPicture. Every
+ * other type's records are read and size-checked only.
  */
 class MmfwScripts {
 public:
@@ -65,6 +66,10 @@ public:
 
 	/** MummyApplication: offset 0x88 is the main menu (0x403E90). */
 	static const uint kApplicationMainMenu = 0x88;
+	/** MummyApplication: offset 0xBC is the cursors, a CursorSet (0x402480). */
+	static const uint kApplicationCursors = 0xBC;
+	/** A cursor with a lower ID is still, its first picture only (0x43D240). */
+	static const uint32 kFirstAnimatedCursor = 0x97;
 
 	/** A MainMenuScene's one record (0x450BB0). */
 	struct MainMenuScene {
@@ -79,8 +84,17 @@ public:
 		uint32 id;            // the key the scene keeps it under
 		uint16 layer;
 		int16 x, y;
-		Resource pictures[3]; // at rest (offset 10), then offsets 18 and 14
+		Resource pictures[3]; // by state: at rest (offset 10), under the mouse (18), pressed (14)
 		uint32 cursor;        // passed to the mouse region (0x4345B0)
+	};
+
+	/** A Cursor's record (0x43D240). */
+	struct Cursor {
+		uint32 id;         // the key the application keeps it under
+		int16 hotX, hotY;  // 0x43E050
+		uint32 frameTime;  // read for animated cursors only (0x43E080)
+		int pictures;      // a RawPicture (Jinx) or PictureList object, or -1
+		uint32 field10;    // passed to the animated cursor; unused here
 	};
 
 	/** A Picture record (0x442F00). */
@@ -127,6 +141,11 @@ public:
 	bool getButtons(uint index, Common::Array<ThreeStateButton> &buttons) const;
 	bool getPictures(uint index, Common::Array<Picture> &pictures) const;
 	bool getSounds(uint index, Common::Array<Resource> &sounds) const;
+	/** A CursorSet's cursors, each an object index or -1 */
+	bool getCursorSet(uint index, Common::Array<int> &cursors) const;
+	bool getCursor(uint index, Cursor &cursor) const;
+	/** A RawPicture's pictures, one a record (a PictureList's too) */
+	bool getRawPictures(uint index, Common::Array<Resource> &pictures) const;
 
 	/** A mapped type's picture and sound fields, as offsets in a record. */
 	struct ResourceField {
