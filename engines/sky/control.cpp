@@ -79,6 +79,8 @@ void ConResource::drawToScreen(bool doMask) {
 		return;
 	uint8 *spriteData = ((uint8 *)_spriteData) + sizeof(DataFileHeader);
 	spriteData += _spriteData->s_sp_size * _curSprite;
+	if (Screen::hdInstance())
+		Screen::hdInstance()->hdPanelDraw(_spriteData, _curSprite, _x, _y);
 	if (doMask) {
 		for (uint16 cnty = 0; cnty < _spriteData->s_height; cnty++) {
 			for (uint16 cntx = 0; cntx < _spriteData->s_width; cntx++) {
@@ -143,6 +145,8 @@ void TextResource::drawToScreen(bool doMask) {
 		cpWidth = _spriteData->s_width;
 	cpHeight = (_spriteData->s_height > (GAME_SCREEN_HEIGHT - _y))?(GAME_SCREEN_HEIGHT - _y):(_spriteData->s_height);
 
+	if (Screen::hdInstance())
+		Screen::hdInstance()->hdPanelDraw(_spriteData, 0, _x, _y);
 	uint8 *screenPos = _screen + _y * GAME_SCREEN_WIDTH + _x;
 	uint8 *copyDest = _oldScreen;
 	uint8 *copySrc = ((uint8 *)_spriteData) + sizeof(DataFileHeader);
@@ -249,6 +253,8 @@ void Control::removePanel() {
 	}
 	_vm->syncSoundSettings();
 
+	if (Screen::hdInstance())
+		Screen::hdInstance()->hdPanelForget();
 	free(_screenBuf);
 	free(_sprites.controlPanel); free(_sprites.button);
 	free(_sprites.buttonDown);   free(_sprites.savePanel);
@@ -1183,7 +1189,7 @@ void Control::initHelpPanel() {
 			break;
 
 		if (_mouseClicked) {
-			Common::Point mouse = _system->getEventManager()->getMousePos();
+			Common::Point mouse = SkyEngine::toGameCoords(_system->getEventManager()->getMousePos());
 			_mouseClicked = false;
 			if (selectedHint == -1) {
 				if (scrollUpRect.width() > 0 && scrollUpRect.contains(mouse)) {
@@ -1239,6 +1245,8 @@ void Control::initHelpPanel() {
 void Control::initPanel() {
 	_screenBuf = (uint8 *)malloc(GAME_SCREEN_WIDTH * FULL_SCREEN_HEIGHT);
 	memset(_screenBuf, 0, GAME_SCREEN_WIDTH * FULL_SCREEN_HEIGHT);
+	if (Screen::hdInstance())
+		Screen::hdInstance()->hdPanelClear();
 
 	uint16 volY = (127 - _skyMusic->giveVolume()) / 4 + 59 - MPNL_Y; // volume slider's Y coordinate
 	uint16 spdY = (SkyEngine::_systemVars->gameSpeed - 2) / SPEED_MULTIPLY;
@@ -1257,6 +1265,13 @@ void Control::initPanel() {
 		_sprites.musicBodge = NULL;
 	else
 		_sprites.musicBodge = _skyDisk->loadFile(60509);
+	if (Screen *hd = Screen::hdInstance()) {
+		hd->hdPanelForget();
+		const void *const data[] = { _sprites.controlPanel, _sprites.button, _sprites.buttonDown, _sprites.savePanel,
+			_sprites.yesNo, _sprites.slide, _sprites.slode, _sprites.slode2, _sprites.slide2, _sprites.musicBodge };
+		for (uint i = 0; i < ARRAYSIZE(data); i++)
+			hd->hdPanelFile(data[i], 60500 + i);
+	}
 
 	//Main control panel:                                            X    Y Text       OnClick
 	_controlPanel     = createResource(_sprites.controlPanel, 1, 0,  0,   0,  0,      DO_NOTHING, MAINPANEL);
@@ -1345,7 +1360,7 @@ void Control::buttonControl(ConResource *pButton) {
 		} else
 			_text->setSprite(NULL);
 	}
-	Common::Point mouse = _system->getEventManager()->getMousePos();
+	Common::Point mouse = SkyEngine::toGameCoords(_system->getEventManager()->getMousePos());
 	int destY = (mouse.y - 16 >= 0) ? mouse.y - 16 : 0;
 	_text->setXY(mouse.x + 12, destY);
 }
@@ -1396,6 +1411,8 @@ void Control::animClick(ConResource *pButton) {
 
 void Control::drawMainPanel() {
 	memset(_screenBuf, 0, GAME_SCREEN_WIDTH * FULL_SCREEN_HEIGHT);
+	if (Screen::hdInstance())
+		Screen::hdInstance()->hdPanelClear();
 	if (_controlPanel)
 		_controlPanel->drawToScreen(NO_MASK);
 	_exitButton->drawToScreen(NO_MASK);
@@ -1434,6 +1451,8 @@ void Control::doLoadSavePanel() {
 	saveRestorePanel(false);
 
 	memset(_screenBuf, 0, GAME_SCREEN_WIDTH * FULL_SCREEN_HEIGHT);
+	if (Screen::hdInstance())
+		Screen::hdInstance()->hdPanelClear();
 	_skyScreen->renderControlPanel(_screenBuf);
 	_system->updateScreen();
 	_skyScreen->forceRefresh();
@@ -1491,7 +1510,7 @@ void Control::doControlPanel() {
 			quitPanel = true;
 		}
 		bool haveButton = false;
-		Common::Point mouse = _system->getEventManager()->getMousePos();
+		Common::Point mouse = SkyEngine::toGameCoords(_system->getEventManager()->getMousePos());
 		for (uint8 lookCnt = 0; lookCnt < 9; lookCnt++) {
 			if (_controlPanLookList[lookCnt]->isMouseOver(mouse.x, mouse.y)) {
 				haveButton = true;
@@ -1514,6 +1533,8 @@ void Control::doControlPanel() {
 			buttonControl(NULL);
 	}
 	memset(_screenBuf, 0, GAME_SCREEN_WIDTH * FULL_SCREEN_HEIGHT);
+	if (Screen::hdInstance())
+		Screen::hdInstance()->hdPanelClear();
 	_skyScreen->renderControlPanel(_screenBuf);
 	if (!Engine::shouldQuit())
 		_system->updateScreen();
@@ -1646,7 +1667,7 @@ bool Control::getYesNo(char *text, uint bufSize) {
 			delete dlgText;
 			return retVal;
 		}
-		Common::Point mouse = _system->getEventManager()->getMousePos();
+		Common::Point mouse = SkyEngine::toGameCoords(_system->getEventManager()->getMousePos());
 		if ((mouse.y >= 83) && (mouse.y <= 110)) {
 			if ((mouse.x >= 77) && (mouse.x <= 114)) { // over 'yes'
 				wantMouse = MOUSE_CROSS;
@@ -1673,14 +1694,14 @@ bool Control::getYesNo(char *text, uint bufSize) {
 }
 
 uint16 Control::doMusicSlide() {
-	Common::Point mouse = _system->getEventManager()->getMousePos();
+	Common::Point mouse = SkyEngine::toGameCoords(_system->getEventManager()->getMousePos());
 	int ofsY = _slide2->_y - mouse.y;
 	uint8 volume;
 	while (_mouseClicked) {
 		delay(ANIM_DELAY);
 		if (!_controlPanel)
 			return 0;
-		mouse = _system->getEventManager()->getMousePos();
+		mouse = SkyEngine::toGameCoords(_system->getEventManager()->getMousePos());
 		int newY = ofsY + mouse.y;
 		if (newY < 59) newY = 59;
 		if (newY > 91) newY = 91;
@@ -1705,7 +1726,7 @@ uint16 Control::doMusicSlide() {
 }
 
 uint16 Control::doSpeedSlide() {
-	Common::Point mouse = _system->getEventManager()->getMousePos();
+	Common::Point mouse = SkyEngine::toGameCoords(_system->getEventManager()->getMousePos());
 	int ofsY = _slide->_y - mouse.y;
 	uint16 speedDelay = _slide->_y - (MPNL_Y + 93);
 	speedDelay *= SPEED_MULTIPLY;
@@ -1714,7 +1735,7 @@ uint16 Control::doSpeedSlide() {
 		delay(ANIM_DELAY);
 		if (!_controlPanel)
 			return SPEED_CHANGED;
-		mouse = _system->getEventManager()->getMousePos();
+		mouse = SkyEngine::toGameCoords(_system->getEventManager()->getMousePos());
 		int newY = ofsY + mouse.y;
 		if (newY < MPNL_Y + 93) newY = MPNL_Y + 93;
 		if (newY > MPNL_Y + 104) newY = MPNL_Y + 104;
@@ -1952,7 +1973,7 @@ uint16 Control::saveRestorePanel(bool allowSave) {
 		}
 
 		bool haveButton = false;
-		Common::Point mouse = _system->getEventManager()->getMousePos();
+		Common::Point mouse = SkyEngine::toGameCoords(_system->getEventManager()->getMousePos());
 		for (cnt = 0; cnt < lookListLen; cnt++)
 			if (lookList[cnt]->isMouseOver(mouse.x, mouse.y)) {
 				buttonControl(lookList[cnt]);
@@ -2078,6 +2099,8 @@ void Control::showSprites(DataFileHeader **nameSprites, bool allowSave) {
 		if (nameSprites[cnt]->flag) { // name is highlighted
 			for (uint16 cnty = GAME_NAME_Y + cnt * PAN_CHAR_HEIGHT; cnty < GAME_NAME_Y + (cnt + 1) * PAN_CHAR_HEIGHT - 1; cnty++)
 				memset(_screenBuf + cnty * GAME_SCREEN_WIDTH + GAME_NAME_X, 37, PAN_LINE_WIDTH);
+			if (Screen::hdInstance())
+				Screen::hdInstance()->hdPanelBar(GAME_NAME_X, GAME_NAME_Y + cnt * PAN_CHAR_HEIGHT, PAN_LINE_WIDTH, PAN_CHAR_HEIGHT - 1, 37);
 			drawResource->drawToScreen(WITH_MASK);
 			if (allowSave) {
 				drawResource->setSprite(nameSprites[MAX_ON_SCREEN]);
