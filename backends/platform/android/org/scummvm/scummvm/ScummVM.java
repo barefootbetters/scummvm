@@ -98,7 +98,7 @@ public abstract class ScummVM implements SurfaceHolder.Callback,
 	/** @noinspection unused */ @Keep
 	abstract protected void displayMessageOnOSD(String msg);
 	/** @noinspection unused */ @Keep
-	abstract protected void openUrl(String url);
+	abstract protected boolean openUrl(String url);
 	/** @noinspection unused */ @Keep
 	abstract protected boolean hasTextInClipboard();
 	/** @noinspection unused */ @Keep
