@@ -1,0 +1,172 @@
+/* ScummVM - Graphic Adventure Engine
+ *
+ * ScummVM is the legal property of its developers, whose names
+ * are too numerous to list here. Please refer to the COPYRIGHT
+ * file distributed with this source distribution.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+#ifndef TERRAGLYPH_MMFW_SCRIPT_H
+#define TERRAGLYPH_MMFW_SCRIPT_H
+
+#include "common/array.h"
+#include "common/hash-str.h"
+#include "common/hashmap.h"
+#include "common/str.h"
+
+namespace Terraglyph {
+
+class MmfwArchive;
+
+/**
+ * The objects of a Gen 2 MMFW Scripts archive (.mms). It isn't a script
+ * language: the scripts' block is a schema of types, each with its record
+ * size, then each object's record count, type and name. Member i is object
+ * i, its records packed with 2-byte alignment; an Animation adds its own
+ * name after them and a SceneSplashScreen its file names. See
+ * docs/formats/mmfw-scripts.md in the TerraGlyph repository.
+ *
+ * Five types are mapped, as Jinx's Scooby.exe reads them (WP-151 D2):
+ * MummyApplication, MainMenuScene, ThreeStateButton, Picture and Sound.
+ * Every other type's records are read and size-checked only.
+ */
+class MmfwScripts {
+public:
+	struct Object {
+		Common::String name;
+		uint16 type;
+		uint32 records;
+		uint32 offset;  // of its bytes in the members
+		uint32 size;    // its member's size
+		uint32 strings; // NUL-ended strings after the records
+	};
+
+	/** A picture or sound field: an archive ID and a member, or none. */
+	struct Resource {
+		uint32 value;
+
+		bool isNone() const { return value == 0xFFFFFFFF; }
+		uint16 getArchiveId() const { return value >> 16; }
+		uint16 getMember() const { return value & 0xFFFF; }
+	};
+
+	/** MummyApplication: offset 0x88 is the main menu (0x403E90). */
+	static const uint kApplicationMainMenu = 0x88;
+
+	/** A MainMenuScene's one record (0x450BB0). */
+	struct MainMenuScene {
+		Resource background; // drawn at (0, 0) in layer 0
+		Resource music;      // not read by Jinx's code
+		Resource sounds[2];  // kept for the input
+		int buttons;         // a ThreeStateButton object, or -1
+	};
+
+	/** A ThreeStateButton record (0x438660, 0x431D30). */
+	struct ThreeStateButton {
+		uint32 id;            // the key the scene keeps it under
+		uint16 layer;
+		int16 x, y;
+		Resource pictures[3]; // at rest (offset 10), then offsets 18 and 14
+		uint32 cursor;        // passed to the mouse region (0x4345B0)
+	};
+
+	/** A Picture record (0x442F00). */
+	struct Picture {
+		Resource picture;
+		int16 x, y;
+		uint16 layer;
+	};
+
+	/** @p archive must stay open as long as this is used. */
+	explicit MmfwScripts(const MmfwArchive &archive) : _archive(archive), _base(0), _reach(0), _idOffset(0) {}
+
+	/**
+	 * Read the block and every member, and check them: the schema, each
+	 * object's type and size, and the object references of the mapped types.
+	 * Returns false, after a warning naming the first fault, if anything is
+	 * malformed.
+	 */
+	bool open();
+
+	const MmfwArchive &getArchive() const { return _archive; }
+	uint getCount() const { return _objects.size(); }
+	const Object &getObject(uint index) const { return _objects[index]; }
+	uint getTypeCount() const { return _typeNames.size(); }
+	const Common::String &getTypeName(uint type) const { return _typeNames[type]; }
+	uint16 getTypeSize(uint type) const { return _typeSizes[type]; }
+	/** An object's index by name, ignoring case, or -1. */
+	int findObject(const Common::String &name) const;
+	/** A record's bytes; @p record must be below the object's count. */
+	const byte *getRecord(uint index, uint record) const;
+
+	/**
+	 * Resolve an object field (0x419DB0): 0 is none, -1 here; a negative
+	 * value v is the object base + |v| - 1, a positive one v - 1. Returns -1
+	 * also if it lands outside this archive.
+	 */
+	int resolveObject(int32 value) const;
+
+	/** The root, object number 0, if this archive has ID 0; else -1. */
+	int getRoot() const;
+
+	// The mapped types. Each returns false if the object isn't of the type.
+	bool getMainMenuScene(uint index, MainMenuScene &scene) const;
+	bool getButtons(uint index, Common::Array<ThreeStateButton> &buttons) const;
+	bool getPictures(uint index, Common::Array<Picture> &pictures) const;
+	bool getSounds(uint index, Common::Array<Resource> &sounds) const;
+
+	/** A mapped type's picture and sound fields, as offsets in a record. */
+	struct ResourceField {
+		uint16 offset;
+		bool picture;
+	};
+	static Common::Array<ResourceField> getResourceFields(const Common::String &type);
+
+	/**
+	 * The archive among @p archives that holds a resource: a pictures or
+	 * sounds archive with its ID. nullptr if there is none, or if the member
+	 * is past its count.
+	 */
+	static const MmfwArchive *findResource(const Common::Array<const MmfwArchive *> &archives, Resource resource, bool picture);
+
+	/**
+	 * Log every object on the resource channel at level 3, as
+	 * tools/Get-MmfwScript.ps1 writes it, after checking each picture and
+	 * sound field of the mapped types against @p archives. Returns the number
+	 * of objects that failed.
+	 */
+	uint checkScripts(const Common::Array<const MmfwArchive *> &archives) const;
+
+private:
+	// Each returns what is wrong, or an empty string.
+	Common::String readBlock(const Common::Array<byte> &block);
+	Common::String checkObjects();
+	Common::String checkReferences() const;
+
+	const MmfwArchive &_archive;
+	uint32 _base;     // the first object a negative reference reaches
+	uint32 _reach;    // how many objects it reaches
+	uint16 _idOffset; // added to a reference's archive ID
+	Common::Array<uint16> _typeSizes;
+	Common::Array<Common::String> _typeNames;
+	Common::Array<Object> _objects;
+	Common::Array<byte> _data; // every member, from the first
+	Common::HashMap<Common::String, uint, Common::IgnoreCase_Hash, Common::IgnoreCase_EqualTo> _byName;
+};
+
+} // End of namespace Terraglyph
+
+#endif // TERRAGLYPH_MMFW_SCRIPT_H

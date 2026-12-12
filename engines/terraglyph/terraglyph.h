@@ -42,12 +42,17 @@ namespace Common {
 struct Event;
 }
 
+namespace Graphics {
+class ManagedSurface;
+}
+
 namespace Terraglyph {
 
 class ArtArchive;
 class Inventory;
 class MmfwArchive;
 class MmfwPictures;
+class MmfwScripts;
 class MmfwSounds;
 class Music;
 class RoomClass;
@@ -71,6 +76,8 @@ private:
 	Common::Array<MmfwArchive *> _mmfw; // Gen 2 archives, by file name order
 	Common::Array<MmfwPictures *> _pictures; // those of them that hold pictures
 	Common::Array<MmfwSounds *> _sounds; // and those that hold sounds
+	MmfwArchive *_scriptsArchive = nullptr; // the scripts (.mms), opened on their own
+	MmfwScripts *_scripts = nullptr;        // and their objects
 	Audio::SoundHandle _soundHandle; // the Gen 2 sound playSound() started
 	Common::Error runGen2();
 	Common::INIFile _objectIni;
@@ -271,6 +278,27 @@ public:
 
 	/** The sounds of an open Gen 2 archive, or nullptr */
 	const MmfwSounds *getSounds(const MmfwArchive *archive) const;
+
+	/** The Gen 2 scripts' objects, or nullptr if there are none (WP-151) */
+	const MmfwScripts *getScripts() const { return _scripts; }
+
+	/** The open Gen 2 pictures and sounds archives, for the scripts' resources */
+	Common::Array<const MmfwArchive *> getResourceArchives() const;
+
+	/**
+	 * A scripts' picture or sound field as "<archive> <member> <name>",
+	 * "none", or what is wrong with it
+	 */
+	Common::String describeResource(uint32 value, bool picture) const;
+
+	/**
+	 * Compose the main menu, as the scripts describe it, into a 640x480
+	 * @p frame: theMummyApplication's main menu scene, its background at
+	 * (0, 0), then each button's picture at rest at its place (WP-151 D1).
+	 * Returns false, after a warning, if a step is missing; else
+	 * @p summary says what was drawn.
+	 */
+	bool composeMainMenu(Graphics::ManagedSurface &frame, Common::String &summary) const;
 
 	/**
 	 * Play a Gen 2 sound once, in place of the one before. Returns false,

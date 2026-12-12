@@ -34,12 +34,14 @@ namespace Terraglyph {
 
 /**
  * A Gen 2 MMFW archive (Jinx at the Sphinx): the films (.MMF), pictures
- * (.MMP) and sounds (.MMA). One header, an offset table ending at the file
- * size, then a 32-byte name for each member.
+ * (.MMP), sounds (.MMA) and scripts (.mms). One header, an offset table
+ * ending at the file size, then, except in the scripts, a 32-byte name for
+ * each member.
  *
  * The members are named by those names, ignoring case; each member's stream
- * is its span from the offset table. The scripts archive (.mms) has no names
- * where the others have them, so it is refused (WP-148 D3).
+ * is its span from the offset table. The scripts archive is little-endian
+ * and has no names, so its members are named by index, #0000 on; the
+ * scripts' block names their objects (mmfw_script.h).
  */
 class MmfwArchive : public Common::Archive {
 public:
@@ -71,9 +73,9 @@ public:
 
 	/** The archive's file name, for logs. */
 	const Common::String &getFileName() const { return _fileName; }
-	/** The content tag after "MMFW ": Films, Pictures or Sounds. */
+	/** The content tag after "MMFW ": Films, Pictures, Sounds or Scripts. */
 	const Common::String &getTag() const { return _tag; }
-	/** True for an "MM" archive (every archive this reader opens). */
+	/** True for an "MM" archive, false for the scripts' "II". */
 	bool isBigEndian() const { return _bigEndian; }
 	/** The u16 at 0x18, the ID the original game registers the archive under. */
 	uint16 getArchiveId() const { return _archiveId; }
@@ -100,6 +102,7 @@ public:
 
 private:
 	bool readIndex(Common::SeekableReadStream &file);
+	void logIndex() const;
 	Common::SeekableReadStream *openFile() const;
 
 	Common::Path _path;
