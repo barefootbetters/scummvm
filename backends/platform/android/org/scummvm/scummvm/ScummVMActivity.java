@@ -2749,7 +2749,7 @@ public class ScummVMActivity extends Activity {
 
 				if (code != null) {
 					ImageView image = new ImageView(ScummVMActivity.this);
-					image.setImageBitmap(qrBitmap(code));
+					image.setImageBitmap(qrBitmap(code, 2, 5));
 					image.setContentDescription(url);
 					layout.addView(image);
 				}
@@ -2797,14 +2797,14 @@ public class ScummVMActivity extends Activity {
 	}
 
 	/**
-	 * The code at a whole number of pixels per module, about two fifths of
-	 * the screen's height, with the standard four-module light border
+	 * The code at a whole number of pixels per module, about num/den of the
+	 * screen's height, with the standard four-module light border
 	 */
-	private Bitmap qrBitmap(QrCode code) {
+	private Bitmap qrBitmap(QrCode code, int num, int den) {
 		final int border = 4;
 		int modules = code.size + 2 * border;
 		DisplayMetrics metrics = getResources().getDisplayMetrics();
-		int target = Math.min(metrics.widthPixels, metrics.heightPixels) * 2 / 5;
+		int target = Math.min(metrics.widthPixels, metrics.heightPixels) * num / den;
 		int scale = Math.max(2, target / modules);
 		int side = modules * scale;
 		int[] pixels = new int[side * side];
@@ -2858,11 +2858,21 @@ public class ScummVMActivity extends Activity {
 
 		runOnUiThread(new Runnable() {
 			public void run() {
-				final AlertDialog d = new AlertDialog.Builder(ScummVMActivity.this)
+				AlertDialog.Builder builder = new AlertDialog.Builder(ScummVMActivity.this)
 					.setTitle("Send games to this TV")
 					.setMessage(receiveGamesMessage(urlRef[0], progress, null))
-					.setPositiveButton("Done", null)
-					.create();
+					.setPositiveButton("Done", null);
+				// The address as a QR code too, under the message, so a phone
+				// can open it without typing it
+				QrCode code = urlRef[0] != null ? QrCode.encode(urlRef[0]) : null;
+				if (code != null) {
+					ImageView image = new ImageView(ScummVMActivity.this);
+					image.setImageBitmap(qrBitmap(code, 1, 3));
+					image.setContentDescription(urlRef[0]);
+					image.setPadding(0, 0, 0, Math.round(8 * getResources().getDisplayMetrics().density));
+					builder.setView(image);
+				}
+				final AlertDialog d = builder.create();
 				d.setOnShowListener(new DialogInterface.OnShowListener() {
 					public void onShow(DialogInterface dialog) {
 						// Done closes only once nothing is still arriving, so the
@@ -2920,7 +2930,7 @@ public class ScummVMActivity extends Activity {
 				+ "Connect it to Wi-Fi or Ethernet, then try again.";
 		}
 		StringBuilder sb = new StringBuilder();
-		sb.append("On a phone or computer on the same network as this TV, open this address in a web browser:\n\n");
+		sb.append("On a phone or computer on the same network as this TV, scan the code below with the phone's camera, or open this address in a web browser:\n\n");
 		sb.append(url);
 		sb.append("\n\nThen send your game's folder, or a .zip of it. When it's sent, select Done and choose the game's folder.\n\n");
 		if (p.filesDone > 0) {
