@@ -24,13 +24,16 @@
 // and both bring in <time.h>, which common/forbidden.h would break
 #define FORBIDDEN_SYMBOL_EXCEPTION_time_h
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #endif
 
 #include "base/version.h"
 
+#include "common/algorithm.h"
 #include "common/config-manager.h"
 #include "common/events.h"
 #include "common/fs.h"
+#include "common/hash-str.h"
 #include "common/util.h"
 #include "common/system.h"
 #include "common/translation.h"
@@ -1139,10 +1142,15 @@ protected:
 	int getSelected() override;
 	void build() override;
 	void handleTickle() override;
+	void reflowLayout() override;
 private:
 	GridWidget       *_grid;
 	SliderWidget     *_gridItemSizeSlider;
 	StaticTextWidget *_gridItemSizeLabel;
+	// On Android: what the library's games take and what's free on the TV,
+	// right of the icons-per-row slider. Placed by reflowLayout, as themes
+	// have no layout for it
+	StaticTextWidget *_storageLabel = nullptr;
 
 	// Test builds on Android (WP-145): the package id behind each entry, in
 	// step with _domains. Set for a Get tile and for a game whose package has
@@ -1164,6 +1172,12 @@ private:
 #endif
 	void installSelectedPackage();
 	void openSelectedListing();
+#ifdef ANDROID_BACKEND
+	// Bytes in each game folder already measured, so listing again is quick
+	Common::HashMap<Common::String, uint64> _folderBytes;
+
+	void updateStorageLabel(const Common::StringArray &paths);
+#endif
 };
 #endif // !DISABLE_LAUNCHERDISPLAY_GRID
 
@@ -1915,6 +1929,7 @@ void LauncherGrid::updateListing(int selPos) {
 	addPackageTiles(domainList, gridList, paths);
 	// Games sold on Google Play that aren't in the library: Buy tiles last
 	addStoreTiles(domainList, gridList);
+	updateStorageLabel(paths);
 #endif
 
 	const int oldSel = _grid->getSelected();
@@ -2197,6 +2212,79 @@ const Common::Array<bool>& LauncherGrid::getSelectedItems() const {
 	return _grid->getSelectedItems();
 }
 
+void LauncherGrid::reflowLayout() {
+	LauncherDialog::reflowLayout();
+	if (!_storageLabel || !_gridItemSizeLabel || !_grid)
+		return;
+	// From the slider's number to the library's right edge, on its row
+	const int16 gap = _gridItemSizeLabel->getHeight();
+	const int16 x = _gridItemSizeLabel->getRelX() + _gridItemSizeLabel->getWidth() + gap;
+	const int16 right = _grid->getRelX() + _grid->getWidth();
+	_storageLabel->setPos(x, _gridItemSizeLabel->getRelY());
+	_storageLabel->setSize(MAX<int16>(right - x, 1), _gridItemSizeLabel->getHeight());
+}
+
+#ifdef ANDROID_BACKEND
+// The bytes in a folder's files, through every subfolder
+static uint64 folderBytes(const Common::FSNode &dir, int depth) {
+	Common::FSList list;
+	if (depth > 32 || !dir.getChildren(list, Common::FSNode::kListAll, true))
+		return 0;
+	uint64 total = 0;
+	for (const auto &node : list) {
+		if (node.isDirectory()) {
+			total += folderBytes(node, depth + 1);
+		} else {
+			struct stat st;
+			if (stat(node.getPath().toString(Common::Path::kNativeSeparator).c_str(), &st) == 0)
+				total += (uint64)st.st_size;
+		}
+	}
+	return total;
+}
+
+// Sizes as the TV's own Settings shows them: 1 GB = 1000 MB
+static Common::String storageSize(uint64 bytes) {
+	if (bytes >= 1000000000ULL)
+		return Common::String::format("%.1f GB", bytes / 1e9);
+	return Common::String::format("%d MB", (int)((bytes + 500000ULL) / 1000000ULL));
+}
+
+void LauncherGrid::updateStorageLabel(const Common::StringArray &paths) {
+	if (!_storageLabel)
+		return;
+	// Each game folder once, and not one inside another already counted.
+	// Folders opened through Android's folder picker (/saf/...) can't be
+	// measured with stat() and aren't counted
+	Common::StringArray folders;
+	for (const auto &path : paths) {
+		if (path.empty() || path.hasPrefix("/saf"))
+			continue;
+		Common::String folder = Common::Path::fromConfig(path).toString(Common::Path::kNativeSeparator);
+		while (folder.size() > 1 && folder.lastChar() == '/')
+			folder.deleteLastChar();
+		folders.push_back(folder);
+	}
+	Common::sort(folders.begin(), folders.end());
+	uint64 games = 0;
+	Common::String counted;
+	for (const auto &folder : folders) {
+		if (!counted.empty() && (folder == counted || folder.hasPrefix(counted + "/")))
+			continue;
+		counted = folder;
+		if (!_folderBytes.contains(folder))
+			_folderBytes[folder] = folderBytes(Common::FSNode(Common::Path(folder, '/')), 0);
+		games += _folderBytes[folder];
+	}
+
+	Common::String text = "Games: " + storageSize(games);
+	struct statvfs vfs;
+	if (statvfs(JNI::getScummVMBasePath().c_str(), &vfs) == 0)
+		text += "     Free space: " + storageSize((uint64)vfs.f_bavail * vfs.f_frsize);
+	_storageLabel->setLabel(Common::U32String(text));
+}
+#endif
+
 void LauncherGrid::build() {
 	LauncherDialog::build();
 
@@ -2207,6 +2295,9 @@ void LauncherGrid::build() {
 	_gridItemSizeSlider->setValue(ConfMan.getInt("grid_items_per_row"));
 	_gridItemSizeLabel = new StaticTextWidget(this, "LauncherGrid.GridItemsPerRowLabel", Common::U32String("  "), Common::U32String(), ThemeEngine::kFontStyleBold, Common::UNK_LANG, false);
 	_gridItemSizeLabel->setValue(ConfMan.getInt("grid_items_per_row"));
+#ifdef ANDROID_BACKEND
+	_storageLabel = new StaticTextWidget(this, 0, 0, 1, 1, Common::U32String(), Graphics::kTextAlignRight);
+#endif
 
 	// Add list with game titles
 	_grid = new GridWidget(this, "LauncherGrid.IconArea");
