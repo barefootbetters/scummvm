@@ -287,17 +287,26 @@ bool Console::Cmd_artInfo(int argc, const char **argv) {
 
 // The Gen 2 archive the commands name: one the engine has open, else the file
 // opened for the command, through the search path or as a full path, so a
-// Gen 1 launch can look into Jinx's archives too. Returns nullptr after
-// saying why.
+// Gen 1 launch can look into Jinx's archives too. A name with a path in it
+// that is a file on disk opens only as that file, so the search path's
+// "cannot open" warning doesn't precede a successful open. Returns nullptr
+// after saying why.
 static const MmfwArchive *findMmfw(Console &console, const char *name, MmfwArchive &scratch) {
 	const MmfwArchive *a = g_engine->getMmfw(name);
 	if (a)
 		return a;
-	if (scratch.open(Common::Path(name)))
-		return &scratch;
+	const Common::String str(name);
 	const Common::FSNode node(Common::Path(name, Common::Path::kNativeSeparator));
-	if (node.exists() && !node.isDirectory() && scratch.open(node))
-		return &scratch;
+	const bool isFile = node.exists() && !node.isDirectory();
+	if (isFile && (str.contains('/') || str.contains('\\') || str.contains(':'))) {
+		if (scratch.open(node))
+			return &scratch;
+	} else {
+		if (scratch.open(Common::Path(name)))
+			return &scratch;
+		if (isFile && scratch.open(node))
+			return &scratch;
+	}
 	console.debugPrintf("%s is not an open or readable MMFW archive (see the log for why)\n", name);
 	return nullptr;
 }
