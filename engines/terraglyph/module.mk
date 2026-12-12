@@ -56,6 +56,7 @@ MODULE_OBJS = \
 	magnet_provider.o \
 	magnet_room_check.o \
 	menu_rooms.o \
+	mmfw_anim.o \
 	mmfw_archive.o \
 	mmfw_codec.o \
 	mmfw_input.o \

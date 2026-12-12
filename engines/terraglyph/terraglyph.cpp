@@ -27,6 +27,7 @@
 #include "terraglyph/cel.h"
 #include "terraglyph/console.h"
 #include "terraglyph/inventory.h"
+#include "terraglyph/mmfw_anim.h"
 #include "terraglyph/mmfw_archive.h"
 #include "terraglyph/mmfw_input.h"
 #include "terraglyph/mmfw_picture.h"
@@ -153,6 +154,10 @@ const MmfwSounds *TerraglyphEngine::getSounds(const MmfwArchive *archive) const 
 }
 
 bool TerraglyphEngine::playSound(const MmfwSounds &sounds, uint index) {
+	return playSound(sounds, index, _soundHandle);
+}
+
+bool TerraglyphEngine::playSound(const MmfwSounds &sounds, uint index, Audio::SoundHandle &handle) {
 	Audio::SeekableAudioStream *stream = sounds.createAudioStream(index);
 	if (!stream)
 		return false;
@@ -162,8 +167,10 @@ bool TerraglyphEngine::playSound(const MmfwSounds &sounds, uint index) {
 	const bool isSpeech = sounds.getInfo(index).lipSyncSize != 0;
 	debugC(1, kDebugAudio, "sound %s %s playing, %s, %d ms", sounds.getArchive().getFileName().c_str(),
 	       sounds.getArchive().getMemberAt(index).name.c_str(), isSpeech ? "speech" : "effect", stream->getLength().msecs());
-	stopSound();
-	_mixer->playStream(isSpeech ? Audio::Mixer::kSpeechSoundType : Audio::Mixer::kSFXSoundType, &_soundHandle, stream);
+	if (_mixer->isSoundHandleActive(handle))
+		debugC(1, kDebugAudio, "sound stopped");
+	_mixer->stopHandle(handle);
+	_mixer->playStream(isSpeech ? Audio::Mixer::kSpeechSoundType : Audio::Mixer::kSFXSoundType, &handle, stream);
 	return true;
 }
 
@@ -349,6 +356,140 @@ void TerraglyphEngine::runMenuInputCheck() {
 	debugC(3, kDebugGraphics, "menu input: %u buttons, %u clicks, %u failed", menu.getButtonCount(), clicks, failed);
 }
 
+void TerraglyphEngine::changeScene(int scene) {
+	// 0x43CA30: the scene before becomes the previous one.
+	_previousScene = _scene;
+	_scene = scene;
+	_sceneChanged = true;
+}
+
+bool TerraglyphEngine::isSceneBuilt(int scene) {
+	return scene == kSceneMainMenu || scene == kSceneQuit || scene == kSceneExitGame;
+}
+
+void TerraglyphEngine::runQuitCheck() {
+	// The Quit scene with no window or clock (WP-153): reached from the
+	// menu's Quit, each event with the label it starts, each label's frames
+	// stepped by count, and where each click ends. The labels expected are
+	// SceneQuit's (pre-flight F1), kept here apart from the scene's own.
+	static const struct {
+		int16 rest, overYes, overNo, yes, no;
+	} kExpected = { 2, 146, 145, 147, 148 };
+	uint failed = 0, frames = 0, events = 0;
+	const auto expect = [&failed](bool ok, const Common::String &what) {
+		if (!ok) {
+			debugC(3, kDebugGraphics, "quit scene: FAIL, %s", what.c_str());
+			failed++;
+		}
+	};
+	const auto cursorName = [this](uint32 id) {
+		const MmfwCursors::Cursor *c = _cursors ? _cursors->find(id) : nullptr;
+		return Common::String::format("%u %s", id, c ? c->name.c_str() : "(missing)");
+	};
+
+	MmfwMainMenu menu;
+	Common::String summary;
+	if (!_scripts || !menu.load(*_scripts, *this, summary)) {
+		debugC(3, kDebugGraphics, "quit scene: FAIL, no menu");
+		return;
+	}
+	int quitButton = -1;
+	for (uint i = 0; i < menu.getButtonCount() && quitButton < 0; i++) {
+		if (menu.getClickScene(menu.getButton(i).record.id) == kSceneQuit)
+			quitButton = menu.getButton(i).record.id;
+	}
+	_scene = _previousScene = 0;
+	changeScene(kSceneMainMenu);
+
+	// Each label's frames, until one holds, the animation ends or a key fires.
+	const auto runLabel = [&](MmfwQuitScene &q) {
+		MmfwAnimPlayer &p = q.getPlayer();
+		int32 key = -1;
+		for (uint n = 1; n <= 500 && key < 0 && !p.isHeld(); n++) {
+			if (!p.runFrame())
+				break;
+			frames++;
+			Graphics::ManagedSurface f;
+			q.compose(f);
+			key = p.takeFiredKey();
+			debugC(3, kDebugGraphics, "quit scene: label %d frame %u at step %u%s: %s; scene md5 %s", p.getLabel(), n, p.getFrameStep(),
+			       p.isHeld() ? ", held" : "", p.describeSprites().c_str(), hashRgba(f.rawSurface()).c_str());
+		}
+		return key;
+	};
+	const auto open = [&](MmfwQuitScene &q) {
+		changeScene(kSceneQuit);
+		Common::String s;
+		const bool ok = q.load(*_scripts, *this, s);
+		debugC(3, kDebugGraphics, "quit scene: the menu's button %d goes to scene %d; scene %d, previous %d: %s", quitButton, kSceneQuit, _scene,
+		       _previousScene, ok ? s.c_str() : "FAIL, not built");
+		if (!ok || !q.getPlayer().isLoaded())
+			return false;
+		q.getPlayer().setSilent(true);
+		runLabel(q);
+		expect(q.getPlayer().getLabel() == kExpected.rest && q.getPlayer().isHeld(), "the scene doesn't open held at label 2");
+		return true;
+	};
+	const auto event = [&](MmfwQuitScene &q, const MmfwButtonScene::Changes &c, const char *what, int16 wanted) {
+		events++;
+		const int16 label = q.apply(c);
+		debugC(3, kDebugGraphics, "quit scene: %s: label %d, cursor %s%s", what, label, cursorName(q.getCursorId()).c_str(),
+		       q.isLocked() ? ", buttons locked" : "");
+		expect(label == wanted, Common::String::format("%s started label %d, not %d", what, label, wanted));
+		return label ? runLabel(q) : -1;
+	};
+
+	MmfwQuitScene q1;
+	expect(quitButton >= 0, "no menu button goes to scene 4");
+	if (quitButton < 0 || !open(q1)) {
+		debugC(3, kDebugGraphics, "quit scene: FAIL, the scene or its animation can't be built");
+		return;
+	}
+	Common::Point off, yes, no;
+	const int yesIndex = q1.findButton(MmfwQuitScene::kButtonYes), noIndex = q1.findButton(MmfwQuitScene::kButtonNo);
+	if (yesIndex < 0 || noIndex < 0 || !q1.findOffPoint(off) || !q1.findPoint(yesIndex, yes) || !q1.findPoint(noIndex, no)) {
+		debugC(3, kDebugGraphics, "quit scene: FAIL, no point on Yes, No or off them");
+		return;
+	}
+	event(q1, q1.mouseMove(off, false), Common::String::format("off the buttons at (%d, %d)", off.x, off.y).c_str(), 0);
+	event(q1, q1.mouseMove(yes, false), Common::String::format("Yes under the mouse at (%d, %d)", yes.x, yes.y).c_str(), kExpected.overYes);
+	event(q1, q1.mouseMove(off, false), "Yes left", kExpected.rest);
+	event(q1, q1.mouseMove(no, false), Common::String::format("No under the mouse at (%d, %d)", no.x, no.y).c_str(), kExpected.overNo);
+	event(q1, q1.mouseMove(off, false), "No left", kExpected.rest);
+
+	// No: its line, then the previous scene. The mouse goes onto it unlogged,
+	// so the label logged is the click's.
+	q1.mouseMove(no, false);
+	q1.mouseDown(no);
+	int32 key = event(q1, q1.mouseUp(no), "No clicked", kExpected.no);
+	expect(q1.isLocked(), "the buttons aren't locked after No");
+	expect(key == MmfwQuitScene::kLineEndKey, Common::String::format("No's line ended with key %d, not 0", key));
+	if (key == MmfwQuitScene::kLineEndKey && q1.getChoice() == MmfwQuitScene::kButtonNo)
+		changeScene(_previousScene);
+	debugC(3, kDebugGraphics, "quit scene: No's line ended at step %u: to scene %d, previous %d", q1.getPlayer().getFrameStep(), _scene,
+	       _previousScene);
+	expect(_scene == kSceneMainMenu, Common::String::format("No ends at scene %d, not 8", _scene));
+	event(q1, q1.mouseMove(yes, false), "Yes under the mouse after the click", 0);
+
+	// Yes, from the menu again: its line, then scene 50.
+	MmfwQuitScene q2;
+	if (!open(q2)) {
+		debugC(3, kDebugGraphics, "quit scene: FAIL, the scene can't be built again");
+		return;
+	}
+	q2.mouseMove(yes, false);
+	q2.mouseDown(yes);
+	key = event(q2, q2.mouseUp(yes), "Yes clicked", kExpected.yes);
+	expect(q2.isLocked(), "the buttons aren't locked after Yes");
+	expect(key == MmfwQuitScene::kLineEndKey, Common::String::format("Yes's line ended with key %d, not 0", key));
+	if (key == MmfwQuitScene::kLineEndKey && q2.getChoice() == MmfwQuitScene::kButtonYes)
+		changeScene(q2.getScene().exitScene);
+	debugC(3, kDebugGraphics, "quit scene: Yes's line ended at step %u: the save step skipped, no player is signed in; to scene %d, previous %d%s",
+	       q2.getPlayer().getFrameStep(), _scene, _previousScene, _scene == kSceneExitGame ? ", where a launch ends the game" : "");
+	expect(_scene == kSceneExitGame, Common::String::format("Yes ends at scene %d, not 50", _scene));
+	debugC(3, kDebugGraphics, "quit scene: %u events, %u frames, %u failed", events, frames, failed);
+}
+
 Common::Error TerraglyphEngine::runGen2() {
 	syncSoundSettings();
 
@@ -478,6 +619,12 @@ Common::Error TerraglyphEngine::runGen2() {
 			debugC(3, kDebugGraphics, "menu built: FAIL");
 		if (debugChannelSet(3, kDebugGraphics))
 			runMenuInputCheck();
+		// Every animation's steps (WP-153), then the Quit scene's pass, after
+		// WP-152's lines so they stay as they were.
+		if (debugChannelSet(3, kDebugResource) && _scripts)
+			checkAnimations(*_scripts, getResourceArchives());
+		if (debugChannelSet(3, kDebugGraphics))
+			runQuitCheck();
 		debugC(3, kDebugScript, "self-test done");
 		// The self-test ends here, before the window's loop. An error return
 		// would open a dialog, which hangs a headless run, so stop cleanly.
@@ -485,16 +632,52 @@ Common::Error TerraglyphEngine::runGen2() {
 		return Common::kNoError;
 	}
 
-	// Show the main menu as the scripts describe it, with the game's cursors
-	// and its buttons' input. A click is logged with the scene it would open,
-	// and the menu stays (WP-152 D1). Its music field is empty, so it is
-	// silent until the mouse enters a button with a voice (D3).
+	// The scenes by the game's numbers (WP-153 D3), from the main menu. A
+	// menu click whose scene isn't built is logged and the menu stays
+	// (WP-152 D1).
 	if (!_scripts)
 		return Common::Error(Common::kNoGameDataFoundError, "the main menu, from the scripts");
+	{
+		MmfwMainMenu menu;
+		Common::String summary;
+		if (!menu.load(*_scripts, *this, summary))
+			return Common::Error(Common::kNoGameDataFoundError, "the main menu, from the scripts");
+	}
+	warning("%s: the Gen 2 game is not playable yet; its main menu and Quit scene are shown, and the menu's other buttons go nowhere",
+	        getGameId().c_str());
+	CursorMan.showMouse(true);
+	changeScene(kSceneMainMenu);
+	while (!shouldQuit()) {
+		_sceneChanged = false;
+		debugC(1, kDebugScript, "scene %d, previous %d", _scene, _previousScene);
+		if (_scene == kSceneMainMenu) {
+			runMainMenuScene();
+		} else if (_scene == kSceneQuit) {
+			runQuitScene();
+		} else if (_scene == kSceneExitGame) {
+			// SceneExitGame (0x43AA10) asks the application to end; here that
+			// is ScummVM's own quit (D1).
+			debugC(1, kDebugScript, "scene 50: the game ends");
+			quitGame();
+			break;
+		} else {
+			warning("%s: scene %d isn't built; back to the main menu", getGameId().c_str(), _scene);
+			changeScene(kSceneMainMenu);
+		}
+	}
+	return Common::kNoError;
+}
+
+void TerraglyphEngine::runMainMenuScene() {
+	// The main menu as the scripts describe it, with the game's cursors and
+	// its buttons' input (WP-152). Its music field is empty, so it is silent
+	// until the mouse enters a button with a voice (D3).
 	MmfwMainMenu menu;
 	Common::String summary;
-	if (!menu.load(*_scripts, *this, summary))
-		return Common::Error(Common::kNoGameDataFoundError, "the main menu, from the scripts");
+	if (!menu.load(*_scripts, *this, summary)) {
+		quitGame();
+		return;
+	}
 	Graphics::ManagedSurface menuFrame;
 	menu.compose(menuFrame);
 	_system->copyRectToScreen(menuFrame.getPixels(), menuFrame.pitch, 0, 0, menuFrame.w, menuFrame.h);
@@ -503,16 +686,13 @@ Common::Error TerraglyphEngine::runGen2() {
 		debugC(1, kDebugGraphics, "menu %s shown, screen md5 %s", summary.c_str(), screen ? hashRgba(*screen).c_str() : "-");
 		_system->unlockScreen();
 	}
-	warning("%s: the Gen 2 game is not playable yet; its main menu is shown, and its buttons go nowhere", getGameId().c_str());
-
 	showGameCursor(menu.getCursorId());
-	CursorMan.showMouse(true);
 
 	Common::Event e;
 	Graphics::FrameLimiter limiter(_system, 60);
 	bool held = false;
-	while (!shouldQuit()) {
-		while (_system->getEventManager()->pollEvent(e)) {
+	while (!shouldQuit() && !_sceneChanged) {
+		while (!_sceneChanged && _system->getEventManager()->pollEvent(e)) {
 			MmfwMainMenu::Changes c;
 			if (e.type == Common::EVENT_MOUSEMOVE) {
 				c = menu.mouseMove(e.mouse, held);
@@ -534,9 +714,13 @@ Common::Error TerraglyphEngine::runGen2() {
 			}
 			if (c.clicked >= 0) {
 				const Common::String to = menu.describeClick(*_scripts, c.clicked);
+				const int scene = menu.getClickScene(c.clicked);
 				debugC(1, kDebugScript, "menu click: button %d, to %s", c.clicked, to.c_str());
-				warning("%s: the main menu's button %d goes to %s, which isn't built yet; the menu stays", getGameId().c_str(), c.clicked,
-				        to.c_str());
+				if (scene >= 0 && isSceneBuilt(scene))
+					changeScene(scene);
+				else
+					warning("%s: the main menu's button %d goes to %s, which isn't built yet; the menu stays", getGameId().c_str(), c.clicked,
+					        to.c_str());
 			}
 			if (c.redraw) {
 				menu.compose(menuFrame);
@@ -549,7 +733,78 @@ Common::Error TerraglyphEngine::runGen2() {
 		_system->updateScreen();
 		limiter.startFrame();
 	}
-	return Common::kNoError;
+}
+
+void TerraglyphEngine::runQuitScene() {
+	// SceneQuit (WP-153): Scooby's eyes follow Yes and No; a click locks the
+	// buttons and starts his line, and the line's op 10 key 0 runs the click's
+	// callback: No goes back to the previous scene, Yes to scene 50 (D1).
+	MmfwQuitScene quit;
+	Common::String summary;
+	if (!quit.load(*_scripts, *this, summary)) {
+		warning("%s: the Quit scene can't be built; back to scene %d", getGameId().c_str(), _previousScene);
+		changeScene(_previousScene);
+		return;
+	}
+	debugC(1, kDebugScript, "quit scene: %s", summary.c_str());
+	Graphics::ManagedSurface frame;
+	const auto show = [&]() {
+		quit.compose(frame);
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
+	};
+	quit.getPlayer().update(_system->getMillis());
+	show();
+	// The mouse may already be over a button.
+	const Common::Point mouse = _system->getEventManager()->getMousePos();
+	if (quit.apply(quit.mouseMove(mouse, false)))
+		quit.getPlayer().update(_system->getMillis());
+	show();
+	showGameCursor(quit.getCursorId());
+
+	Common::Event e;
+	Graphics::FrameLimiter limiter(_system, 60);
+	bool held = false;
+	while (!shouldQuit() && !_sceneChanged) {
+		bool redraw = false;
+		while (_system->getEventManager()->pollEvent(e)) {
+			MmfwButtonScene::Changes c;
+			if (e.type == Common::EVENT_MOUSEMOVE) {
+				c = quit.mouseMove(e.mouse, held);
+			} else if (e.type == Common::EVENT_LBUTTONDOWN) {
+				held = true;
+				c = quit.mouseDown(e.mouse);
+			} else if (e.type == Common::EVENT_LBUTTONUP) {
+				held = false;
+				c = quit.mouseUp(e.mouse);
+			} else {
+				continue;
+			}
+			const int16 label = quit.apply(c);
+			if (label)
+				debugC(1, kDebugScript, "quit scene: label %d%s", label, c.clicked >= 0 ? Common::String::format(", button %d clicked", c.clicked).c_str() : "");
+			redraw |= c.redraw;
+			showGameCursor(quit.getCursorId());
+		}
+		redraw |= quit.getPlayer().update(_system->getMillis());
+		if (quit.getPlayer().takeFiredKey() == MmfwQuitScene::kLineEndKey) {
+			if (quit.getChoice() == MmfwQuitScene::kButtonYes) {
+				// 0x455DE0: the save step (0x43CED0) needs a signed-in player,
+				// and there is none yet; then the scene Yes leads to.
+				debugC(1, kDebugScript, "quit scene: Yes's line ended; the save step skipped, no player is signed in; to scene %u", quit.getScene().exitScene);
+				changeScene(quit.getScene().exitScene);
+			} else {
+				debugC(1, kDebugScript, "quit scene: No's line ended; to scene %d", _previousScene);
+				changeScene(_previousScene);
+			}
+		}
+		if (redraw)
+			show();
+		animateGameCursor();
+		limiter.delayBeforeSwap();
+		_system->updateScreen();
+		limiter.startFrame();
+	}
+	quit.getPlayer().stopSounds();
 }
 
 Common::Error TerraglyphEngine::run() {

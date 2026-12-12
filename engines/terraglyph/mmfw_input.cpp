@@ -20,6 +20,7 @@
  */
 
 
+#include "common/algorithm.h"
 #include "common/debug.h"
 #include "common/endian.h"
 #include "common/textconsole.h"
@@ -33,19 +34,6 @@ namespace Terraglyph {
 
 namespace {
 
-/** Decode a picture field, and say whether it blends. Returns what is wrong, or "". */
-Common::String decodePicture(const TerraglyphEngine &engine, MmfwScripts::Resource r, Common::SharedPtr<Graphics::ManagedSurface> &out, bool &blend) {
-	const MmfwArchive *a = MmfwScripts::findResource(engine.getResourceArchives(), r, true);
-	const MmfwPictures *pictures = a ? engine.getPictures(a) : nullptr;
-	if (!pictures)
-		return Common::String::format("0x%08x is in no open pictures archive", r.value);
-	Common::SharedPtr<Graphics::ManagedSurface> s(new Graphics::ManagedSurface());
-	if (!pictures->decode(r.getMember(), *s))
-		return Common::String::format("%s %u doesn't decode", a->getFileName().c_str(), r.getMember());
-	out = s;
-	blend = (pictures->getInfo(r.getMember()).flags & MmfwPictures::kFlagAlphaMask) != 0;
-	return Common::String();
-}
 
 /** A picture field as the probe writes it: "<archive> <member>" */
 Common::String probeName(const TerraglyphEngine &engine, MmfwScripts::Resource r) {
@@ -60,8 +48,50 @@ uint8 alphaAt(const Graphics::ManagedSurface &s, int x, int y) {
 	return a;
 }
 
+/**
+ * Draw @p src at @p at, over what is there if it @p blend s. ScummVM's
+ * blendBlitFrom() takes only BlendBlit's own byte order, which isn't the
+ * RGBA32 the pictures decode to on a little-endian machine, so the alpha is
+ * applied here: source over destination, the frame staying opaque.
+ */
+void drawPicture(Graphics::ManagedSurface &dst, const Graphics::ManagedSurface &src, const Common::Point &at, bool blend) {
+	if (!blend) {
+		dst.blitFrom(src, at);
+		return;
+	}
+	const Common::Rect area = Common::Rect(at.x, at.y, at.x + src.w, at.y + src.h).findIntersectingRect(Common::Rect(dst.w, dst.h));
+	for (int y = area.top; y < area.bottom; y++) {
+		for (int x = area.left; x < area.right; x++) {
+			uint8 a, r, g, b;
+			src.format.colorToARGB(src.getPixel(x - at.x, y - at.y), a, r, g, b);
+			if (a == 0)
+				continue;
+			if (a < 255) {
+				uint8 da, dr, dg, db;
+				dst.format.colorToARGB(dst.getPixel(x, y), da, dr, dg, db);
+				r = (r * a + dr * (255 - a) + 127) / 255;
+				g = (g * a + dg * (255 - a) + 127) / 255;
+				b = (b * a + db * (255 - a) + 127) / 255;
+			}
+			dst.setPixel(x, y, dst.format.ARGBToColor(255, r, g, b));
+		}
+	}
+}
 } // End of anonymous namespace
 
+Common::String decodeScenePicture(const TerraglyphEngine &engine, MmfwScripts::Resource r, Common::SharedPtr<Graphics::ManagedSurface> &out,
+                                  bool &blend) {
+	const MmfwArchive *a = MmfwScripts::findResource(engine.getResourceArchives(), r, true);
+	const MmfwPictures *pictures = a ? engine.getPictures(a) : nullptr;
+	if (!pictures)
+		return Common::String::format("0x%08x is in no open pictures archive", r.value);
+	Common::SharedPtr<Graphics::ManagedSurface> s(new Graphics::ManagedSurface());
+	if (!pictures->decode(r.getMember(), *s))
+		return Common::String::format("%s %u doesn't decode", a->getFileName().c_str(), r.getMember());
+	out = s;
+	blend = (pictures->getInfo(r.getMember()).flags & MmfwPictures::kFlagAlphaMask) != 0;
+	return Common::String();
+}
 uint MmfwCursors::load(const MmfwScripts &sc, const TerraglyphEngine &engine) {
 	_cursors.clear();
 	const Common::String &fn = sc.getArchive().getFileName();
@@ -97,7 +127,7 @@ uint MmfwCursors::load(const MmfwScripts &sc, const TerraglyphEngine &engine) {
 			for (uint k = 0; k < wanted && fault.empty(); k++) {
 				Common::SharedPtr<Graphics::ManagedSurface> frame;
 				bool blend;
-				const Common::String wrong = decodePicture(engine, c.pictures[k], frame, blend);
+				const Common::String wrong = decodeScenePicture(engine, c.pictures[k], frame, blend);
 				if (!wrong.empty())
 					fault = Common::String::format("cursor %u %s: frame %u, %s", c.id, c.name.c_str(), k, wrong.c_str());
 				else
@@ -136,27 +166,20 @@ const MmfwCursors::Cursor *MmfwCursors::find(uint32 id) const {
 	return nullptr;
 }
 
-bool MmfwMainMenu::load(const MmfwScripts &sc, const TerraglyphEngine &engine, Common::String &summary) {
+bool MmfwButtonScene::loadButtons(const MmfwScripts &sc, const TerraglyphEngine &engine, MmfwScripts::Resource background, int buttons,
+                                  const char *what) {
 	const Common::String &fn = sc.getArchive().getFileName();
 	_buttons.clear();
 	_hovered = -1;
-	_root = sc.getRoot();
-	if (_root < 0 || sc.getTypeName(sc.getObject(_root).type) != "MummyApplication") {
-		warning("MMFW %s: object 0 is not a MummyApplication", fn.c_str());
-		return false;
-	}
-	const int sceneIndex = sc.resolveObject((int32)READ_LE_UINT32(sc.getRecord(_root, 0) + MmfwScripts::kApplicationMainMenu));
-	if (sceneIndex < 0 || !sc.getMainMenuScene(sceneIndex, _scene)) {
-		warning("MMFW %s: the application has no main menu scene", fn.c_str());
-		return false;
-	}
+	_locked = false;
+	_backgroundResource = background;
 	Common::Array<MmfwScripts::ThreeStateButton> records;
-	if (_scene.buttons >= 0)
-		sc.getButtons(_scene.buttons, records);
+	if (buttons >= 0)
+		sc.getButtons(buttons, records);
 
-	Common::String wrong = decodePicture(engine, _scene.background, _background, _backgroundBlend);
+	Common::String wrong = decodeScenePicture(engine, background, _background, _backgroundBlend);
 	if (!wrong.empty()) {
-		warning("MMFW %s: the main menu's picture 0x%08x can't be drawn", fn.c_str(), _scene.background.value);
+		warning("MMFW %s: the %s's picture 0x%08x can't be drawn", fn.c_str(), what, background.value);
 		return false;
 	}
 	// The buttons, by layer, then in the order the scene gives them, all
@@ -167,11 +190,11 @@ bool MmfwMainMenu::load(const MmfwScripts &sc, const TerraglyphEngine &engine, C
 		b.state = kAtRest;
 		b.pressed = false;
 		for (uint s = 0; s < 3; s++) {
-			wrong = decodePicture(engine, r.pictures[s], b.pictures[s], b.blend[s]);
+			wrong = decodeScenePicture(engine, r.pictures[s], b.pictures[s], b.blend[s]);
 			if (wrong.empty())
 				continue;
 			if (s == kAtRest) {
-				warning("MMFW %s: the main menu's picture 0x%08x can't be drawn", fn.c_str(), r.pictures[s].value);
+				warning("MMFW %s: the %s's picture 0x%08x can't be drawn", fn.c_str(), what, r.pictures[s].value);
 				return false;
 			}
 			warning("MMFW %s: button %u's state %u, %s; it shows its picture at rest", fn.c_str(), r.id, s, wrong.c_str());
@@ -183,29 +206,35 @@ bool MmfwMainMenu::load(const MmfwScripts &sc, const TerraglyphEngine &engine, C
 			at--;
 		_buttons.insert_at(at, b);
 	}
-	summary = Common::String::format("%s from %s: background %s, %u buttons", sc.getObject(sceneIndex).name.c_str(),
-	                                 sc.getObject(_root).name.c_str(), engine.describeResource(_scene.background.value, true).c_str(),
-	                                 _buttons.size());
 	return true;
 }
 
-void MmfwMainMenu::compose(Graphics::ManagedSurface &frame) const {
+void MmfwButtonScene::compose(Graphics::ManagedSurface &frame) const {
 	frame.create(640, 480, Graphics::PixelFormat::createFormatRGBA32());
 	frame.clear(frame.format.RGBToColor(0, 0, 0));
-	if (_backgroundBlend)
-		frame.blendBlitFrom(*_background, Common::Point(0, 0));
-	else
-		frame.blitFrom(*_background, Common::Point(0, 0));
+	drawPicture(frame, *_background, Common::Point(0, 0), _backgroundBlend);
+	// The scene's other pictures by layer, each after the buttons of its
+	// layer and below those of a higher one.
+	Common::Array<Layered> layers;
+	getLayers(layers);
+	Common::sort(layers.begin(), layers.end(), [](const Layered &a, const Layered &b) {
+		return a.layer < b.layer;
+	});
+	uint next = 0;
+	const auto drawUpTo = [&](int layer) {
+		for (; next < layers.size() && layers[next].layer < layer; next++) {
+			drawPicture(frame, *layers[next].surface, layers[next].at, layers[next].blend);
+		}
+	};
 	for (const Button &b : _buttons) {
+		drawUpTo(b.record.layer);
 		const Common::Point at(b.record.x, b.record.y);
-		if (b.blend[b.state])
-			frame.blendBlitFrom(*b.pictures[b.state], at);
-		else
-			frame.blitFrom(*b.pictures[b.state], at);
+		drawPicture(frame, *b.pictures[b.state], at, b.blend[b.state]);
 	}
+	drawUpTo(0x7FFFFFFF);
 }
 
-int MmfwMainMenu::hitTest(const Common::Point &p) const {
+int MmfwButtonScene::hitTest(const Common::Point &p) const {
 	// Inside the picture, on a pixel the game counts as opaque: its
 	// transparency (0x412E70) at most the threshold at 0x4CD15C, which is 0.
 	for (int i = (int)_buttons.size() - 1; i >= 0; i--) {
@@ -218,7 +247,7 @@ int MmfwMainMenu::hitTest(const Common::Point &p) const {
 	return -1;
 }
 
-bool MmfwMainMenu::findPoint(uint index, Common::Point &p) const {
+bool MmfwButtonScene::findPoint(uint index, Common::Point &p) const {
 	// Opaque in all three states, nearest the middle row first.
 	const Button &b = _buttons[index];
 	const int w = b.pictures[0]->w, h = b.pictures[0]->h;
@@ -254,7 +283,7 @@ bool MmfwMainMenu::findPoint(uint index, Common::Point &p) const {
 	return false;
 }
 
-bool MmfwMainMenu::findOffPoint(Common::Point &p) const {
+bool MmfwButtonScene::findOffPoint(Common::Point &p) const {
 	for (int y = 0; y < 480; y++) {
 		for (int x = 0; x < 640; x++) {
 			if (hitTest(Common::Point(x, y)) < 0) {
@@ -266,21 +295,29 @@ bool MmfwMainMenu::findOffPoint(Common::Point &p) const {
 	return false;
 }
 
-MmfwMainMenu::Changes MmfwMainMenu::noChanges() const {
+int MmfwButtonScene::findButton(uint32 id) const {
+	for (uint i = 0; i < _buttons.size(); i++) {
+		if (_buttons[i].record.id == id)
+			return i;
+	}
+	return -1;
+}
+
+MmfwButtonScene::Changes MmfwButtonScene::noChanges() const {
 	Changes c;
 	c.redraw = false;
 	c.entered = c.left = c.clicked = -1;
 	return c;
 }
 
-void MmfwMainMenu::setState(uint index, uint state, Changes &c) {
+void MmfwButtonScene::setState(uint index, uint state, Changes &c) {
 	if (_buttons[index].state != state) {
 		_buttons[index].state = state;
 		c.redraw = true;
 	}
 }
 
-void MmfwMainMenu::enterLeave(int hit, Changes &c) {
+void MmfwButtonScene::enterLeave(int hit, Changes &c) {
 	if (hit == _hovered)
 		return;
 	// Leave shows the picture at rest (0x434790); enter clears the press
@@ -296,16 +333,20 @@ void MmfwMainMenu::enterLeave(int hit, Changes &c) {
 	_hovered = hit;
 }
 
-MmfwMainMenu::Changes MmfwMainMenu::mouseMove(const Common::Point &p, bool held) {
+MmfwButtonScene::Changes MmfwButtonScene::mouseMove(const Common::Point &p, bool held) {
 	Changes c = noChanges();
+	if (_locked)
+		return c;
 	enterLeave(hitTest(p), c);
 	if (_hovered >= 0)
 		setState(_hovered, held && _buttons[_hovered].pressed ? kPressed : kUnderMouse, c);
 	return c;
 }
 
-MmfwMainMenu::Changes MmfwMainMenu::mouseDown(const Common::Point &p) {
+MmfwButtonScene::Changes MmfwButtonScene::mouseDown(const Common::Point &p) {
 	Changes c = mouseMove(p, false);
+	if (_locked)
+		return c;
 	if (_hovered >= 0) {
 		_buttons[_hovered].pressed = true;
 		setState(_hovered, kPressed, c);
@@ -313,8 +354,10 @@ MmfwMainMenu::Changes MmfwMainMenu::mouseDown(const Common::Point &p) {
 	return c;
 }
 
-MmfwMainMenu::Changes MmfwMainMenu::mouseUp(const Common::Point &p) {
+MmfwButtonScene::Changes MmfwButtonScene::mouseUp(const Common::Point &p) {
 	Changes c = noChanges();
+	if (_locked)
+		return c;
 	enterLeave(hitTest(p), c);
 	if (_hovered < 0)
 		return c;
@@ -329,8 +372,30 @@ MmfwMainMenu::Changes MmfwMainMenu::mouseUp(const Common::Point &p) {
 	return c;
 }
 
-uint32 MmfwMainMenu::getCursorId() const {
-	return _hovered >= 0 ? _buttons[_hovered].record.cursor : kBackgroundCursor;
+uint32 MmfwButtonScene::getCursorId() const {
+	return _hovered >= 0 && !_locked ? _buttons[_hovered].record.cursor : kBackgroundCursor;
+}
+
+bool MmfwMainMenu::load(const MmfwScripts &sc, const TerraglyphEngine &engine, Common::String &summary) {
+	const Common::String &fn = sc.getArchive().getFileName();
+	_buttons.clear();
+	_hovered = -1;
+	_root = sc.getRoot();
+	if (_root < 0 || sc.getTypeName(sc.getObject(_root).type) != "MummyApplication") {
+		warning("MMFW %s: object 0 is not a MummyApplication", fn.c_str());
+		return false;
+	}
+	const int sceneIndex = sc.resolveObject((int32)READ_LE_UINT32(sc.getRecord(_root, 0) + MmfwScripts::kApplicationMainMenu));
+	if (sceneIndex < 0 || !sc.getMainMenuScene(sceneIndex, _scene)) {
+		warning("MMFW %s: the application has no main menu scene", fn.c_str());
+		return false;
+	}
+	if (!loadButtons(sc, engine, _scene.background, _scene.buttons, "main menu"))
+		return false;
+	summary = Common::String::format("%s from %s: background %s, %u buttons", sc.getObject(sceneIndex).name.c_str(),
+	                                 sc.getObject(_root).name.c_str(), engine.describeResource(_scene.background.value, true).c_str(),
+	                                 _buttons.size());
+	return true;
 }
 
 bool MmfwMainMenu::getRolloverSound(uint32 id, MmfwScripts::Resource &sound) const {
@@ -340,24 +405,107 @@ bool MmfwMainMenu::getRolloverSound(uint32 id, MmfwScripts::Resource &sound) con
 	return !sound.isNone();
 }
 
+namespace {
+
+// 0x450AF0's cases: the scene number it stores (0x43CA30), and the root
+// field the application's switch (0x402861) opens for it.
+const struct {
+	uint32 id;
+	uint scene;
+	uint field;
+} kMenuTargets[] = { { 1, 4, 0x9C }, { 2, 5, 0x94 }, { 3, 9, 0x90 } };
+
+} // End of anonymous namespace
+
 Common::String MmfwMainMenu::describeClick(const MmfwScripts &sc, uint32 id) const {
-	// 0x450AF0's cases: the scene number it stores (0x43CA30), and the root
-	// field the application's switch (0x402861) opens for it.
-	static const struct {
-		uint32 id;
-		uint scene;
-		uint field;
-	} kTargets[] = { { 1, 4, 0x9C }, { 2, 5, 0x94 }, { 3, 9, 0x90 } };
 	if (id == 0)
 		return "the scene the application keeps in its slot 2, known only at run time (0x430E50)";
-	for (uint k = 0; k < ARRAYSIZE(kTargets); k++) {
-		if (kTargets[k].id != id)
+	for (uint k = 0; k < ARRAYSIZE(kMenuTargets); k++) {
+		if (kMenuTargets[k].id != id)
 			continue;
-		const int o = _root >= 0 ? sc.resolveObject((int32)READ_LE_UINT32(sc.getRecord(_root, 0) + kTargets[k].field)) : -1;
-		return Common::String::format("scene %u, %s (root 0x%02X)", kTargets[k].scene, o >= 0 ? sc.getObject(o).name.c_str() : "none",
-		                              kTargets[k].field);
+		const int o = _root >= 0 ? sc.resolveObject((int32)READ_LE_UINT32(sc.getRecord(_root, 0) + kMenuTargets[k].field)) : -1;
+		return Common::String::format("scene %u, %s (root 0x%02X)", kMenuTargets[k].scene, o >= 0 ? sc.getObject(o).name.c_str() : "none",
+		                              kMenuTargets[k].field);
 	}
 	return Common::String::format("nothing: the menu's handler has no case for ID %u", id);
 }
 
+int MmfwMainMenu::getClickScene(uint32 id) const {
+	for (uint k = 0; k < ARRAYSIZE(kMenuTargets); k++) {
+		if (kMenuTargets[k].id == id)
+			return kMenuTargets[k].scene;
+	}
+	return -1;
+}
+
+bool MmfwQuitScene::load(const MmfwScripts &sc, TerraglyphEngine &engine, Common::String &summary) {
+	const Common::String &fn = sc.getArchive().getFileName();
+	_choice = -1;
+	const int root = sc.getRoot();
+	if (root < 0 || sc.getTypeName(sc.getObject(root).type) != "MummyApplication") {
+		warning("MMFW %s: object 0 is not a MummyApplication", fn.c_str());
+		return false;
+	}
+	const int sceneIndex = sc.resolveObject((int32)READ_LE_UINT32(sc.getRecord(root, 0) + MmfwScripts::kApplicationQuitScene));
+	if (sceneIndex < 0 || !sc.getQuitScene(sceneIndex, _scene)) {
+		warning("MMFW %s: the application has no Quit scene", fn.c_str());
+		return false;
+	}
+	if (!loadButtons(sc, engine, _scene.background, _scene.buttons, "Quit scene"))
+		return false;
+	if (findButton(kButtonYes) < 0 || findButton(kButtonNo) < 0)
+		warning("MMFW %s: the Quit scene lacks its Yes or No button", fn.c_str());
+
+	// The animation at layer 201, from label 2 (0x455A60).
+	Common::String anim = "none";
+	if (_scene.animation >= 0 && _player.load(sc, _scene.animation, engine, kLayer)) {
+		_player.gotoLabel(kLabelAtRest);
+		anim = Common::String::format("%u %s, %d sprites, %d channels", _scene.animation, _player.getAnimation().getName().c_str(),
+		                              _player.getAnimation().getSprites(), _player.getAnimation().getChannels());
+	} else {
+		warning("MMFW %s: the Quit scene opens without its animation", fn.c_str());
+	}
+	summary = Common::String::format("%s from %s: background %s, %u buttons, animation %s, Yes to scene %u", sc.getObject(sceneIndex).name.c_str(),
+	                                 sc.getObject(root).name.c_str(), engine.describeResource(_scene.background.value, true).c_str(),
+	                                 _buttons.size(), anim.c_str(), _scene.exitScene);
+	return true;
+}
+
+int16 MmfwQuitScene::apply(const Changes &c) {
+	// Each callback does nothing once a button was clicked (+0x90).
+	if (_choice >= 0)
+		return 0;
+	int16 label = 0;
+	if (c.left >= 0)
+		label = kLabelAtRest; // 0x455E80
+	if (c.entered == kButtonYes)
+		label = kLabelOverYes; // 0x455E40
+	else if (c.entered == kButtonNo)
+		label = kLabelOverNo; // 0x455E60
+	if (c.clicked == kButtonYes || c.clicked == kButtonNo) {
+		// 0x455920: the line's label and its end callback under key 0, then
+		// the buttons are disabled.
+		_choice = c.clicked;
+		label = c.clicked == kButtonYes ? kLabelYes : kLabelNo;
+		_player.registerKey(kLineEndKey);
+		lock();
+	}
+	if (label)
+		_player.gotoLabel(label);
+	return label;
+}
+
+void MmfwQuitScene::getLayers(Common::Array<Layered> &layers) const {
+	for (uint i = 0; i < _player.getSpriteCount(); i++) {
+		const MmfwAnimPlayer::Sprite &s = _player.getSprite(i);
+		if (!s.visible || !s.surface)
+			continue;
+		Layered l;
+		l.layer = s.layer;
+		l.at = s.at;
+		l.surface = s.surface.get();
+		l.blend = s.blend;
+		layers.push_back(l);
+	}
+}
 } // End of namespace Terraglyph

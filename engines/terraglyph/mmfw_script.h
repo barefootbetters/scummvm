@@ -104,6 +104,28 @@ public:
 		uint16 layer;
 	};
 
+	/** MummyApplication: offset 0x9C is the Quit scene, scene 4 (0x4038F8). */
+	static const uint kApplicationQuitScene = 0x9C;
+
+	/** A QuitScene's one record (0x455A60). */
+	struct QuitScene {
+		Resource background; // its region given cursor 100 (0x431890)
+		Resource field4;     // not read by Jinx's code
+		int buttons;         // a ThreeStateButton object, or -1 (0x438B30)
+		int animation;       // an Animation object, or -1 (0x455F10)
+		uint32 exitScene;    // the scene Yes leads to (+0x94)
+	};
+
+	/**
+	 * An Animation's step: a u16 op, then 8 bytes the op reads as four s16s
+	 * (0x419D40) or one u32 at offset 2 (0x419C50). See mmfw_anim.h.
+	 */
+	struct AnimationStep {
+		uint16 op;
+		int16 v[4];
+		uint32 u;
+	};
+
 	/** @p archive must stay open as long as this is used. */
 	explicit MmfwScripts(const MmfwArchive &archive) : _archive(archive), _base(0), _reach(0), _idOffset(0) {}
 
@@ -146,6 +168,9 @@ public:
 	bool getCursor(uint index, Cursor &cursor) const;
 	/** A RawPicture's pictures, one a record (a PictureList's too) */
 	bool getRawPictures(uint index, Common::Array<Resource> &pictures) const;
+	bool getQuitScene(uint index, QuitScene &scene) const;
+	/** An Animation's steps, unchecked (MmfwAnimation checks them) */
+	bool getAnimationSteps(uint index, Common::Array<AnimationStep> &steps) const;
 
 	/** A mapped type's picture and sound fields, as offsets in a record. */
 	struct ResourceField {
