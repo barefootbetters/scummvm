@@ -29,13 +29,17 @@ import android.content.BroadcastReceiver;
 import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.ActivityNotFoundException;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.content.res.AssetManager;
 import android.content.res.Configuration;
 import android.content.res.Resources;
+import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.graphics.Rect;
 import android.hardware.usb.UsbConstants;
 import android.hardware.usb.UsbDevice;
@@ -74,6 +78,8 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -94,6 +100,7 @@ import java.util.Arrays;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeSet;
@@ -773,8 +780,8 @@ public class ScummVMActivity extends Activity {
 		}
 
 		@Override
-		protected void openUrl(String url) {
-			startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+		protected boolean openUrl(String url) {
+			return openLink(url);
 		}
 
 		@Override
@@ -1318,6 +1325,8 @@ public class ScummVMActivity extends Activity {
 			}
 		});
 
+		StoreList.fetchInBackground(_actualScummVMDataDir);
+
 		_scummvm_thread = new Thread(null, _scummvm, "ScummVM", 8388608); // 8MB
 		_scummvm_thread.start();
 	}
@@ -1405,6 +1414,8 @@ public class ScummVMActivity extends Activity {
 		}
 		args = TestFeatures.beforeScummVMStart(this, _configScummvmFile, args);
 		_scummvm.setArgs(args);
+
+		StoreList.fetchInBackground(_actualScummVMDataDir);
 
 		_scummvm_thread = new Thread(_scummvm, "ScummVM");
 		_scummvm_thread.start();
@@ -2658,6 +2669,150 @@ public class ScummVMActivity extends Activity {
 				// If we fail to write MD5SUMS, we will try again at the next startup
 			}
 		}
+	}
+
+	// endregion
+
+	// region Links to the web and to Google Play
+
+	// Android TV's stand-in for apps a TV leaves out: it answers a web link
+	// with a "no app" notice, so it doesn't count as a browser
+	private static final String TV_PACKAGE_STUBS = "com.android.tv.frameworkpackagestubs";
+
+	/** Whether an app other than the TV's stand-in shows web pages */
+	private boolean hasWebBrowser() {
+		Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://barefootbettersclassics.com/"));
+		intent.addCategory(Intent.CATEGORY_BROWSABLE);
+		List<ResolveInfo> handlers = getPackageManager().queryIntentActivities(intent, 0);
+		for (ResolveInfo info : handlers) {
+			if (info.activityInfo != null && !TV_PACKAGE_STUBS.equals(info.activityInfo.packageName))
+				return true;
+		}
+		return false;
+	}
+
+	private boolean startViewActivity(String url) {
+		try {
+			startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+			return true;
+		} catch (ActivityNotFoundException | SecurityException e) {
+			Log.i(ScummVM.LOG_TAG, "openUrl: no app opens " + url);
+			return false;
+		}
+	}
+
+	/**
+	 * g_system->openUrl(), on ScummVM's thread. On a TV a web address shows as
+	 * a QR code for a phone, with Open on this TV where a browser is
+	 * installed; elsewhere it opens in the browser. A Google Play address
+	 * (market://details?id=...) opens the Play Store, or where there's none,
+	 * shows its play.google.com address the same way.
+	 */
+	private boolean openLink(String url) {
+		Uri uri = Uri.parse(url);
+		String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+		if (scheme.equals("market")) {
+			if (startViewActivity(url))
+				return true;
+			String id = uri.getQueryParameter("id");
+			if (id == null)
+				return false;
+			url = "https://play.google.com/store/apps/details?id=" + Uri.encode(id);
+			scheme = "https";
+		}
+		if (!scheme.equals("http") && !scheme.equals("https"))
+			return startViewActivity(url);
+
+		boolean browser = hasWebBrowser();
+		if (browser && !_scummvm.isTV())
+			return startViewActivity(url);
+		showLinkDialog(url, browser);
+		return true;
+	}
+
+	/**
+	 * Shows url as a QR code and as text until the player closes the dialog.
+	 * Called on ScummVM's thread, which waits here, as for the receive dialog.
+	 */
+	private void showLinkDialog(final String url, final boolean canOpen) {
+		final QrCode code = QrCode.encode(url);
+		final Object lock = new Object();
+		final boolean[] closed = { false };
+
+		runOnUiThread(new Runnable() {
+			public void run() {
+				LinearLayout layout = new LinearLayout(ScummVMActivity.this);
+				layout.setOrientation(LinearLayout.VERTICAL);
+				layout.setGravity(Gravity.CENTER_HORIZONTAL);
+				int pad = Math.round(16 * getResources().getDisplayMetrics().density);
+				layout.setPadding(pad, pad, pad, 0);
+
+				if (code != null) {
+					ImageView image = new ImageView(ScummVMActivity.this);
+					image.setImageBitmap(qrBitmap(code));
+					image.setContentDescription(url);
+					layout.addView(image);
+				}
+
+				TextView address = new TextView(ScummVMActivity.this);
+				address.setText(url.replaceFirst("^https?://", ""));
+				address.setGravity(Gravity.CENTER_HORIZONTAL);
+				address.setPadding(0, pad / 2, 0, 0);
+				address.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+				layout.addView(address);
+
+				AlertDialog.Builder builder = new AlertDialog.Builder(ScummVMActivity.this)
+					.setTitle(code != null ? "Scan with your phone's camera" : "Open this on your phone")
+					.setView(layout)
+					.setNegativeButton("Close", null);
+				if (canOpen) {
+					builder.setPositiveButton("Open on this TV", new DialogInterface.OnClickListener() {
+						public void onClick(DialogInterface dialog, int which) {
+							startViewActivity(url);
+						}
+					});
+				}
+				AlertDialog d = builder.create();
+				d.setOnDismissListener(new DialogInterface.OnDismissListener() {
+					public void onDismiss(DialogInterface dialog) {
+						synchronized (lock) {
+							closed[0] = true;
+							lock.notifyAll();
+						}
+					}
+				});
+				d.show();
+			}
+		});
+
+		synchronized (lock) {
+			while (!closed[0]) {
+				try {
+					lock.wait();
+				} catch (InterruptedException e) {
+					break;
+				}
+			}
+		}
+	}
+
+	/**
+	 * The code at a whole number of pixels per module, about two fifths of
+	 * the screen's height, with the standard four-module light border
+	 */
+	private Bitmap qrBitmap(QrCode code) {
+		final int border = 4;
+		int modules = code.size + 2 * border;
+		DisplayMetrics metrics = getResources().getDisplayMetrics();
+		int target = Math.min(metrics.widthPixels, metrics.heightPixels) * 2 / 5;
+		int scale = Math.max(2, target / modules);
+		int side = modules * scale;
+		int[] pixels = new int[side * side];
+		for (int y = 0; y < side; y++) {
+			for (int x = 0; x < side; x++)
+				pixels[y * side + x] = code.isDark(x / scale - border, y / scale - border) ? Color.BLACK : Color.WHITE;
+		}
+		return Bitmap.createBitmap(pixels, side, side, Bitmap.Config.ARGB_8888);
 	}
 
 	// endregion

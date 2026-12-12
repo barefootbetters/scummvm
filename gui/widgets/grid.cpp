@@ -203,15 +203,17 @@ void GridItemWidget::drawWidget() {
 
 	// Draw the play band. While the grid has the focus, the selected entry's
 	// band shows it as its title does. A package not yet installed reads
-	// "Get", and a game whose package has a newer version "Update"
+	// "Get", a game whose package has a newer version "Update", and a game
+	// sold on Google Play "Buy"
 	if (!band.isEmpty()) {
 		Common::Rect button(band.left + margin, band.top + margin, band.right - margin, band.bottom - margin);
 		const Common::U32String bandLabel = _activeEntry->kind == GridItemInfo::kKindGet ? _("Get") :
-			_activeEntry->kind == GridItemInfo::kKindUpdate ? _("Update") : _("Play");
+			_activeEntry->kind == GridItemInfo::kKindUpdate ? _("Update") :
+			_activeEntry->kind == GridItemInfo::kKindBuy ? _("Buy") : _("Play");
 		if (isSelected && _grid->_hasFocus) {
 			// A game's selected band also says how to reach its saves and
 			// settings, when the band has room for a second line
-			if (_activeEntry->kind != GridItemInfo::kKindGet && button.height() >= 2 * kLineHeight) {
+			if (_activeEntry->inLibrary() && button.height() >= 2 * kLineHeight) {
 #if defined(__ANDROID__)
 				const Common::U32String hint = _("MENU: Settings");
 #else
@@ -1242,7 +1244,7 @@ void GridWidget::handleCommand(CommandSender *sender, uint32 cmd, uint32 data) {
 		// tray opens
 		sendCommand(cmd, 0);
 		if (_menuClick) {
-			if (_selectedEntry && _selectedEntry->kind != GridItemInfo::kKindGet) {
+			if (_selectedEntry && _selectedEntry->inLibrary()) {
 				draw();
 				openTrayAtSelected();
 			}
@@ -1443,6 +1445,11 @@ void GridWidget::openTrayAtSelected() {
 			sendCommand(kInstallPackageCmd, _selectedEntry->entryID);
 			return;
 		}
+		// Nor does a game sold on Google Play: it opens its listing
+		if (_selectedEntry->kind == GridItemInfo::kKindBuy) {
+			sendCommand(kBuyCmd, _selectedEntry->entryID);
+			return;
+		}
 		// Where choosing the game starts it, its tray doesn't repeat Play
 		const bool canUpdate = _selectedEntry->kind == GridItemInfo::kKindUpdate;
 		const bool withPlay = !_playBand || canUpdate;
@@ -1518,7 +1525,7 @@ bool GridWidget::handleKeyDown(Common::KeyState state) {
 	// MENU (a TV remote's menu button) opens the selected game's tray: its
 	// saves and settings
 	if (state.keycode == Common::KEYCODE_MENU) {
-		if (!_selectedEntry || _selectedEntry->kind == GridItemInfo::kKindGet)
+		if (!_selectedEntry || !_selectedEntry->inLibrary())
 			return false;
 		draw();
 		openTrayAtSelected();

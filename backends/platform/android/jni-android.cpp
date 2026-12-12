@@ -315,11 +315,11 @@ void JNI::displayMessageOnOSD(const Common::U32String &msg) {
 }
 
 bool JNI::openUrl(const Common::String &url) {
-	bool success = true;
 	JNIEnv *env = JNI::getEnv();
 	jstring javaUrl = env->NewStringUTF(url.c_str());
 
-	env->CallVoidMethod(_jobj, _MID_openUrl, javaUrl);
+	// False when no app opens it
+	bool success = env->CallBooleanMethod(_jobj, _MID_openUrl, javaUrl);
 
 	if (env->ExceptionCheck()) {
 		LOGE("Failed to open URL");
@@ -860,7 +860,7 @@ void JNI::create(JNIEnv *env, jobject self, jobject asset_manager,
 
 	FIND_METHOD(, getDPI, "([F)V");
 	FIND_METHOD(, displayMessageOnOSD, "(Ljava/lang/String;)V");
-	FIND_METHOD(, openUrl, "(Ljava/lang/String;)V");
+	FIND_METHOD(, openUrl, "(Ljava/lang/String;)Z");
 	FIND_METHOD(, hasTextInClipboard, "()Z");
 	FIND_METHOD(, getTextFromClipboard, "()Ljava/lang/String;");
 	FIND_METHOD(, setTextInClipboard, "(Ljava/lang/String;)Z");

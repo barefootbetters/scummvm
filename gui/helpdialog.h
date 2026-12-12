@@ -29,6 +29,7 @@
 
 namespace GUI {
 
+class ButtonWidget;
 class CommandSender;
 class TabWidget;
 
@@ -40,12 +41,20 @@ public:
 	HelpDialog();
 
 	void handleCommand(CommandSender *sender, uint32 cmd, uint32 data) override;
+	void reflowLayout() override;
 
 private:
 	void addTabs(const char * const *tabs);
 	bool addPackagedTabs();
 	void addTab(const Common::U32String &name, const Common::U32String &text, const char *imagePack);
+	void addLinkButtons(const Common::String &text);
 	TabWidget *_tab;
+	ButtonWidget *_closeButton = nullptr;
+
+	// A packaged help's web links, as buttons beside Close: a TV remote's
+	// arrows reach a button, but not a link in the text
+	Common::Array<ButtonWidget *> _linkButtons;
+	Common::StringArray _linkUrls;
 };
 
 

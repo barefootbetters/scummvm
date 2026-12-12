@@ -21,6 +21,7 @@
 
 #include "common/archive.h"
 #include "common/stream.h"
+#include "common/system.h"
 #include "common/translation.h"
 #include "gui/helpdialog.h"
 #include "gui/gui-manager.h"
@@ -129,7 +130,7 @@ _s(
 
 	_tab->setActiveTab(0);
 
-	new ButtonWidget(this, "HelpDialog.Close", Common::U32String(_("Close")), Common::U32String(), kCloseCmd);
+	_closeButton = new ButtonWidget(this, "HelpDialog.Close", Common::U32String(_("Close")), Common::U32String(), kCloseCmd);
 }
 
 void HelpDialog::addTabs(const char * const *tabData) {
@@ -186,13 +187,83 @@ bool HelpDialog::addPackagedTabs() {
 	}
 	delete stream;
 
-	for (uint i = 0; i < names.size(); i++)
+	for (uint i = 0; i < names.size(); i++) {
 		addTab(Common::U32String(names[i], Common::kUtf8), Common::U32String(texts[i], Common::kUtf8), nullptr);
+		addLinkButtons(texts[i]);
+	}
 
 	return !names.empty();
 }
 
+enum {
+	kMaxLinkButtons = 3,
+	kOpenLinkCmd = 'LNK0' // and the next numbers, one per link button
+};
+
+// Each [label](http...) link in a packaged tab's Markdown becomes a button
+// labelled with the link's text, once per address
+void HelpDialog::addLinkButtons(const Common::String &text) {
+	for (uint pos = 0; _linkButtons.size() < kMaxLinkButtons;) {
+		const size_t open = text.findFirstOf('[', pos);
+		if (open == Common::String::npos)
+			break;
+		const size_t close = text.find("](", open);
+		const size_t end = close == Common::String::npos ? close : text.findFirstOf(')', close + 2);
+		if (end == Common::String::npos)
+			break;
+		pos = end + 1;
+		const Common::String label = text.substr(open + 1, close - open - 1);
+		const Common::String url = text.substr(close + 2, end - close - 2);
+		if (label.empty() || label.contains('[') || label.contains('\n') || !url.hasPrefixIgnoreCase("http"))
+			continue;
+		bool seen = false;
+		for (const Common::String &u : _linkUrls)
+			seen = seen || u == url;
+		if (seen)
+			continue;
+		_linkUrls.push_back(url);
+		_linkButtons.push_back(new ButtonWidget(this, 0, 0, 1, 1, false, Common::U32String(label, Common::kUtf8),
+												Common::U32String(url), kOpenLinkCmd + _linkButtons.size()));
+	}
+}
+
+// The link buttons go left of Close, at its height, in the text's order: as
+// many of the first ones as fit
+void HelpDialog::reflowLayout() {
+	Dialog::reflowLayout();
+	if (_linkButtons.empty() || !_closeButton)
+		return;
+	const int spacing = _closeButton->getHeight() / 3;
+	const int padding = _closeButton->getHeight();
+	Common::Array<int> widths;
+	int room = _closeButton->getRelX() - spacing - _tab->getRelX();
+	uint shown = 0;
+	for (ButtonWidget *button : _linkButtons) {
+		widths.push_back(g_gui.getStringWidth(button->getLabel()) + padding);
+		if (shown == widths.size() - 1 && widths.back() <= room) {
+			room -= widths.back() + spacing;
+			shown++;
+		}
+	}
+	int x = _closeButton->getRelX() - spacing;
+	for (uint i = shown; i-- > 0;)
+		x -= widths[i] + spacing;
+	x += spacing;
+	for (uint i = 0; i < _linkButtons.size(); i++) {
+		_linkButtons[i]->setVisible(i < shown);
+		if (i >= shown)
+			continue;
+		_linkButtons[i]->setPos(x, _closeButton->getRelY());
+		_linkButtons[i]->setSize(widths[i], _closeButton->getHeight());
+		x += widths[i] + spacing;
+	}
+}
+
 void HelpDialog::handleCommand(CommandSender *sender, uint32 cmd, uint32 data) {
+	if (cmd >= kOpenLinkCmd && cmd < kOpenLinkCmd + _linkUrls.size()) {
+		g_system->openUrl(_linkUrls[cmd - kOpenLinkCmd]);
+		return;
+	}
 	switch (cmd) {
 		case kCloseCmd:
 			close();
