@@ -296,8 +296,14 @@ void Screen::renderRect(const uint8 *buffer, uint16 x, uint16 y, uint16 width, u
 }
 
 void Screen::renderFinalFrame() {
+	renderFrame(_currentScreen, GAME_SCREEN_HEIGHT);
+}
+
+// Draws the top 'height' rows of an 8-bit 320-wide buffer: GAME_SCREEN_HEIGHT
+// for the game, FULL_SCREEN_HEIGHT for the intro's full-screen stills.
+void Screen::renderFrame(uint8 *buffer, uint16 height) {
 	if (SkyEngine::isIbass()) {
-		update32BitScreen(_currentScreen, 0, 0, GAME_SCREEN_WIDTH, GAME_SCREEN_HEIGHT);
+		update32BitScreen(buffer, 0, 0, GAME_SCREEN_WIDTH, height);
 		_paletteDirty = false;
 		setIcon(UI_ICON_INV, 0, GAME_SCREEN_HEIGHT - 35);
 		setIcon(UI_ICON_OPTIONS, 4, 4);
@@ -309,7 +315,7 @@ void Screen::renderFinalFrame() {
 			_system->updateScreen();
 		}
 	} else {
-		_system->copyRectToScreen(_currentScreen, GAME_SCREEN_WIDTH, 0, 0, GAME_SCREEN_WIDTH, GAME_SCREEN_HEIGHT);
+		_system->copyRectToScreen(buffer, GAME_SCREEN_WIDTH, 0, 0, GAME_SCREEN_WIDTH, height);
 		_system->updateScreen();
 	}
 }
@@ -331,7 +337,7 @@ void Screen::clearScreen(bool fullscreen) {
 	if (_currentScreen)
 		memset(_currentScreen, 0, FULL_SCREEN_WIDTH * FULL_SCREEN_HEIGHT);
 
-	renderFinalFrame();
+	renderFrame(_currentScreen, fullscreen ? FULL_SCREEN_HEIGHT : GAME_SCREEN_HEIGHT);
 }
 
 void Screen::setFocusRectangle(const Common::Rect& rect) {
@@ -420,7 +426,9 @@ void Screen::showScreen(uint16 fileNum, bool fullscreen) {
 }
 
 void Screen::showScreen(uint8 *pScreen, bool fullscreen) {
-	renderFinalFrame();
+	// Draw the buffer given, which is not always _currentScreen: the room
+	// scroll in fnFadeUp passes _scrollScreen here frame by frame.
+	renderFrame(pScreen, fullscreen ? FULL_SCREEN_HEIGHT : GAME_SCREEN_HEIGHT);
 }
 
 //convert 3 byte 0..63 rgb to 3 byte 0..255 rgb
