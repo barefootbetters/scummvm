@@ -1325,6 +1325,8 @@ public class ScummVMActivity extends Activity {
 			}
 		});
 
+		StoreList.fetchInBackground(_actualScummVMDataDir);
+
 		_scummvm_thread = new Thread(null, _scummvm, "ScummVM", 8388608); // 8MB
 		_scummvm_thread.start();
 	}
@@ -1412,6 +1414,8 @@ public class ScummVMActivity extends Activity {
 		}
 		args = TestFeatures.beforeScummVMStart(this, _configScummvmFile, args);
 		_scummvm.setArgs(args);
+
+		StoreList.fetchInBackground(_actualScummVMDataDir);
 
 		_scummvm_thread = new Thread(_scummvm, "ScummVM");
 		_scummvm_thread.start();

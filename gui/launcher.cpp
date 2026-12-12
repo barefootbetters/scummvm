@@ -1148,15 +1148,22 @@ private:
 	// step with _domains. Set for a Get tile and for a game whose package has
 	// a newer version (Update); "" for every other game
 	Common::StringArray _packageIds;
+	// The Google Play app id behind each Buy tile, in step with _domains;
+	// "" for every other entry
+	Common::StringArray _playIds;
 #ifdef ANDROID_BACKEND
 	// packages/available.json, as last read, and when it was last checked
 	Common::String _availableStamp;
 	uint32 _availableChecked = 0;
+	// store/games.json, as last read
+	Common::String _storeStamp;
 
 	void addPackageTiles(Common::Array<LauncherEntry> &domainList, Common::Array<GridItemInfo> &gridList,
 						 const Common::StringArray &paths);
+	void addStoreTiles(Common::Array<LauncherEntry> &domainList, Common::Array<GridItemInfo> &gridList);
 #endif
 	void installSelectedPackage();
+	void openSelectedListing();
 };
 #endif // !DISABLE_LAUNCHERDISPLAY_GRID
 
@@ -1787,17 +1794,24 @@ void LauncherGrid::handleCommand(CommandSender *sender, uint32 cmd, uint32 data)
 	switch (cmd) {
 	case kPlayButtonCmd:
 	case kItemDoubleClickedCmd: {
-		// Playing a package tile that isn't installed installs it instead
+		// Playing a package tile that isn't installed installs it instead, and
+		// a Buy tile opens its Google Play listing
 		const int sel = getSelected();
-		if (sel >= 0 && sel < (int)_domains.size() && _domains[sel].empty())
-			installSelectedPackage();
-		else
+		if (sel >= 0 && sel < (int)_domains.size() && _domains[sel].empty()) {
+			if (sel < (int)_playIds.size() && !_playIds[sel].empty())
+				openSelectedListing();
+			else
+				installSelectedPackage();
+		} else
 			LauncherDialog::handleCommand(sender, kStartCmd, 0);
 		break;
 	}
 	case kInstallPackageCmd:
 	case kUpdateButtonCmd:
 		installSelectedPackage();
+		break;
+	case kBuyCmd:
+		openSelectedListing();
 		break;
 	case kEditButtonCmd:
 		LauncherDialog::handleCommand(sender, kEditGameCmd, 0);
@@ -1860,6 +1874,7 @@ void LauncherGrid::updateListing(int selPos) {
 	_domains.clear();
 	_domainTitles.clear();
 	_packageIds.clear();
+	_playIds.clear();
 	const Common::ConfigManager::DomainMap &domains = ConfMan.getGameDomains();
 
 	// Turn it into a sorted list of entries
@@ -1891,12 +1906,15 @@ void LauncherGrid::updateListing(int selPos) {
 		_domains.push_back(curDomain.key);
 		_domainTitles.push_back(curDomain.description); // Store the game description (user's name for it)
 		_packageIds.push_back(Common::String());
+		_playIds.push_back(Common::String());
 		paths.push_back(path);
 	}
 
 #ifdef ANDROID_BACKEND
 	// A test build's packages: Get tiles after the games, and Update marks
 	addPackageTiles(domainList, gridList, paths);
+	// Games sold on Google Play that aren't in the library: Buy tiles last
+	addStoreTiles(domainList, gridList);
 #endif
 
 	const int oldSel = _grid->getSelected();
@@ -1929,15 +1947,24 @@ static Common::String packagesFolder() {
 	return JNI::getScummVMBasePath() + "/packages/";
 }
 
-// What identifies a version of the file: it's replaced by a rename, so the
+// What identifies a version of a file: it's replaced by a rename, so the
 // inode changes with each write, and so may the time and size
-static Common::String availableStamp() {
+static Common::String fileStamp(const Common::String &file) {
 	struct stat st;
-	const Common::String file = packagesFolder() + "available.json";
 	if (stat(file.c_str(), &st) != 0)
 		return Common::String();
 	return Common::String::format("%lld.%ld/%llu/%lld", (long long)st.st_mtime, (long)st.st_mtim.tv_nsec,
 								  (unsigned long long)st.st_ino, (long long)st.st_size);
+}
+
+static Common::String availableStamp() {
+	return fileStamp(packagesFolder() + "available.json");
+}
+
+// The games sold on Google Play, as the Classics website lists them: Java's
+// StoreList fetches the list at start and keeps it here, in every build
+static Common::String storeFile() {
+	return JNI::getScummVMBasePath() + "/store/games.json";
 }
 
 // The covers the package store keeps (Covers.java), in packages/.covers/icons/:
@@ -2033,11 +2060,70 @@ void LauncherGrid::addPackageTiles(Common::Array<LauncherEntry> &domainList, Com
 		_domains.push_back(Common::String());
 		_domainTitles.push_back(title);
 		_packageIds.push_back(id);
+		_playIds.push_back(Common::String());
 		++added;
 	}
 	delete root;
 	debug(1, "WP-145: %d package tile(s) to get, %d game(s) to update", added, updates);
 	loadPackageCovers(covers);
+}
+
+void LauncherGrid::addStoreTiles(Common::Array<LauncherEntry> &domainList, Common::Array<GridItemInfo> &gridList) {
+	const Common::String file = storeFile();
+	_storeStamp = fileStamp(file);
+	if (_storeStamp.empty())
+		return;
+	Common::FSNode node(Common::Path(file, '/'));
+	Common::SeekableReadStream *stream = node.createReadStream();
+	if (!stream)
+		return;
+	const Common::String text = stream->readString(0, stream->size());
+	delete stream;
+
+	Common::JSONValue *root = Common::JSON::parse(text.c_str());
+	if (!root || !root->isObject() || !root->asObject().contains("games") || !root->asObject()["games"]->isArray()) {
+		warning("Store: %s isn't a store list; no Buy tiles", file.c_str());
+		delete root;
+		return;
+	}
+	const Common::JSONArray &list = root->asObject()["games"]->asArray();
+	int added = 0;
+	for (uint i = 0; i < list.size(); ++i) {
+		if (!list[i]->isObject())
+			continue;
+		const Common::JSONObject &o = list[i]->asObject();
+		Common::String fields[4];
+		const char *const names[4] = { "title", "playid", "engineid", "gameid" };
+		bool ok = true;
+		for (int f = 0; f < 4; ++f) {
+			if (o.contains(names[f]) && o[names[f]]->isString())
+				fields[f] = o[names[f]]->asString();
+			ok = ok && !fields[f].empty();
+		}
+		if (!ok)
+			continue;
+		const Common::String &title = fields[0], &playId = fields[1], &engineid = fields[2], &gameid = fields[3];
+
+		// A game the player already has, or has a Get tile for, needs no Buy
+		// tile. Matched by engine and game id, never by title
+		bool listed = false;
+		for (uint d = 0; d < gridList.size() && !listed; ++d)
+			listed = gridList[d].engineid == engineid && gridList[d].gameid == gameid;
+		if (listed)
+			continue;
+
+		gridList.push_back(GridItemInfo(gridList.size(), engineid, gameid, title, title, Common::String(),
+										Common::UNK_LANG, Common::kPlatformUnknown, true, false));
+		gridList.back().kind = GridItemInfo::kKindBuy;
+		domainList.push_back(LauncherEntry(Common::String(), engineid, gameid, title, title, nullptr));
+		_domains.push_back(Common::String());
+		_domainTitles.push_back(title);
+		_packageIds.push_back(Common::String());
+		_playIds.push_back(playId);
+		++added;
+	}
+	delete root;
+	debug(1, "Store: %d game(s) to buy", added);
 }
 #endif
 
@@ -2051,17 +2137,27 @@ void LauncherGrid::installSelectedPackage() {
 #endif
 }
 
+void LauncherGrid::openSelectedListing() {
+	const int sel = getSelected();
+	if (sel < 0 || sel >= (int)_playIds.size() || _playIds[sel].empty())
+		return;
+	// The Play Store's own address; where there's no Play Store, the backend
+	// shows the play.google.com page instead
+	debug(1, "Store: opening the Google Play listing of %s", _playIds[sel].c_str());
+	g_system->openUrl("market://details?id=" + _playIds[sel]);
+}
+
 void LauncherGrid::handleTickle() {
 	LauncherDialog::handleTickle();
 #ifdef ANDROID_BACKEND
-	// The package list can change after the library is shown (a fetch that
-	// finishes late, an install); look at it once a second
+	// The package and store lists can change after the library is shown (a
+	// fetch that finishes late, an install); look at them once a second
 	const uint32 now = g_system->getMillis();
 	if (now - _availableChecked < 1000)
 		return;
 	_availableChecked = now;
-	if (availableStamp() != _availableStamp) {
-		debug(1, "WP-145: the package list changed; listing again");
+	if (availableStamp() != _availableStamp || fileStamp(storeFile()) != _storeStamp) {
+		debug(1, "WP-145: the package or store list changed; listing again");
 		updateListing();
 		_grid->reflowLayout();
 		g_gui.scheduleTopDialogRedraw();

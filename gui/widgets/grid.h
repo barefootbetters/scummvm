@@ -47,21 +47,28 @@ enum {
 	kItemSizeCmd = 'SIZE',
 	// A package tile asks to be installed (a Get tile) or updated (the tray's Update)
 	kInstallPackageCmd = 'INST',
-	kUpdateButtonCmd = 'UPDT'
+	kUpdateButtonCmd = 'UPDT',
+	// A Buy tile asks for its Google Play listing
+	kBuyCmd = 'BUYG'
 };
 
 /* GridItemInfo */
 struct GridItemInfo {
 	// What the tile is: a game in the library, a package that can be
-	// installed (Get), or a game whose package has a newer version (Update)
+	// installed (Get), a game whose package has a newer version (Update), or
+	// a game sold on Google Play (Buy)
 	enum Kind {
 		kKindInstalled,
 		kKindGet,
-		kKindUpdate
+		kKindUpdate,
+		kKindBuy
 	};
 
 	bool		isHeader, validEntry;
 	Kind		kind = kKindInstalled;
+
+	// A game in the library has saves and settings; a Get or Buy tile doesn't
+	bool inLibrary() const { return kind == kKindInstalled || kind == kKindUpdate; }
 	int 		entryID;
 	Common::String 		engineid;
 	Common::String 		gameid;
