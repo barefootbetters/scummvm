@@ -24,6 +24,7 @@
 #include "common/debug.h"
 #include "common/endian.h"
 #include "common/textconsole.h"
+#include "common/util.h"
 
 #include "terraglyph/terraglyph.h"
 #include "terraglyph/mmfw_archive.h"
@@ -493,6 +494,283 @@ int16 MmfwQuitScene::apply(const Changes &c) {
 	if (label)
 		_player.gotoLabel(label);
 	return label;
+}
+
+namespace {
+
+/** A resource as the probe's sound CSV names it: "<archive> <member>", or "none" */
+Common::String probeResource(const TerraglyphEngine &engine, MmfwScripts::Resource r, bool picture) {
+	if (r.isNone())
+		return "none";
+	const MmfwArchive *a = MmfwScripts::findResource(engine.getResourceArchives(), r, picture);
+	return a ? Common::String::format("%s %u", a->getFileName().c_str(), r.getMember()) : Common::String::format("0x%08x", r.value);
+}
+
+/** An object field as the probe names it: "object <i> <name>", or "none" */
+Common::String probeObject(const MmfwScripts &sc, int index) {
+	return index < 0 ? Common::String("none") : Common::String::format("object %d %s", index, sc.getObject(index).name.c_str());
+}
+
+/** What is wrong with a slider's groove, or an empty string */
+Common::String checkGroove(const MmfwScripts::Slider &s) {
+	// 0x433420 holds the knob between the ends, and 0x4334C0 divides by
+	// their distance.
+	if (s.y0 != s.y1 || s.x1 <= s.x0)
+		return Common::String::format("the groove from (%d, %d) to (%d, %d) isn't level and left to right", s.x0, s.y0, s.x1, s.y1);
+	return Common::String();
+}
+
+const char *const kSliderNames[] = { "music", "dialog", "effects" };
+
+} // End of anonymous namespace
+
+Common::String MmfwSlider::load(const MmfwScripts &sc, int index, const TerraglyphEngine &engine) {
+	_knob.reset();
+	_index = index;
+	_held = false;
+	_offset = 0;
+	if (index < 0 || !sc.getSlider(index, _record))
+		return "not a Slider";
+	Common::String fault = checkGroove(_record);
+	if (!fault.empty())
+		return fault;
+	Common::SharedPtr<Graphics::ManagedSurface> knob;
+	fault = decodeScenePicture(engine, _record.knob, knob, _blend);
+	if (!fault.empty())
+		return "its knob, " + fault;
+	_knob = knob;
+	_x = _record.x0;
+	return Common::String();
+}
+
+int MmfwSlider::getValue() const {
+	// 0x4334C0: (x - x0) / (x1 - x0) * (max - min) + min, then __ftol, which
+	// truncates toward zero; the range is 0-1024.
+	return (int)((double)(_x - _record.x0) / (double)(_record.x1 - _record.x0) * kMaxValue);
+}
+
+void MmfwSlider::setValue(int value) {
+	// 0x433520: (v - min) / (max - min) * (x1 - x0), truncated, + x0. A
+	// value outside the range is held to it here.
+	value = CLIP(value, 0, (int)kMaxValue);
+	_x = (int)((double)value / kMaxValue * (double)(_record.x1 - _record.x0)) + _record.x0;
+}
+
+bool MmfwSlider::hitKnob(const Common::Point &p) const {
+	if (!_knob)
+		return false;
+	const int x = p.x - _x, y = p.y - _record.y0;
+	return x >= 0 && y >= 0 && x < _knob->w && y < _knob->h && alphaAt(*_knob, x, y) == 255;
+}
+
+bool MmfwSlider::findKnobPoint(Common::Point &p) const {
+	if (!_knob)
+		return false;
+	const int h = _knob->h;
+	for (int d = 0; d < h; d++) {
+		const int y = h / 2 + ((d & 1) ? (d + 1) / 2 : -(d / 2));
+		if (y < 0 || y >= h)
+			continue;
+		for (int x = _knob->w / 2; x < _knob->w; x++) {
+			if (alphaAt(*_knob, x, y) == 255) {
+				p = Common::Point(_x + x, _record.y0 + y);
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+void MmfwSlider::press(const Common::Point &p) {
+	_offset = _x - p.x;
+	_held = true;
+}
+
+bool MmfwSlider::drag(const Common::Point &p) {
+	if (!_held)
+		return false;
+	_x = CLIP<int>(p.x + _offset, _record.x0, _record.x1);
+	return true;
+}
+
+bool MmfwSlider::release() {
+	const bool was = _held;
+	_held = false;
+	return was;
+}
+
+bool MmfwSoundScene::load(const MmfwScripts &sc, const TerraglyphEngine &engine, Common::String &summary) {
+	const Common::String &fn = sc.getArchive().getFileName();
+	_overKnob = -1;
+	const int root = sc.getRoot();
+	if (root < 0 || sc.getTypeName(sc.getObject(root).type) != "MummyApplication") {
+		warning("MMFW %s: object 0 is not a MummyApplication", fn.c_str());
+		return false;
+	}
+	const int sceneIndex = sc.resolveObject((int32)READ_LE_UINT32(sc.getRecord(root, 0) + MmfwScripts::kApplicationSoundScene));
+	if (sceneIndex < 0 || !sc.getSoundScene(sceneIndex, _scene)) {
+		warning("MMFW %s: the application has no Sound scene", fn.c_str());
+		return false;
+	}
+	if (!loadButtons(sc, engine, _scene.background, _scene.buttons, "Sound scene"))
+		return false;
+	if (findButton(kButtonBack) < 0)
+		warning("MMFW %s: the Sound scene lacks its back button", fn.c_str());
+
+	// 0x419DB0 then SliderMolecule (0x433150) for each of 0x14, 0x18, 0x1C.
+	uint loaded = 0;
+	for (uint k = 0; k < kSliders; k++) {
+		const int index = _scene.sliders[k];
+		const Common::String fault = _sliders[k].load(sc, index, engine);
+		if (fault.empty()) {
+			loaded++;
+			continue;
+		}
+		warning("MMFW %s: the Sound scene's %s slider, %s: %s; it is left out", fn.c_str(), kSliderNames[k],
+		        index >= 0 ? sc.getObject(index).name.c_str() : "none", fault.c_str());
+	}
+	summary = Common::String::format("%s from %s: background %s, %u buttons, %u of %u sliders, no music (field 4 isn't read)",
+	                                 sc.getObject(sceneIndex).name.c_str(), sc.getObject(root).name.c_str(),
+	                                 engine.describeResource(_scene.background.value, true).c_str(), _buttons.size(), loaded, (uint)kSliders);
+	return true;
+}
+
+MmfwScripts::Resource MmfwSoundScene::getSample(uint which) const {
+	MmfwScripts::Resource none;
+	none.value = 0xFFFFFFFF;
+	return which == kDialog ? _scene.dialog : which == kEffects ? _scene.effects : none;
+}
+
+int MmfwSoundScene::hitSlider(const Common::Point &p) const {
+	for (int k = kSliders - 1; k >= 0; k--) {
+		if (_sliders[k].hitKnob(p))
+			return k;
+	}
+	return -1;
+}
+
+MmfwSoundScene::Input MmfwSoundScene::fromButtons(const Changes &c) const {
+	Input in;
+	in.buttons = c;
+	in.moved = in.released = in.letGo = -1;
+	in.redraw = c.redraw;
+	return in;
+}
+
+MmfwSoundScene::Input MmfwSoundScene::mouseMoveAt(const Common::Point &p, bool held) {
+	for (uint k = 0; k < kSliders; k++) {
+		if (!_sliders[k].isHeld() || isLocked())
+			continue;
+		// A held knob takes every move (0x433420), wherever the mouse is; the
+		// buttons see none of them.
+		const int was = _sliders[k].getKnobAt().x;
+		Changes none;
+		none.redraw = false;
+		none.entered = none.left = none.clicked = -1;
+		Input in = fromButtons(none);
+		if (_sliders[k].drag(p) && hasMoveCallback(k))
+			in.moved = k;
+		in.redraw = in.redraw || _sliders[k].getKnobAt().x != was;
+		return in;
+	}
+	Input in = fromButtons(mouseMove(p, held));
+	_overKnob = isLocked() ? -1 : hitSlider(p);
+	return in;
+}
+
+MmfwSoundScene::Input MmfwSoundScene::mouseDownAt(const Common::Point &p) {
+	const int k = isLocked() ? -1 : hitSlider(p);
+	if (k < 0) {
+		Input in = fromButtons(mouseDown(p));
+		_overKnob = isLocked() ? -1 : hitSlider(p);
+		return in;
+	}
+	// The knob's region (0x4333E0); the buttons see the mouse leave.
+	Input in = fromButtons(mouseMove(p, false));
+	_sliders[k].press(p);
+	_overKnob = k;
+	return in;
+}
+
+MmfwSoundScene::Input MmfwSoundScene::mouseUpAt(const Common::Point &p) {
+	for (uint k = 0; k < kSliders; k++) {
+		if (!_sliders[k].isHeld())
+			continue;
+		// 0x433480: the release callback, wherever the mouse is let go.
+		Input in = fromButtons(mouseMove(p, false));
+		if (_sliders[k].release() && hasReleaseCallback(k))
+			in.released = k;
+		in.letGo = k;
+		_overKnob = hitSlider(p);
+		return in;
+	}
+	return fromButtons(mouseUp(p));
+}
+
+uint32 MmfwSoundScene::getSceneCursorId() const {
+	for (uint k = 0; k < kSliders; k++) {
+		if (_sliders[k].isHeld())
+			return _sliders[k].getRecord().cursor;
+	}
+	if (_overKnob >= 0 && !isLocked())
+		return _sliders[_overKnob].getRecord().cursor;
+	return getCursorId();
+}
+
+void MmfwSoundScene::getLayers(Common::Array<Layered> &layers) const {
+	// Each knob over the background at its record's layer, 201, as the
+	// buttons are drawn: Inferred (0x425270 gets 0 for its layer).
+	for (uint k = 0; k < kSliders; k++) {
+		if (!_sliders[k].isLoaded())
+			continue;
+		Layered l;
+		l.layer = _sliders[k].getRecord().layer;
+		l.at = _sliders[k].getKnobAt();
+		l.surface = &_sliders[k].getKnob();
+		l.blend = _sliders[k].getKnobBlend();
+		layers.push_back(l);
+	}
+}
+
+uint checkSoundObjects(const MmfwScripts &sc, const TerraglyphEngine &engine) {
+	const char *fn = sc.getArchive().getFileName().c_str();
+	uint objects = 0, failed = 0;
+	for (uint i = 0; i < sc.getCount(); i++) {
+		const MmfwScripts::Object &o = sc.getObject(i);
+		const Common::String &type = sc.getTypeName(o.type);
+		if (type != "Slider" && type != "SoundScene")
+			continue;
+		objects++;
+		const char *kind = type == "Slider" ? "slider" : "sound scene";
+		Common::String text, fault;
+		if (type == "Slider") {
+			MmfwSlider s;
+			fault = s.load(sc, i, engine);
+			const MmfwScripts::Slider &r = s.getRecord();
+			if (fault.empty())
+				text = Common::String::format("layer %u from (%d, %d) to (%d, %d) knob %s cursor %u", r.layer, r.x0, r.y0, r.x1, r.y1,
+				                              probeResource(engine, r.knob, true).c_str(), r.cursor);
+		} else {
+			MmfwScripts::SoundScene s;
+			if (!sc.getSoundScene(i, s)) {
+				fault = "not a SoundScene";
+			} else {
+				text = Common::String::format("background %s music %s effects %s dialog %s buttons %s sliders %s, %s, %s",
+				                              probeResource(engine, s.background, true).c_str(), probeResource(engine, s.field4, false).c_str(),
+				                              probeResource(engine, s.effects, false).c_str(), probeResource(engine, s.dialog, false).c_str(),
+				                              probeObject(sc, s.buttons).c_str(), probeObject(sc, s.sliders[0]).c_str(),
+				                              probeObject(sc, s.sliders[1]).c_str(), probeObject(sc, s.sliders[2]).c_str());
+			}
+		}
+		if (!fault.empty()) {
+			debugC(3, kDebugResource, "%s %s %u %s FAIL: %s", kind, fn, i, o.name.c_str(), fault.c_str());
+			failed++;
+		} else {
+			debugC(3, kDebugResource, "%s %s %u %s %s", kind, fn, i, o.name.c_str(), text.c_str());
+		}
+	}
+	debugC(3, kDebugResource, "sound check %s: %u objects, %u failed", fn, objects, failed);
+	return failed;
 }
 
 void MmfwQuitScene::getLayers(Common::Array<Layered> &layers) const {

@@ -638,6 +638,26 @@ bool Console::Cmd_mmsInfo(int argc, const char **argv) {
 			debugPrintf("  animation   %s\n", objectName((int32)READ_LE_UINT32(sc->getRecord(index, 0) + 12)).c_str());
 			debugPrintf("  Yes goes to scene %u\n", q.exitScene);
 		}
+	} else if (type == "SoundScene") {
+		// WP-154: SceneSoundMenu's fields (0x45A840).
+		MmfwScripts::SoundScene s;
+		if (sc->getSoundScene(index, s)) {
+			const byte *r = sc->getRecord(index, 0);
+			debugPrintf("  background  %s\n", g_engine->describeResource(s.background.value, true).c_str());
+			debugPrintf("  0x04        %s (not read: no music plays)\n", g_engine->describeResource(s.field4.value, false).c_str());
+			debugPrintf("  effects     %s, played when the effects knob is let go\n", g_engine->describeResource(s.effects.value, false).c_str());
+			debugPrintf("  dialog      %s, played when the dialog knob is let go\n", g_engine->describeResource(s.dialog.value, false).c_str());
+			debugPrintf("  buttons     %s\n", objectName((int32)READ_LE_UINT32(r + 16)).c_str());
+			debugPrintf("  music       %s, sets music_volume as it moves\n", objectName((int32)READ_LE_UINT32(r + 20)).c_str());
+			debugPrintf("  dialog      %s, sets speech_volume when let go\n", objectName((int32)READ_LE_UINT32(r + 24)).c_str());
+			debugPrintf("  effects     %s, sets sfx_volume when let go\n", objectName((int32)READ_LE_UINT32(r + 28)).c_str());
+		}
+	} else if (type == "Slider") {
+		MmfwScripts::Slider s;
+		if (sc->getSlider(index, s)) {
+			debugPrintf("  layer %u (not read), groove (%d, %d) to (%d, %d), cursor %u\n", s.layer, s.x0, s.y0, s.x1, s.y1, s.cursor);
+			debugPrintf("  knob  %s\n", g_engine->describeResource(s.knob.value, true).c_str());
+		}
 	} else if (type == "Animation") {
 		// Its steps by op, each frame with its label (WP-153).
 		static const char *const kOps[] = { "header", "sprites", "channels", "header", "?", "frame", "sprite", "picture",

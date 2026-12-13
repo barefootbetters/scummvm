@@ -55,6 +55,7 @@ class MmfwCursors;
 class MmfwPictures;
 class MmfwScripts;
 class MmfwSounds;
+class MmfwSoundScene;
 class Music;
 class RoomClass;
 class Room;
@@ -88,6 +89,7 @@ private:
 	void animateGameCursor();
 	void runMenuInputCheck(); // the self-test's scripted pass (WP-152)
 	void runQuitCheck();      // and the Quit scene's (WP-153)
+	void runSoundCheck();     // and the Sound scene's (WP-154)
 	Audio::SoundHandle _soundHandle; // the Gen 2 sound playSound() started
 	Common::Error runGen2();
 
@@ -96,6 +98,7 @@ private:
 	enum {
 		kSceneQuit = 4,
 		kSceneMainMenu = 8,
+		kSceneSound = 9,
 		kSceneExitGame = 50
 	};
 	int _scene = 0;
@@ -105,6 +108,18 @@ private:
 	static bool isSceneBuilt(int scene);
 	void runMainMenuScene();
 	void runQuitScene();
+	void runSoundScene();
+
+	// The Sound scene's sliders and ScummVM's volumes (WP-154 D1): a knob's
+	// value is the volume x 4, and the volume the value / 4, truncated.
+	/** The volume each of MmfwSoundScene's sliders sets: music, dialog, effects */
+	static const char *const kSliderVolumeKeys[3];
+	/** Put each of @p scene's knobs at its volume's place */
+	static void setSoundKnobs(MmfwSoundScene &scene);
+	/** Set slider @p which's volume from its knob's value. Returns the volume. */
+	int setSliderVolume(const MmfwSoundScene &scene, uint which);
+	/** Whether a Gen 2 sound plays at the speech volume: it has lip sync (WP-150) */
+	static bool isSpeechSound(const MmfwSounds &sounds, uint index);
 	Common::INIFile _objectIni;
 	Room *_currentRoom;
 	uint32 _tickBase;  // getMillis() when the room started

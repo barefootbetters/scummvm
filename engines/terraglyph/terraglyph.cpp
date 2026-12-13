@@ -162,9 +162,7 @@ bool TerraglyphEngine::playSound(const MmfwSounds &sounds, uint index, Audio::So
 	if (!stream)
 		return false;
 
-	// Which sounds are music is in the scripts, so a sound with lip sync has
-	// the speech volume and any other the effects volume.
-	const bool isSpeech = sounds.getInfo(index).lipSyncSize != 0;
+	const bool isSpeech = isSpeechSound(sounds, index);
 	debugC(1, kDebugAudio, "sound %s %s playing, %s, %d ms", sounds.getArchive().getFileName().c_str(),
 	       sounds.getArchive().getMemberAt(index).name.c_str(), isSpeech ? "speech" : "effect", stream->getLength().msecs());
 	if (_mixer->isSoundHandleActive(handle))
@@ -172,6 +170,29 @@ bool TerraglyphEngine::playSound(const MmfwSounds &sounds, uint index, Audio::So
 	_mixer->stopHandle(handle);
 	_mixer->playStream(isSpeech ? Audio::Mixer::kSpeechSoundType : Audio::Mixer::kSFXSoundType, &handle, stream);
 	return true;
+}
+
+bool TerraglyphEngine::isSpeechSound(const MmfwSounds &sounds, uint index) {
+	// Which sounds are music is in the scripts, so a sound with lip sync has
+	// the speech volume and any other the effects volume.
+	return sounds.getInfo(index).lipSyncSize != 0;
+}
+
+// D1: music, dialog and effects, by MmfwSoundScene's sliders.
+const char *const TerraglyphEngine::kSliderVolumeKeys[3] = { "music_volume", "speech_volume", "sfx_volume" };
+
+void TerraglyphEngine::setSoundKnobs(MmfwSoundScene &scene) {
+	for (uint k = 0; k < MmfwSoundScene::kSliders; k++) {
+		if (scene.getSlider(k).isLoaded())
+			scene.getSlider(k).setValue(ConfMan.getInt(kSliderVolumeKeys[k]) * 4);
+	}
+}
+
+int TerraglyphEngine::setSliderVolume(const MmfwSoundScene &scene, uint which) {
+	const int volume = scene.getSlider(which).getValue() / 4;
+	ConfMan.setInt(kSliderVolumeKeys[which], volume);
+	syncSoundSettings();
+	return volume;
 }
 
 void TerraglyphEngine::stopSound() {
@@ -364,7 +385,7 @@ void TerraglyphEngine::changeScene(int scene) {
 }
 
 bool TerraglyphEngine::isSceneBuilt(int scene) {
-	return scene == kSceneMainMenu || scene == kSceneQuit || scene == kSceneExitGame;
+	return scene == kSceneMainMenu || scene == kSceneQuit || scene == kSceneSound || scene == kSceneExitGame;
 }
 
 void TerraglyphEngine::runQuitCheck() {
@@ -488,6 +509,227 @@ void TerraglyphEngine::runQuitCheck() {
 	       q2.getPlayer().getFrameStep(), _scene, _previousScene, _scene == kSceneExitGame ? ", where a launch ends the game" : "");
 	expect(_scene == kSceneExitGame, Common::String::format("Yes ends at scene %d, not 50", _scene));
 	debugC(3, kDebugGraphics, "quit scene: %u events, %u frames, %u failed", events, frames, failed);
+}
+
+void TerraglyphEngine::runSoundCheck() {
+	// The Sound scene with no window (WP-154): opened from the menu's Sound;
+	// each knob pressed, dragged past both ends and across, and let go, with
+	// its value, its place and the volumes at each step; then the vase. The
+	// volumes and samples expected are D1's and the pre-flight's (F2, F4),
+	// kept here apart from the engine's own table. The three volumes are put
+	// back at the end.
+	static const char *const kExpectedKeys[] = { "music_volume", "speech_volume", "sfx_volume" };
+	static const Audio::Mixer::SoundType kExpectedTypes[] = { Audio::Mixer::kMusicSoundType, Audio::Mixer::kSpeechSoundType,
+	                                                          Audio::Mixer::kSFXSoundType };
+	static const char *const kNames[] = { "music", "dialog", "effects" };
+	// Known, distinct volumes to start from, so a swap shows.
+	static const int kStart[] = { 192, 128, 64 };
+	uint failed = 0, events = 0;
+	const auto expect = [&failed](bool ok, const Common::String &what) {
+		if (!ok) {
+			debugC(3, kDebugGraphics, "sound scene: FAIL, %s", what.c_str());
+			failed++;
+		}
+	};
+	const auto cursorName = [this](uint32 id) {
+		const MmfwCursors::Cursor *c = _cursors ? _cursors->find(id) : nullptr;
+		return Common::String::format("%u %s", id, c ? c->name.c_str() : "(missing)");
+	};
+	int saved[3], want[3];
+	for (uint k = 0; k < 3; k++) {
+		saved[k] = ConfMan.getInt(kExpectedKeys[k]);
+		ConfMan.setInt(kExpectedKeys[k], kStart[k]);
+		want[k] = kStart[k];
+	}
+	syncSoundSettings();
+	const auto volumes = [&]() {
+		return Common::String::format("music %d, dialog %d, effects %d", ConfMan.getInt(kExpectedKeys[0]), ConfMan.getInt(kExpectedKeys[1]),
+		                              ConfMan.getInt(kExpectedKeys[2]));
+	};
+	const auto expectVolumes = [&](const char *when) {
+		for (uint k = 0; k < 3; k++)
+			expect(ConfMan.getInt(kExpectedKeys[k]) == want[k], Common::String::format("%s, the %s volume is %d, not %d", when, kNames[k],
+			                                                                         ConfMan.getInt(kExpectedKeys[k]), want[k]));
+	};
+	const auto restore = [&]() {
+		for (uint k = 0; k < 3; k++)
+			ConfMan.setInt(kExpectedKeys[k], saved[k]);
+		syncSoundSettings();
+	};
+
+	MmfwMainMenu menu;
+	Common::String summary;
+	if (!_scripts || !menu.load(*_scripts, *this, summary)) {
+		debugC(3, kDebugGraphics, "sound scene: FAIL, no menu");
+		restore();
+		return;
+	}
+	int soundButton = -1;
+	for (uint i = 0; i < menu.getButtonCount() && soundButton < 0; i++) {
+		if (menu.getClickScene(menu.getButton(i).record.id) == kSceneSound)
+			soundButton = menu.getButton(i).record.id;
+	}
+	expect(soundButton >= 0, "no menu button goes to scene 9");
+	_scene = _previousScene = 0;
+	changeScene(kSceneMainMenu);
+	changeScene(kSceneSound);
+	MmfwSoundScene s;
+	const bool ok = s.load(*_scripts, *this, summary);
+	debugC(3, kDebugGraphics, "sound scene: the menu's button %d goes to scene %d; scene %d, previous %d: %s", soundButton, kSceneSound, _scene,
+	       _previousScene, ok ? summary.c_str() : "FAIL, not built");
+	Common::Point off;
+	if (!ok || !s.findOffPoint(off)) {
+		debugC(3, kDebugGraphics, "sound scene: FAIL, the scene can't be built");
+		restore();
+		return;
+	}
+	setSoundKnobs(s);
+	const auto md5 = [&s]() {
+		Graphics::ManagedSurface f;
+		s.compose(f);
+		return hashRgba(f.rawSurface());
+	};
+	debugC(3, kDebugGraphics, "sound scene: opened, volumes %s; scene md5 %s", volumes().c_str(), md5().c_str());
+	expectVolumes("after opening");
+
+	for (uint k = 0; k < MmfwSoundScene::kSliders; k++) {
+		MmfwSlider &sl = s.getSlider(k);
+		const char *name = kNames[k];
+		if (!sl.isLoaded()) {
+			debugC(3, kDebugGraphics, "sound scene: the %s slider was left out", name);
+			failed++;
+			continue;
+		}
+		const MmfwScripts::Slider &r = sl.getRecord();
+		const Common::Point start = sl.getKnobAt();
+		debugC(3, kDebugGraphics, "sound scene: %s slider %d %s, groove (%d, %d) to (%d, %d): value %d, knob at (%d, %d)", name, sl.getIndex(),
+		       _scripts->getObject(sl.getIndex()).name.c_str(), r.x0, r.y0, r.x1, r.y1, sl.getValue(), start.x, start.y);
+		expect(sl.getValue() == kStart[k] * 4, Common::String::format("the %s knob opens at value %d, not %d", name, sl.getValue(), kStart[k] * 4));
+		Common::Point p;
+		if (!sl.findKnobPoint(p)) {
+			debugC(3, kDebugGraphics, "sound scene: FAIL, no opaque point on the %s knob", name);
+			failed++;
+			continue;
+		}
+		events++;
+		s.mouseMoveAt(p, false);
+		debugC(3, kDebugGraphics, "sound scene: %s knob under the mouse at (%d, %d): cursor %s", name, p.x, p.y, cursorName(s.getSceneCursorId()).c_str());
+		expect(s.getSceneCursorId() == r.cursor, Common::String::format("the cursor over the %s knob isn't its %u", name, r.cursor));
+		events++;
+		s.mouseDownAt(p);
+		debugC(3, kDebugGraphics, "sound scene: %s knob pressed: held %d", name, sl.isHeld());
+		expect(sl.isHeld(), Common::String::format("the %s knob isn't held after a press", name));
+
+		// The knob's corner to each place, past both ends and across the
+		// groove; the mouse keeps its offset from the corner.
+		const int w = r.x1 - r.x0;
+		const struct {
+			int x, across;
+			const char *what;
+		} kSteps[] = { { r.x0 - 40, 0, "past the left end" }, { r.x1 + 40, 0, "past the right end" }, { r.x0 + w / 4, 40, "a quarter, 40 below" },
+		               { r.x0 + w * 3 / 8, 0, "three eighths" } };
+		for (const auto &step : kSteps) {
+			events++;
+			const Common::Point m(p.x + step.x - start.x, p.y + step.across);
+			const MmfwSoundScene::Input in = s.mouseMoveAt(m, true);
+			if (in.moved >= 0)
+				want[in.moved] = setSliderVolume(s, in.moved);
+			const Common::Point at = sl.getKnobAt();
+			debugC(3, kDebugGraphics, "sound scene: %s knob dragged %s, mouse (%d, %d): knob at (%d, %d), value %d, move callback %s; volumes %s; scene md5 %s",
+			       name, step.what, m.x, m.y, at.x, at.y, sl.getValue(), in.moved >= 0 ? kNames[in.moved] : "none", volumes().c_str(), md5().c_str());
+			expect(at.y == r.y0 && at.x >= r.x0 && at.x <= r.x1, Common::String::format("the %s knob left its groove", name));
+			if (step.x < r.x0)
+				expect(at.x == r.x0 && sl.getValue() == 0, Common::String::format("the %s knob past the left end is at %d, value %d", name, at.x, sl.getValue()));
+			if (step.x > r.x1)
+				expect(at.x == r.x1 && sl.getValue() == MmfwSlider::kMaxValue,
+				       Common::String::format("the %s knob past the right end is at %d, value %d", name, at.x, sl.getValue()));
+			// F2: music's volume follows the knob; the others wait for the release.
+			if (k == MmfwSoundScene::kMusic)
+				expect(in.moved == (int)k && ConfMan.getInt(kExpectedKeys[k]) == sl.getValue() / 4,
+				       Common::String::format("the music volume is %d after a move to value %d", ConfMan.getInt(kExpectedKeys[k]), sl.getValue()));
+			else
+				expect(in.moved < 0, Common::String::format("the %s knob ran a move callback", name));
+			if (k == MmfwSoundScene::kMusic)
+				want[k] = sl.getValue() / 4;
+			expectVolumes(Common::String::format("after the %s knob was dragged", name).c_str());
+		}
+
+		// Let go where it is: dialog and effects set their volume and play
+		// their sample on the scene's one player (0x4352F0).
+		events++;
+		const Common::Point letGo(p.x + kSteps[3].x - start.x, p.y);
+		const MmfwSoundScene::Input in = s.mouseUpAt(letGo);
+		Common::String sample = "none";
+		if (in.released >= 0) {
+			want[in.released] = setSliderVolume(s, in.released);
+			const MmfwScripts::Resource res = s.getSample(in.released);
+			const MmfwArchive *a = MmfwScripts::findResource(getResourceArchives(), res, false);
+			const MmfwSounds *sounds = a ? getSounds(a) : nullptr;
+			if (sounds) {
+				const bool speech = isSpeechSound(*sounds, res.getMember());
+				const Audio::Mixer::SoundType type = speech ? Audio::Mixer::kSpeechSoundType : Audio::Mixer::kSFXSoundType;
+				sample = Common::String::format("%s, %s, at mixer volume %d", describeResource(res.value, false).c_str(), speech ? "speech" : "effect",
+				                                _mixer->getVolumeForSoundType(type));
+				expect(type == kExpectedTypes[k], Common::String::format("the %s sample plays as %s", name, speech ? "speech" : "an effect"));
+				expect(_mixer->getVolumeForSoundType(type) == ConfMan.getInt(kExpectedKeys[k]),
+				       Common::String::format("the %s sample plays at %d, not the %s volume %d", name, _mixer->getVolumeForSoundType(type), name,
+				                              ConfMan.getInt(kExpectedKeys[k])));
+			} else {
+				sample = Common::String::format("0x%08x, in no open sounds archive", res.value);
+				expect(false, Common::String::format("the %s sample can't be played", name));
+			}
+		}
+		debugC(3, kDebugGraphics, "sound scene: %s knob let go at (%d, %d): held %d, value %d, release callback %s, volume %d; volumes %s; sample %s",
+		       name, letGo.x, letGo.y, sl.isHeld(), sl.getValue(), in.released >= 0 ? kNames[in.released] : "none",
+		       ConfMan.getInt(kExpectedKeys[k]), volumes().c_str(), sample.c_str());
+		expect(!sl.isHeld() && in.letGo == (int)k, Common::String::format("the %s knob wasn't let go", name));
+		if (k == MmfwSoundScene::kMusic)
+			expect(in.released < 0, "the music knob ran a release callback");
+		else
+			expect(in.released == (int)k && ConfMan.getInt(kExpectedKeys[k]) == sl.getValue() / 4,
+			       Common::String::format("the %s volume is %d after a release at value %d", name, ConfMan.getInt(kExpectedKeys[k]), sl.getValue()));
+		expectVolumes(Common::String::format("after the %s knob was let go", name).c_str());
+		s.mouseMoveAt(off, false);
+	}
+
+	// The vase: back to scene 8, with cursor 151 and the scene locked.
+	const int back = s.findButton(MmfwSoundScene::kButtonBack);
+	Common::Point vase;
+	if (back < 0 || !s.findPoint(back, vase)) {
+		debugC(3, kDebugGraphics, "sound scene: FAIL, no point on the vase");
+		failed++;
+	} else {
+		events++;
+		s.mouseMoveAt(vase, false);
+		const uint32 over = s.getSceneCursorId();
+		debugC(3, kDebugGraphics, "sound scene: the vase under the mouse at (%d, %d): cursor %s; scene md5 %s", vase.x, vase.y, cursorName(over).c_str(),
+		       md5().c_str());
+		expect(over == s.getButton(back).record.cursor, "the cursor over the vase isn't its own");
+		events++;
+		s.mouseDownAt(vase);
+		const MmfwSoundScene::Input in = s.mouseUpAt(vase);
+		uint32 cursor = s.getSceneCursorId();
+		if (in.buttons.clicked == (int)MmfwSoundScene::kButtonBack) {
+			s.lock();
+			cursor = MmfwSoundScene::kClickCursor;
+			changeScene(MmfwSoundScene::kBackScene);
+		}
+		debugC(3, kDebugGraphics, "sound scene: the vase clicked: click %d, cursor %s%s; to scene %d, previous %d", in.buttons.clicked,
+		       cursorName(cursor).c_str(), s.isLocked() ? ", buttons locked" : "", _scene, _previousScene);
+		expect(_scene == kSceneMainMenu && _previousScene == kSceneSound, Common::String::format("the vase ends at scene %d, not 8", _scene));
+		Common::Point p;
+		for (uint k = 0; k < MmfwSoundScene::kSliders; k++) {
+			if (s.getSlider(k).isLoaded() && s.getSlider(k).findKnobPoint(p)) {
+				s.mouseDownAt(p);
+				expect(!s.getSlider(k).isHeld(), Common::String::format("the %s knob takes a press after the click", kNames[k]));
+				break;
+			}
+		}
+	}
+	debugC(3, kDebugGraphics, "sound scene: closed, volumes %s", volumes().c_str());
+	expectVolumes("after closing");
+	restore();
+	debugC(3, kDebugGraphics, "sound scene: volumes put back; %u events, %u failed", events, failed);
 }
 
 Common::Error TerraglyphEngine::runGen2() {
@@ -625,6 +867,12 @@ Common::Error TerraglyphEngine::runGen2() {
 			checkAnimations(*_scripts, getResourceArchives());
 		if (debugChannelSet(3, kDebugGraphics))
 			runQuitCheck();
+		// The Sound scene's objects and its pass (WP-154), after WP-153's
+		// lines so they stay as they were.
+		if (debugChannelSet(3, kDebugResource) && _scripts)
+			checkSoundObjects(*_scripts, *this);
+		if (debugChannelSet(3, kDebugGraphics))
+			runSoundCheck();
 		debugC(3, kDebugScript, "self-test done");
 		// The self-test ends here, before the window's loop. An error return
 		// would open a dialog, which hangs a headless run, so stop cleanly.
@@ -643,7 +891,7 @@ Common::Error TerraglyphEngine::runGen2() {
 		if (!menu.load(*_scripts, *this, summary))
 			return Common::Error(Common::kNoGameDataFoundError, "the main menu, from the scripts");
 	}
-	warning("%s: the Gen 2 game is not playable yet; its main menu and Quit scene are shown, and the menu's other buttons go nowhere",
+	warning("%s: the Gen 2 game is not playable yet; its main menu, Quit and Sound scenes are shown, and the menu's other buttons go nowhere",
 	        getGameId().c_str());
 	CursorMan.showMouse(true);
 	changeScene(kSceneMainMenu);
@@ -654,6 +902,8 @@ Common::Error TerraglyphEngine::runGen2() {
 			runMainMenuScene();
 		} else if (_scene == kSceneQuit) {
 			runQuitScene();
+		} else if (_scene == kSceneSound) {
+			runSoundScene();
 		} else if (_scene == kSceneExitGame) {
 			// SceneExitGame (0x43AA10) asks the application to end; here that
 			// is ScummVM's own quit (D1).
@@ -805,6 +1055,93 @@ void TerraglyphEngine::runQuitScene() {
 		limiter.startFrame();
 	}
 	quit.getPlayer().stopSounds();
+}
+
+void TerraglyphEngine::runSoundScene() {
+	// SceneSoundMenu (WP-154): three knobs set ScummVM's music, speech and
+	// effects volumes (D1). Music follows its knob; dialog and effects are
+	// set when theirs is let go, and play their sample. Field 4 isn't read,
+	// so no music plays (D2). The vase goes back to scene 8.
+	static const char *const kNames[] = { "music", "dialog", "effects" };
+	MmfwSoundScene scene;
+	Common::String summary;
+	if (!scene.load(*_scripts, *this, summary)) {
+		warning("%s: the Sound scene can't be built; back to scene %d", getGameId().c_str(), _previousScene);
+		changeScene(_previousScene);
+		return;
+	}
+	setSoundKnobs(scene);
+	debugC(1, kDebugScript, "sound scene: %s; volumes music %d, speech %d, sfx %d", summary.c_str(), ConfMan.getInt(kSliderVolumeKeys[0]),
+	       ConfMan.getInt(kSliderVolumeKeys[1]), ConfMan.getInt(kSliderVolumeKeys[2]));
+	Graphics::ManagedSurface frame;
+	const auto show = [&]() {
+		scene.compose(frame);
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
+	};
+	// The mouse may already be over the vase or a knob.
+	scene.mouseMoveAt(_system->getEventManager()->getMousePos(), false);
+	show();
+	showGameCursor(scene.getSceneCursorId());
+
+	// The scene's one sound player (+0x5C): a sample stops the one before.
+	Audio::SoundHandle sample;
+	bool changed = false;
+	Common::Event e;
+	Graphics::FrameLimiter limiter(_system, 60);
+	bool held = false;
+	while (!shouldQuit() && !_sceneChanged) {
+		bool redraw = false;
+		while (!_sceneChanged && _system->getEventManager()->pollEvent(e)) {
+			MmfwSoundScene::Input in;
+			if (e.type == Common::EVENT_MOUSEMOVE) {
+				in = scene.mouseMoveAt(e.mouse, held);
+			} else if (e.type == Common::EVENT_LBUTTONDOWN) {
+				held = true;
+				in = scene.mouseDownAt(e.mouse);
+			} else if (e.type == Common::EVENT_LBUTTONUP) {
+				held = false;
+				in = scene.mouseUpAt(e.mouse);
+			} else {
+				continue;
+			}
+			if (in.moved >= 0) {
+				const int volume = setSliderVolume(scene, in.moved);
+				changed = true;
+				debugC(2, kDebugScript, "sound scene: %s knob at %d, volume %d", kNames[in.moved], scene.getSlider(in.moved).getValue(), volume);
+			}
+			if (in.released >= 0) {
+				const int volume = setSliderVolume(scene, in.released);
+				changed = true;
+				debugC(1, kDebugScript, "sound scene: %s knob let go at %d, volume %d", kNames[in.released], scene.getSlider(in.released).getValue(),
+				       volume);
+				const MmfwScripts::Resource res = scene.getSample(in.released);
+				const MmfwArchive *a = MmfwScripts::findResource(getResourceArchives(), res, false);
+				const MmfwSounds *sounds = a ? getSounds(a) : nullptr;
+				if (!sounds || !playSound(*sounds, res.getMember(), sample))
+					warning("%s: the %s sample 0x%08x can't be played", getGameId().c_str(), kNames[in.released], res.value);
+			}
+			if (in.buttons.clicked == (int)MmfwSoundScene::kButtonBack) {
+				// 0x45A7E0: scene 8, then cursor 151 and the buttons locked.
+				debugC(1, kDebugScript, "sound scene: the vase clicked; to scene %d", MmfwSoundScene::kBackScene);
+				scene.lock();
+				showGameCursor(MmfwSoundScene::kClickCursor);
+				changeScene(MmfwSoundScene::kBackScene);
+			}
+			redraw |= in.redraw;
+			if (!scene.isLocked())
+				showGameCursor(scene.getSceneCursorId());
+		}
+		if (redraw)
+			show();
+		animateGameCursor();
+		limiter.delayBeforeSwap();
+		_system->updateScreen();
+		limiter.startFrame();
+	}
+	_mixer->stopHandle(sample);
+	// ScummVM keeps the volumes in its settings, so they outlast a restart.
+	if (changed)
+		ConfMan.flushToDisk();
 }
 
 Common::Error TerraglyphEngine::run() {
