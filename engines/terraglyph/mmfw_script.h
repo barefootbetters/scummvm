@@ -41,7 +41,8 @@ class MmfwArchive;
  *
  * Five types are mapped, as Jinx's Scooby.exe reads them (WP-151 D2):
  * MummyApplication, MainMenuScene, ThreeStateButton, Picture and Sound;
- * and since WP-152 the cursors' CursorSet, Cursor and RawPicture. Every
+ * since WP-152 the cursors' CursorSet, Cursor and RawPicture; since WP-153
+ * QuitScene and Animation; and since WP-154 SoundScene and Slider. Every
  * other type's records are read and size-checked only.
  */
 class MmfwScripts {
@@ -116,6 +117,28 @@ public:
 		uint32 exitScene;    // the scene Yes leads to (+0x94)
 	};
 
+	/** MummyApplication: offset 0x90 is the Sound scene, scene 9 (0x4038B3, WP-154). */
+	static const uint kApplicationSoundScene = 0x90;
+
+	/** A SoundScene's one record (0x45A840, WP-154). */
+	struct SoundScene {
+		Resource background; // its region given cursor 100 (0x431890)
+		Resource field4;     // not read by Jinx's code: music by analogy, and nothing plays it
+		Resource effects;    // the effects slider's sample, kept at +0x8C
+		Resource dialog;     // the dialog slider's sample, kept at +0x90
+		int buttons;         // a ThreeStateButton object, or -1 (0x438B30)
+		int sliders[3];      // music, dialog, effects: Slider objects, or -1
+	};
+
+	/** A Slider's record (0x433150, WP-154). */
+	struct Slider {
+		uint16 layer;    // not read by Jinx's code: 201, as the buttons'
+		int16 x0, y0;    // the groove's left end, kept at +0x34 (0x419D80)
+		int16 x1, y1;    // its right end, kept at +0x3C
+		Resource knob;   // the knob's picture (0x412CA0)
+		uint32 cursor;   // the knob's region's cursor (0x441230)
+	};
+
 	/**
 	 * An Animation's step: a u16 op, then 8 bytes the op reads as four s16s
 	 * (0x419D40) or one u32 at offset 2 (0x419C50). See mmfw_anim.h.
@@ -169,6 +192,8 @@ public:
 	/** A RawPicture's pictures, one a record (a PictureList's too) */
 	bool getRawPictures(uint index, Common::Array<Resource> &pictures) const;
 	bool getQuitScene(uint index, QuitScene &scene) const;
+	bool getSoundScene(uint index, SoundScene &scene) const;
+	bool getSlider(uint index, Slider &slider) const;
 	/** An Animation's steps, unchecked (MmfwAnimation checks them) */
 	bool getAnimationSteps(uint index, Common::Array<AnimationStep> &steps) const;
 

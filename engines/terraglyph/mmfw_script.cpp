@@ -445,6 +445,36 @@ bool MmfwScripts::getQuitScene(uint index, QuitScene &scene) const {
 	return true;
 }
 
+bool MmfwScripts::getSoundScene(uint index, SoundScene &scene) const {
+	if (index >= _objects.size() || _typeNames[_objects[index].type] != "SoundScene" || _typeSizes[_objects[index].type] < 32 ||
+	    _objects[index].records < 1)
+		return false;
+	const byte *r = getRecord(index, 0);
+	scene.background.value = READ_LE_UINT32(r);
+	scene.field4.value = READ_LE_UINT32(r + 4);
+	scene.effects.value = READ_LE_UINT32(r + 8);
+	scene.dialog.value = READ_LE_UINT32(r + 12);
+	scene.buttons = resolveObject((int32)READ_LE_UINT32(r + 16));
+	for (uint k = 0; k < 3; k++)
+		scene.sliders[k] = resolveObject((int32)READ_LE_UINT32(r + 20 + 4 * k));
+	return true;
+}
+
+bool MmfwScripts::getSlider(uint index, Slider &slider) const {
+	if (index >= _objects.size() || _typeNames[_objects[index].type] != "Slider" || _typeSizes[_objects[index].type] < 18 ||
+	    _objects[index].records < 1)
+		return false;
+	const byte *r = getRecord(index, 0);
+	slider.layer = READ_LE_UINT16(r);
+	slider.x0 = (int16)READ_LE_UINT16(r + 2);
+	slider.y0 = (int16)READ_LE_UINT16(r + 4);
+	slider.x1 = (int16)READ_LE_UINT16(r + 6);
+	slider.y1 = (int16)READ_LE_UINT16(r + 8);
+	slider.knob.value = READ_LE_UINT32(r + 10);
+	slider.cursor = READ_LE_UINT32(r + 14);
+	return true;
+}
+
 bool MmfwScripts::getAnimationSteps(uint index, Common::Array<AnimationStep> &steps) const {
 	steps.clear();
 	if (index >= _objects.size() || _typeNames[_objects[index].type] != "Animation" || _typeSizes[_objects[index].type] != 10)

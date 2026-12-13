@@ -266,6 +266,145 @@ private:
 	MmfwAnimPlayer _player;
 	int _choice = -1;
 };
+
+/**
+ * A knob on a groove, as SliderMolecule (0x433150) makes it from a Slider
+ * record (WP-154). The knob is a sprite whose top-left corner runs along the
+ * groove, at its left end's y. Its place gives a value in 0-1024, the range
+ * every slider of the Sound scene is set to (0x4334A0).
+ */
+class MmfwSlider {
+public:
+	static const int kMaxValue = 0x400;
+
+	/**
+	 * Read Slider object @p index and decode its knob. Returns what is wrong,
+	 * or an empty string: a groove that isn't level and left to right, or a
+	 * knob that doesn't decode. The knob starts at the left end.
+	 */
+	Common::String load(const MmfwScripts &scripts, int index, const TerraglyphEngine &engine);
+	bool isLoaded() const { return _knob != nullptr; }
+	const MmfwScripts::Slider &getRecord() const { return _record; }
+	int getIndex() const { return _index; }
+
+	/** The value of the knob's place (0x4334C0), truncated as __ftol does */
+	int getValue() const;
+	/** Put the knob at a value's place (0x433520), truncated */
+	void setValue(int value);
+	/** The knob's top-left corner */
+	Common::Point getKnobAt() const { return Common::Point(_x, _record.y0); }
+	const Graphics::ManagedSurface &getKnob() const { return *_knob; }
+	bool getKnobBlend() const { return _blend; }
+
+	/** Whether @p p is on an opaque pixel of the knob (Inferred: the buttons' hit test) */
+	bool hitKnob(const Common::Point &p) const;
+	/** An opaque point of the knob, nearest its middle row */
+	bool findKnobPoint(Common::Point &p) const;
+
+	/** A press on the knob keeps its offset from the mouse (0x4333E0). */
+	void press(const Common::Point &p);
+	/**
+	 * While held, the knob follows the mouse's x plus that offset, held
+	 * between the groove's ends, at its left end's y (0x433420). Returns
+	 * whether it was held: the move callback then runs.
+	 */
+	bool drag(const Common::Point &p);
+	/** Let go (0x433480). Returns whether it was held: the release callback then runs. */
+	bool release();
+	bool isHeld() const { return _held; }
+
+private:
+	MmfwScripts::Slider _record = {};
+	int _index = -1;
+	Common::SharedPtr<Graphics::ManagedSurface> _knob;
+	bool _blend = false;
+	int _x = 0;
+	int _offset = 0;
+	bool _held = false;
+};
+
+/**
+ * Jinx's Sound scene, scene 9, as SceneSoundMenu builds it (0x45A840,
+ * WP-154): its background, the back vase and three sliders. The music
+ * slider's callback runs as its knob moves (0x45ADE0), the dialog's and
+ * the effects' when theirs is let go (0x45AE20, 0x45AE70). The vase goes
+ * back to scene 8 (0x45A7E0). The engine sets the volumes and plays the
+ * samples.
+ */
+class MmfwSoundScene : public MmfwButtonScene {
+public:
+	/** The sliders, in the order of the record's fields 0x14, 0x18, 0x1C */
+	enum {
+		kMusic = 0,
+		kDialog = 1,
+		kEffects = 2,
+		kSliders = 3
+	};
+	/** The vase's ID; its click goes to scene 8 (0x45A7E0) */
+	static const uint32 kButtonBack = 0;
+	static const int kBackScene = 8;
+	/** The cursor any click shows (0x43CB30) */
+	static const uint32 kClickCursor = 151;
+
+	/** What an input did to the sliders, as well as the buttons */
+	struct Input {
+		Changes buttons;
+		int moved;    // the slider whose move callback ran, or -1
+		int released; // the slider whose release callback ran, or -1
+		int letGo;    // the slider let go, with a callback or not, or -1
+		bool redraw;
+	};
+
+	/**
+	 * The callbacks 0x45A840 gives each slider: a move callback for music
+	 * only (0x45ADE0), a release callback for dialog and effects only
+	 * (0x45AE20, 0x45AE70); the others are empty (0x40EA10).
+	 */
+	static bool hasMoveCallback(uint which) { return which == kMusic; }
+	static bool hasReleaseCallback(uint which) { return which == kDialog || which == kEffects; }
+
+	/**
+	 * Read the application's Sound scene and decode its pictures. Returns
+	 * false, after a warning, if the scene can't be drawn. A slider that
+	 * fails is warned of, naming it, and left out. Else @p summary says what
+	 * it holds.
+	 */
+	bool load(const MmfwScripts &scripts, const TerraglyphEngine &engine, Common::String &summary);
+	const MmfwScripts::SoundScene &getScene() const { return _scene; }
+
+	MmfwSlider &getSlider(uint which) { return _sliders[which]; }
+	const MmfwSlider &getSlider(uint which) const { return _sliders[which]; }
+	/** The sample a slider's release plays: the scene's 0xC for dialog, 8 for effects (0x4352F0); none for music */
+	MmfwScripts::Resource getSample(uint which) const;
+
+	Input mouseMoveAt(const Common::Point &p, bool held);
+	Input mouseDownAt(const Common::Point &p);
+	Input mouseUpAt(const Common::Point &p);
+
+	/** The cursor the mouse's place asks for: a held or hovered knob's, else the buttons' */
+	uint32 getSceneCursorId() const;
+
+	/** The slider whose knob is under @p p, by layer, or -1 */
+	int hitSlider(const Common::Point &p) const;
+
+protected:
+	void getLayers(Common::Array<Layered> &layers) const override;
+
+private:
+	Input fromButtons(const Changes &c) const;
+
+	MmfwScripts::SoundScene _scene;
+	MmfwSlider _sliders[kSliders];
+	int _overKnob = -1;
+};
+
+/**
+ * Log every SoundScene and Slider of @p scripts at resource level 3, as
+ * tools/Get-MmfwScript.ps1 writes its sound CSV, each slider's knob
+ * decoded. Returns how many failed.
+ */
+uint checkSoundObjects(const MmfwScripts &scripts, const TerraglyphEngine &engine);
+
 } // End of namespace Terraglyph
 
 #endif // TERRAGLYPH_MMFW_INPUT_H
