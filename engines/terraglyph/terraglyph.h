@@ -87,8 +87,24 @@ private:
 	void showGameCursor(uint32 id);
 	void animateGameCursor();
 	void runMenuInputCheck(); // the self-test's scripted pass (WP-152)
+	void runQuitCheck();      // and the Quit scene's (WP-153)
 	Audio::SoundHandle _soundHandle; // the Gen 2 sound playSound() started
 	Common::Error runGen2();
+
+	// Gen 2 scenes by the game's numbers (WP-153 D3): the application's next
+	// and previous scene (+0x184, +0x188), set as 0x43CA30 sets them.
+	enum {
+		kSceneQuit = 4,
+		kSceneMainMenu = 8,
+		kSceneExitGame = 50
+	};
+	int _scene = 0;
+	int _previousScene = 0;
+	bool _sceneChanged = false;
+	void changeScene(int scene);
+	static bool isSceneBuilt(int scene);
+	void runMainMenuScene();
+	void runQuitScene();
 	Common::INIFile _objectIni;
 	Room *_currentRoom;
 	uint32 _tickBase;  // getMillis() when the room started
@@ -314,6 +330,8 @@ public:
 	 * after a warning, if it can't be decoded.
 	 */
 	bool playSound(const MmfwSounds &sounds, uint index);
+	/** The same on @p handle, in place of the sound it plays (WP-153) */
+	bool playSound(const MmfwSounds &sounds, uint index, Audio::SoundHandle &handle);
 	void stopSound();
 
 	/**

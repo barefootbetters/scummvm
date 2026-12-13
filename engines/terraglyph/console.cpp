@@ -23,6 +23,7 @@
 #include "terraglyph/art_archive.h"
 #include "terraglyph/inventory.h"
 #include "terraglyph/debug_tools.h"
+#include "terraglyph/mmfw_anim.h"
 #include "terraglyph/mmfw_archive.h"
 #include "terraglyph/mmfw_picture.h"
 #include "terraglyph/mmfw_script.h"
@@ -628,6 +629,35 @@ bool Console::Cmd_mmsInfo(int argc, const char **argv) {
 		sc->getSounds(index, sounds);
 		for (uint r = 0; r < sounds.size(); r++)
 			debugPrintf("  %u: %s\n", r, g_engine->describeResource(sounds[r].value, false).c_str());
+	} else if (type == "QuitScene") {
+		MmfwScripts::QuitScene q;
+		if (sc->getQuitScene(index, q)) {
+			debugPrintf("  background  %s\n", g_engine->describeResource(q.background.value, true).c_str());
+			debugPrintf("  0x04        %s (not read)\n", g_engine->describeResource(q.field4.value, false).c_str());
+			debugPrintf("  buttons     %s\n", objectName((int32)READ_LE_UINT32(sc->getRecord(index, 0) + 8)).c_str());
+			debugPrintf("  animation   %s\n", objectName((int32)READ_LE_UINT32(sc->getRecord(index, 0) + 12)).c_str());
+			debugPrintf("  Yes goes to scene %u\n", q.exitScene);
+		}
+	} else if (type == "Animation") {
+		// Its steps by op, each frame with its label (WP-153).
+		static const char *const kOps[] = { "header", "sprites", "channels", "header", "?", "frame", "sprite", "picture",
+		                                    "channel", "sound", "key", "goto", "goto if idle", "flag", "nothing", "nothing" };
+		MmfwAnimation a;
+		if (!a.load(*sc, index, g_engine->getResourceArchives())) {
+			debugPrintf("  can't be read: %s\n", a.getFault().c_str());
+			return true;
+		}
+		Common::String labels;
+		for (uint i = 0; i < a.getLabels().size(); i++)
+			labels += Common::String::format("%s%d", i ? ", " : "", a.getLabels()[i]);
+		debugPrintf("  %u steps, %d sprites, %d channels; labels %s\n", a.getStepCount(), a.getSprites(), a.getChannels(), labels.c_str());
+		if (!a.getFault().empty())
+			debugPrintf("  FAIL: %s\n", a.getFault().c_str());
+		for (uint k = 0; k < a.getStepCount(); k++) {
+			const MmfwScripts::AnimationStep &s = a.getStep(k);
+			const Common::String label = s.op == MmfwAnimation::kOpFrame && s.v[0] ? Common::String::format("  label %d", s.v[0]) : Common::String();
+			debugPrintf("  %4u  %-12s %s%s\n", k, s.op < ARRAYSIZE(kOps) ? kOps[s.op] : "UNKNOWN", a.describeStep(k).c_str(), label.c_str());
+		}
 	} else {
 		// Not mapped yet: each record as 16-bit words, up to 20 records.
 		const uint size = sc->getTypeSize(o.type);

@@ -432,6 +432,35 @@ bool MmfwScripts::getRawPictures(uint index, Common::Array<Resource> &pictures) 
 	return true;
 }
 
+bool MmfwScripts::getQuitScene(uint index, QuitScene &scene) const {
+	if (index >= _objects.size() || _typeNames[_objects[index].type] != "QuitScene" || _typeSizes[_objects[index].type] < 20 ||
+	    _objects[index].records < 1)
+		return false;
+	const byte *r = getRecord(index, 0);
+	scene.background.value = READ_LE_UINT32(r);
+	scene.field4.value = READ_LE_UINT32(r + 4);
+	scene.buttons = resolveObject((int32)READ_LE_UINT32(r + 8));
+	scene.animation = resolveObject((int32)READ_LE_UINT32(r + 12));
+	scene.exitScene = READ_LE_UINT32(r + 16);
+	return true;
+}
+
+bool MmfwScripts::getAnimationSteps(uint index, Common::Array<AnimationStep> &steps) const {
+	steps.clear();
+	if (index >= _objects.size() || _typeNames[_objects[index].type] != "Animation" || _typeSizes[_objects[index].type] != 10)
+		return false;
+	for (uint i = 0; i < _objects[index].records; i++) {
+		const byte *r = getRecord(index, i);
+		AnimationStep s;
+		s.op = READ_LE_UINT16(r);
+		for (uint k = 0; k < 4; k++)
+			s.v[k] = (int16)READ_LE_UINT16(r + 2 + 2 * k);
+		s.u = READ_LE_UINT32(r + 2);
+		steps.push_back(s);
+	}
+	return true;
+}
+
 Common::Array<MmfwScripts::ResourceField> MmfwScripts::getResourceFields(const Common::String &type) {
 	Common::Array<ResourceField> f;
 	ResourceField x;
