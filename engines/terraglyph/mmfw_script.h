@@ -44,8 +44,9 @@ class MmfwArchive;
  * since WP-152 the cursors' CursorSet, Cursor and RawPicture; since WP-153
  * QuitScene and Animation; since WP-154 SoundScene and Slider; and since
  * WP-155 SignInScene, Letter, TextDisplay, SelectableTextDisplay and
- * CharacterToLetterMap. Every other type's records are read and
- * size-checked only.
+ * CharacterToLetterMap; and since WP-156 LevelScene, ClueList,
+ * ClueInformation, SuspectList and SuspectInformation. Every other type's
+ * records are read and size-checked only.
  */
 class MmfwScripts {
 public:
@@ -200,6 +201,36 @@ public:
 		uint32 id;
 	};
 
+	/** MummyApplication: offset 0x98 is the Level scene, scene 3 (0x40393E, WP-156). */
+	static const uint kApplicationLevelScene = 0x98;
+	/** MummyApplication: offset 0xC8 is the clues, a ClueList the mystery reads (0x4013E0). */
+	static const uint kApplicationClues = 0xC8;
+
+	/** A LevelScene's one record (0x44E330, WP-156). */
+	struct LevelScene {
+		Resource background; // drawn at layer 100, its region given cursor 100 (0x431890)
+		Resource music;      // not read by Jinx's code: Sign In's music plays on
+		Resource voices[3];  // the rollover voice of the button with each ID, kept at +0x80 to +0x88
+		int buttons;         // a ThreeStateButton object, or -1 (0x438B30)
+	};
+
+	/** A ClueInformation's one record: the mystery reads 0, 4 and 0x1C (0x4013E0). */
+	struct ClueInformation {
+		int32 id;           // the clue's ID, 0-28 in Jinx, written to slots 9-13
+		int32 suspect;      // 0-4, or 5 for the final clue
+		Resource sounds[3]; // read by later scenes
+		int picture;        // a Picture object, or -1; read by later scenes
+		uint32 number;      // read by later scenes
+		int32 rule;         // 0 any level, 1 Spooky only, 2 any but Spooky
+	};
+
+	/** A SuspectInformation's one record; the mystery doesn't read it. */
+	struct SuspectInformation {
+		int32 id; // 0-4
+		int32 field4;
+		int32 field8;
+	};
+
 	/**
 	 * An Animation's step: a u16 op, then 8 bytes the op reads as four s16s
 	 * (0x419D40) or one u32 at offset 2 (0x419C50). See mmfw_anim.h.
@@ -260,6 +291,15 @@ public:
 	bool getTextDisplay(uint index, TextDisplay &display) const;
 	bool getListRows(uint index, Common::Array<ListRow> &rows) const;
 	bool getLetterMap(uint index, Common::Array<LetterMapEntry> &map) const;
+	bool getLevelScene(uint index, LevelScene &scene) const;
+	/**
+	 * A ClueList's or SuspectList's (@p type) records: each a u16, then an
+	 * object field at offset 2 (0x401BA0), then a u32. Each is an object
+	 * index, or -1 for none or one outside this archive.
+	 */
+	bool getObjectList(uint index, const char *type, Common::Array<int> &objects) const;
+	bool getClueInformation(uint index, ClueInformation &clue) const;
+	bool getSuspectInformation(uint index, SuspectInformation &suspect) const;
 	/** An Animation's steps, unchecked (MmfwAnimation checks them) */
 	bool getAnimationSteps(uint index, Common::Array<AnimationStep> &steps) const;
 

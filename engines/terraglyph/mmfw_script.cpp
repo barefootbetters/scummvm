@@ -554,6 +554,54 @@ bool MmfwScripts::getLetterMap(uint index, Common::Array<LetterMapEntry> &map) c
 	return true;
 }
 
+bool MmfwScripts::getLevelScene(uint index, LevelScene &scene) const {
+	if (index >= _objects.size() || _typeNames[_objects[index].type] != "LevelScene" || _typeSizes[_objects[index].type] < 24 ||
+	    _objects[index].records < 1)
+		return false;
+	const byte *r = getRecord(index, 0);
+	scene.background.value = READ_LE_UINT32(r);
+	scene.music.value = READ_LE_UINT32(r + 4);
+	for (uint k = 0; k < 3; k++)
+		scene.voices[k].value = READ_LE_UINT32(r + 8 + 4 * k);
+	scene.buttons = resolveObject((int32)READ_LE_UINT32(r + 20));
+	return true;
+}
+
+bool MmfwScripts::getObjectList(uint index, const char *type, Common::Array<int> &objects) const {
+	objects.clear();
+	if (index >= _objects.size() || _typeNames[_objects[index].type] != type || _typeSizes[_objects[index].type] < 10)
+		return false;
+	for (uint i = 0; i < _objects[index].records; i++)
+		objects.push_back(resolveObject((int32)READ_LE_UINT32(getRecord(index, i) + 2)));
+	return true;
+}
+
+bool MmfwScripts::getClueInformation(uint index, ClueInformation &clue) const {
+	if (index >= _objects.size() || _typeNames[_objects[index].type] != "ClueInformation" || _typeSizes[_objects[index].type] < 32 ||
+	    _objects[index].records < 1)
+		return false;
+	const byte *r = getRecord(index, 0);
+	clue.id = (int32)READ_LE_UINT32(r);
+	clue.suspect = (int32)READ_LE_UINT32(r + 4);
+	for (uint k = 0; k < 3; k++)
+		clue.sounds[k].value = READ_LE_UINT32(r + 8 + 4 * k);
+	clue.picture = resolveObject((int32)READ_LE_UINT32(r + 20));
+	clue.number = READ_LE_UINT32(r + 24);
+	clue.rule = (int32)READ_LE_UINT32(r + 28);
+	return true;
+}
+
+bool MmfwScripts::getSuspectInformation(uint index, SuspectInformation &suspect) const {
+	if (index >= _objects.size() || _typeNames[_objects[index].type] != "SuspectInformation" || _typeSizes[_objects[index].type] < 12 ||
+	    _objects[index].records < 1)
+		return false;
+	const byte *r = getRecord(index, 0);
+	suspect.id = (int32)READ_LE_UINT32(r);
+	suspect.field4 = (int32)READ_LE_UINT32(r + 4);
+	suspect.field8 = (int32)READ_LE_UINT32(r + 8);
+	return true;
+}
+
 bool MmfwScripts::getAnimationSteps(uint index, Common::Array<AnimationStep> &steps) const {
 	steps.clear();
 	if (index >= _objects.size() || _typeNames[_objects[index].type] != "Animation" || _typeSizes[_objects[index].type] != 10)

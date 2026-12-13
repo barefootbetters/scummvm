@@ -552,6 +552,52 @@ private:
 };
 
 /**
+ * Jinx's Level scene, scene 3, as SceneLevelChooser builds it (0x44E330,
+ * WP-156): its background and three buttons, Spooky, Spookier and
+ * Spooktacular, each speaking its name when the mouse enters it (0x44E600,
+ * 0x44E610, 0x44E620). A click (0x44E270) sets the level, draws the mystery
+ * and saves the player, then goes to scene 12: the engine does those.
+ */
+class MmfwLevelScene : public MmfwButtonScene {
+public:
+	/** The buttons' IDs, each the level it sets in slot 3 */
+	enum {
+		kButtonSpooky = 0,
+		kButtonSpookier = 1,
+		kButtonSpooktacular = 2,
+		kLevels = 3
+	};
+	/** Where a click goes: the application's +0x78 (0x403F70), the Game Center */
+	static const int kNextScene = 12;
+	/** The cursor a click shows while the mystery is drawn (0x43CB30) */
+	static const uint32 kWaitCursor = 151;
+
+	/**
+	 * Read the application's Level scene and decode its pictures. Returns
+	 * false, after a warning, if the scene can't be drawn. A voice that isn't
+	 * in an open sounds archive is warned of, naming it, and stays silent; a
+	 * missing button is warned of. Else @p summary says what it holds.
+	 */
+	bool load(const MmfwScripts &scripts, const TerraglyphEngine &engine, Common::String &summary);
+	const MmfwScripts::LevelScene &getScene() const { return _scene; }
+
+	/** The voice the button with @p id speaks; false if it has none that plays */
+	bool getVoice(uint32 id, MmfwScripts::Resource &voice) const;
+
+private:
+	MmfwScripts::LevelScene _scene;
+	bool _voiceOk[kLevels] = { false, false, false };
+};
+
+/**
+ * Log every LevelScene, ClueList, ClueInformation, SuspectList and
+ * SuspectInformation of @p scripts at resource level 3, as
+ * tools/Get-MmfwScript.ps1 writes its level CSV (WP-156). Returns how many
+ * failed.
+ */
+uint checkLevelObjects(const MmfwScripts &scripts, const TerraglyphEngine &engine);
+
+/**
  * Log every SignInScene, Letter, TextDisplay, SelectableTextDisplay and
  * CharacterToLetterMap of @p scripts at resource level 3, as
  * tools/Get-MmfwScript.ps1 writes its sign-in CSV, each letter's picture

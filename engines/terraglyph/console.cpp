@@ -49,6 +49,7 @@ Console::Console() : GUI::Debugger() {
 		registerCmd("snd_stop", WRAP_METHOD(Console, Cmd_sndStop));
 		registerCmd("mms_list", WRAP_METHOD(Console, Cmd_mmsList));
 		registerCmd("mms_info", WRAP_METHOD(Console, Cmd_mmsInfo));
+	registerCmd("mystery", WRAP_METHOD(Console, Cmd_mystery));
 		return;
 	}
 	registerCmd("art_list", WRAP_METHOD(Console, Cmd_artList));
@@ -554,6 +555,53 @@ bool Console::Cmd_mmsList(int argc, const char **argv) {
 	return true;
 }
 
+bool Console::Cmd_mystery(int argc, const char **argv) {
+	// WP-156: the signed-in player's mystery, from the slots 0x4013E0 writes.
+	if (argc != 1) {
+		debugPrintf("Usage: %s  (the signed-in player's level, culprit and clues)\n", argv[0]);
+		return true;
+	}
+	const MmfwScripts *sc = getScriptsOrSay(*this);
+	if (!sc)
+		return true;
+	if (g_engine->getPlayerName().empty()) {
+		debugPrintf("Nobody is signed in\n");
+		return true;
+	}
+	const uint32 *s = g_engine->getGen2State().slots;
+	// 0x4013E0 writes 5 to slot 8; a new player's is 0.
+	if (s[8] != 5) {
+		debugPrintf("%s has no mystery yet: one is drawn when a level is chosen\n", g_engine->getPlayerName().c_str());
+		return true;
+	}
+	Common::String summary;
+	const Common::Array<MmfwClue> clues = MmfwMystery::loadClues(*sc, summary);
+	const int32 level = (int32)s[MmfwMystery::kSlotLevel], culprit = (int32)s[MmfwMystery::kSlotCulprit];
+	const auto suspectName = [](int32 k) {
+		return k >= 0 && k < MmfwMystery::kSuspects ? MmfwMystery::kSuspectNames[k] : k == MmfwMystery::kFinalSuspect ? "the treasure" : "?";
+	};
+	debugPrintf("%s, slot %d: level %d %s, culprit %d %s\n", g_engine->getPlayerName().c_str(), g_engine->getPlayerSlot(), level,
+	            level >= 0 && level < MmfwMystery::kLevels ? MmfwMystery::kLevelNames[level] : "?", culprit, suspectName(culprit));
+	for (uint k = 0; k < MmfwMystery::kClues; k++) {
+		const int32 id = (int32)s[MmfwMystery::kSlotFirstClue + k];
+		const MmfwClue *clue = nullptr;
+		for (const MmfwClue &c : clues)
+			clue = !clue && c.id == id ? &c : clue;
+		if (!clue) {
+			debugPrintf("  clue %u: %d, not in the ClueList\n", k + 1, id);
+			continue;
+		}
+		debugPrintf("  clue %u: %d %s, %s's%s\n", k + 1, id, sc->getObject(clue->object).name.c_str(), suspectName(clue->suspect),
+		            clue->suspect != culprit ? ", a red herring" : "");
+	}
+	for (const MmfwClue &c : clues) {
+		if (c.suspect == MmfwMystery::kFinalSuspect)
+			debugPrintf("  final: %d %s\n", c.id, sc->getObject(c.object).name.c_str());
+	}
+	debugPrintf("  slots 14-20: %u %u %u %u %u %u %u (%s)\n", s[14], s[15], s[16], s[17], s[18], s[19], s[20], summary.c_str());
+	return true;
+}
+
 bool Console::Cmd_mmsInfo(int argc, const char **argv) {
 	if (argc != 2) {
 		debugPrintf("Usage: %s <object>  (a name, any case, or an index)\n", argv[0]);
@@ -704,6 +752,41 @@ bool Console::Cmd_mmsInfo(int argc, const char **argv) {
 				line.clear();
 			}
 		}
+	} else if (type == "LevelScene") {
+		// WP-156: SceneLevelChooser's fields (0x44E330).
+		MmfwScripts::LevelScene s;
+		if (sc->getLevelScene(index, s)) {
+			const byte *r = sc->getRecord(index, 0);
+			debugPrintf("  background  %s, at layer 100\n", g_engine->describeResource(s.background.value, true).c_str());
+			debugPrintf("  0x04        %s (not read: Sign In's music plays on)\n", g_engine->describeResource(s.music.value, false).c_str());
+			for (uint k = 0; k < 3; k++)
+				debugPrintf("  0x%02x        %s, button %u's voice (%s)\n", 8 + 4 * k, g_engine->describeResource(s.voices[k].value, false).c_str(), k,
+				            MmfwMystery::kLevelNames[k]);
+			debugPrintf("  buttons     %s\n", objectName((int32)READ_LE_UINT32(r + 20)).c_str());
+		}
+	} else if (type == "ClueList" || type == "SuspectList") {
+		// WP-156: each record's object field at offset 2 (0x401BA0).
+		for (uint r = 0; r < o.records && sc->getTypeSize(o.type) >= 10; r++)
+			debugPrintf("  %2u: %s\n", r, objectName((int32)READ_LE_UINT32(sc->getRecord(index, r) + 2)).c_str());
+	} else if (type == "ClueInformation") {
+		// WP-156: the mystery reads offsets 0, 4 and 0x1C (0x4013E0).
+		static const char *const kRules[] = { "any level", "Spooky only", "any but Spooky" };
+		MmfwScripts::ClueInformation c;
+		if (sc->getClueInformation(index, c)) {
+			const byte *r = sc->getRecord(index, 0);
+			const char *who = c.suspect == MmfwMystery::kFinalSuspect ? "the final clue"
+			                  : c.suspect >= 0 && c.suspect < MmfwMystery::kSuspects ? MmfwMystery::kSuspectNames[c.suspect] : "?";
+			debugPrintf("  clue %d, suspect %d (%s), level rule %d (%s)\n", c.id, c.suspect, who, c.rule, c.rule >= 0 && c.rule <= 2 ? kRules[c.rule] : "?");
+			for (uint k = 0; k < 3; k++)
+				debugPrintf("  0x%02x        %s (read by later scenes)\n", 8 + 4 * k, g_engine->describeResource(c.sounds[k].value, false).c_str());
+			debugPrintf("  picture     %s (read by later scenes)\n", objectName((int32)READ_LE_UINT32(r + 20)).c_str());
+			debugPrintf("  0x18        %u (read by later scenes)\n", c.number);
+		}
+	} else if (type == "SuspectInformation") {
+		MmfwScripts::SuspectInformation s;
+		if (sc->getSuspectInformation(index, s))
+			debugPrintf("  suspect %d (%s), fields %d %d (not read by the mystery)\n", s.id,
+			            s.id >= 0 && s.id < MmfwMystery::kSuspects ? MmfwMystery::kSuspectNames[s.id] : "?", s.field4, s.field8);
 	} else if (type == "Animation") {
 		// Its steps by op, each frame with its label (WP-153).
 		static const char *const kOps[] = { "header", "sprites", "channels", "header", "?", "frame", "sprite", "picture",

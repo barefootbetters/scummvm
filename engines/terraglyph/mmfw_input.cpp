@@ -31,6 +31,7 @@
 #include "terraglyph/terraglyph.h"
 #include "terraglyph/mmfw_archive.h"
 #include "terraglyph/mmfw_input.h"
+#include "terraglyph/mmfw_mystery.h"
 #include "terraglyph/mmfw_picture.h"
 
 namespace Terraglyph {
@@ -1319,5 +1320,240 @@ void MmfwQuitScene::getLayers(Common::Array<Layered> &layers) const {
 		l.blend = s.blend;
 		layers.push_back(l);
 	}
+}
+
+bool MmfwLevelScene::load(const MmfwScripts &sc, const TerraglyphEngine &engine, Common::String &summary) {
+	const Common::String &fn = sc.getArchive().getFileName();
+	const int root = sc.getRoot();
+	if (root < 0 || sc.getTypeName(sc.getObject(root).type) != "MummyApplication") {
+		warning("MMFW %s: object 0 is not a MummyApplication", fn.c_str());
+		return false;
+	}
+	const int sceneIndex = sc.resolveObject((int32)READ_LE_UINT32(sc.getRecord(root, 0) + MmfwScripts::kApplicationLevelScene));
+	if (sceneIndex < 0 || !sc.getLevelScene(sceneIndex, _scene)) {
+		warning("MMFW %s: the application has no Level scene", fn.c_str());
+		return false;
+	}
+	if (!loadButtons(sc, engine, _scene.background, _scene.buttons, "Level scene"))
+		return false;
+	// 0x44E330 binds buttons 0, 1 and 2 to 0x44E600, 0x44E610 and 0x44E620,
+	// each of which plays its voice (0x4352F0).
+	uint voices = 0;
+	for (uint k = 0; k < kLevels; k++) {
+		if (findButton(k) < 0)
+			warning("MMFW %s: the Level scene lacks its %s button", fn.c_str(), MmfwMystery::kLevelNames[k]);
+		const MmfwScripts::Resource &v = _scene.voices[k];
+		_voiceOk[k] = !v.isNone() && MmfwScripts::findResource(engine.getResourceArchives(), v, false) != nullptr;
+		if (_voiceOk[k])
+			voices++;
+		else if (!v.isNone())
+			warning("MMFW %s: %s's %s voice, 0x%08x, is in no open sounds archive; the button is silent", fn.c_str(),
+			        sc.getObject(sceneIndex).name.c_str(), MmfwMystery::kLevelNames[k], v.value);
+	}
+	summary = Common::String::format("%s from %s: background %s, %u buttons, %u of %u voices, no music (field 4 isn't read; Sign In's plays on)",
+	                                 sc.getObject(sceneIndex).name.c_str(), sc.getObject(root).name.c_str(),
+	                                 engine.describeResource(_scene.background.value, true).c_str(), _buttons.size(), voices, (uint)kLevels);
+	return true;
+}
+
+bool MmfwLevelScene::getVoice(uint32 id, MmfwScripts::Resource &voice) const {
+	if (id >= (uint32)kLevels || !_voiceOk[id])
+		return false;
+	voice = _scene.voices[id];
+	return true;
+}
+
+namespace {
+
+/** What is wrong with a ClueInformation, or an empty string, as the probe checks it */
+Common::String checkClue(const MmfwScripts &sc, uint index) {
+	const MmfwScripts::Object &o = sc.getObject(index);
+	MmfwScripts::ClueInformation c;
+	if (sc.getTypeSize(o.type) != 32)
+		return Common::String::format("a ClueInformation of %u bytes, not 32", sc.getTypeSize(o.type));
+	if (o.records != 1 || !sc.getClueInformation(index, c))
+		return Common::String::format("%u records, not 1", o.records);
+	if (c.suspect < 0 || c.suspect > MmfwMystery::kFinalSuspect)
+		return Common::String::format("suspect %d, not 0-5", c.suspect);
+	if (c.rule < 0 || c.rule > 2)
+		return Common::String::format("level rule %d, not 0-2", c.rule);
+	return checkObjectType(sc, c.picture, "Picture", "picture");
+}
+
+/** A clue's sound as the probe's level CSV names it: one that is in no archive is "missing" */
+Common::String clueSound(const TerraglyphEngine &engine, MmfwScripts::Resource r) {
+	if (r.isNone() || MmfwScripts::findResource(engine.getResourceArchives(), r, false))
+		return probeResource(engine, r, false);
+	return Common::String::format("missing 0x%08X", r.value);
+}
+
+} // End of anonymous namespace
+
+uint checkLevelObjects(const MmfwScripts &sc, const TerraglyphEngine &engine) {
+	const char *fn = sc.getArchive().getFileName().c_str();
+	static const struct { const char *type; uint16 size; } kSizes[] = {
+		{ "LevelScene", 24 }, { "ClueList", 10 }, { "ClueInformation", 32 }, { "SuspectList", 10 }, { "SuspectInformation", 12 }
+	};
+	const auto sizeFault = [&sc](const MmfwScripts::Object &o) {
+		for (uint k = 0; k < ARRAYSIZE(kSizes); k++) {
+			if (sc.getTypeName(o.type) == kSizes[k].type && sc.getTypeSize(o.type) != kSizes[k].size)
+				return Common::String::format("a %s of %u bytes, not %u", kSizes[k].type, sc.getTypeSize(o.type), kSizes[k].size);
+		}
+		return Common::String();
+	};
+	// The suspects first: each clue's suspect must have one.
+	Common::Array<int32> suspects;
+	for (uint i = 0; i < sc.getCount(); i++) {
+		const MmfwScripts::Object &o = sc.getObject(i);
+		MmfwScripts::SuspectInformation s;
+		if (sc.getTypeName(o.type) == "SuspectInformation" && sizeFault(o).empty() && o.records == 1 && sc.getSuspectInformation(i, s) &&
+		    s.id >= 0 && s.id < MmfwMystery::kSuspects)
+			suspects.push_back(s.id);
+	}
+
+	uint objects = 0, failed = 0;
+	for (uint i = 0; i < sc.getCount(); i++) {
+		const MmfwScripts::Object &o = sc.getObject(i);
+		const Common::String &type = sc.getTypeName(o.type);
+		Common::String text, fault;
+		if (type == "SuspectInformation") {
+			MmfwScripts::SuspectInformation s;
+			fault = sizeFault(o);
+			if (fault.empty() && (o.records != 1 || !sc.getSuspectInformation(i, s)))
+				fault = Common::String::format("%u records, not 1", o.records);
+			else if (fault.empty() && (s.id < 0 || s.id >= MmfwMystery::kSuspects))
+				fault = Common::String::format("suspect ID %d, not 0-4", s.id);
+			else if (fault.empty())
+				text = Common::String::format("suspect %d fields %d %d", s.id, s.field4, s.field8);
+		} else if (type == "ClueInformation") {
+			fault = checkClue(sc, i);
+			MmfwScripts::ClueInformation c;
+			if (fault.empty() && sc.getClueInformation(i, c))
+				text = Common::String::format("clue %d suspect %d rule %d sounds %s, %s, %s picture %s number %u", c.id, c.suspect, c.rule,
+				                              clueSound(engine, c.sounds[0]).c_str(), clueSound(engine, c.sounds[1]).c_str(),
+				                              clueSound(engine, c.sounds[2]).c_str(), probeObject(sc, c.picture).c_str(), c.number);
+		} else if (type == "LevelScene") {
+			MmfwScripts::LevelScene s;
+			fault = sizeFault(o);
+			if (fault.empty() && (o.records != 1 || !sc.getLevelScene(i, s))) {
+				fault = Common::String::format("%u records, not 1", o.records);
+			} else if (fault.empty()) {
+				Common::SharedPtr<Graphics::ManagedSurface> bg;
+				bool blend;
+				const Common::String wrong = decodeScenePicture(engine, s.background, bg, blend);
+				if (!wrong.empty())
+					fault = "its background, " + wrong;
+				if (fault.empty())
+					fault = checkSound(engine, s.music, "music");
+				for (uint k = 0; k < MmfwLevelScene::kLevels && fault.empty(); k++)
+					fault = checkSound(engine, s.voices[k], Common::String::format("%s voice", MmfwMystery::kLevelNames[k]).c_str());
+				if (fault.empty())
+					fault = checkObjectType(sc, s.buttons, "ThreeStateButton", "buttons");
+				// The voices are bound to the buttons with IDs 0, 1 and 2 (0x44E330).
+				Common::Array<MmfwScripts::ThreeStateButton> buttons;
+				if (s.buttons >= 0)
+					sc.getButtons(s.buttons, buttons);
+				for (uint k = 0; k < MmfwLevelScene::kLevels && fault.empty(); k++) {
+					bool found = false;
+					for (const MmfwScripts::ThreeStateButton &b : buttons)
+						found = found || b.id == k;
+					if (!found)
+						fault = Common::String::format("its buttons have no ID %u, %s", k, MmfwMystery::kLevelNames[k]);
+				}
+				text = Common::String::format("background %s music %s voices %s, %s, %s buttons %s", probeResource(engine, s.background, true).c_str(),
+				                              probeResource(engine, s.music, false).c_str(), probeResource(engine, s.voices[0], false).c_str(),
+				                              probeResource(engine, s.voices[1], false).c_str(), probeResource(engine, s.voices[2], false).c_str(),
+				                              probeObject(sc, s.buttons).c_str());
+			}
+		} else if (type == "SuspectList") {
+			Common::Array<int> list;
+			fault = sizeFault(o);
+			if (fault.empty())
+				sc.getObjectList(i, "SuspectList", list);
+			Common::String lines;
+			for (uint r = 0; r < list.size() && fault.empty(); r++) {
+				fault = checkObjectType(sc, list[r], "SuspectInformation", "suspect");
+				if (!fault.empty())
+					fault = Common::String::format("record %u: %s", r, fault.c_str());
+				lines += (r ? "\n" : "") + probeObject(sc, list[r]);
+			}
+			text = Common::String::format("%u suspects, md5 %s", list.size(), md5Of(lines).c_str());
+		} else if (type == "ClueList") {
+			Common::Array<int> list;
+			fault = sizeFault(o);
+			if (fault.empty())
+				sc.getObjectList(i, "ClueList", list);
+			Common::String lines, final;
+			uint finals = 0;
+			Common::Array<MmfwClue> clues;
+			for (uint r = 0; r < list.size() && fault.empty(); r++) {
+				fault = checkObjectType(sc, list[r], "ClueInformation", "clue");
+				if (!fault.empty()) {
+					fault = Common::String::format("record %u: %s", r, fault.c_str());
+					break;
+				}
+				lines += (r ? "\n" : "") + probeObject(sc, list[r]);
+				if (list[r] < 0 || !checkClue(sc, list[r]).empty()) {
+					fault = Common::String::format("clue %u is object %d, which fails its own check", r, list[r]);
+					break;
+				}
+				MmfwScripts::ClueInformation c;
+				sc.getClueInformation(list[r], c);
+				if (c.suspect == MmfwMystery::kFinalSuspect) {
+					finals++;
+					final = probeObject(sc, list[r]);
+				} else if (Common::find(suspects.begin(), suspects.end(), c.suspect) == suspects.end()) {
+					fault = Common::String::format("clue %u's suspect %d has no SuspectInformation", r, c.suspect);
+					break;
+				}
+				MmfwClue clue;
+				clue.object = list[r];
+				clue.id = c.id;
+				clue.suspect = c.suspect;
+				clue.rule = c.rule;
+				clues.push_back(clue);
+			}
+			if (fault.empty() && finals != 1)
+				fault = Common::String::format("%u final clues (suspect 5), not 1", finals);
+			// At each level, every suspect as culprit has enough clues for the
+			// five places, and the others enough for the herrings: Spooky deals
+			// 4 and 1, the others 3 and 2.
+			for (int level = 0; level < MmfwMystery::kLevels && fault.empty(); level++) {
+				const uint need = level == 0 ? 4 : 3;
+				for (int32 s : suspects) {
+					uint mine = 0, others = 0;
+					for (const MmfwClue &c : clues) {
+						if (c.suspect == MmfwMystery::kFinalSuspect || !MmfwMystery::isAllowed(c.rule, level))
+							continue;
+						if (c.suspect == s)
+							mine++;
+						else
+							others++;
+					}
+					if (mine < need) {
+						fault = Common::String::format("suspect %d has %u clues at %s, fewer than %u", s, mine, MmfwMystery::kLevelNames[level], need);
+						break;
+					}
+					if (others < 5 - need) {
+						fault = Common::String::format("suspect %d has %u other suspects' clues at %s, fewer than %u", s, others,
+						                               MmfwMystery::kLevelNames[level], 5 - need);
+						break;
+					}
+				}
+			}
+			text = Common::String::format("%u clues, final %s, md5 %s", list.size(), final.c_str(), md5Of(lines).c_str());
+		} else {
+			continue;
+		}
+		objects++;
+		if (!fault.empty()) {
+			debugC(3, kDebugResource, "level %s %u %s %s FAIL: %s", fn, i, o.name.c_str(), type.c_str(), fault.c_str());
+			failed++;
+		} else {
+			debugC(3, kDebugResource, "level %s %u %s %s %s", fn, i, o.name.c_str(), type.c_str(), text.c_str());
+		}
+	}
+	debugC(3, kDebugResource, "level check %s: %u objects, %u failed", fn, objects, failed);
+	return failed;
 }
 } // End of namespace Terraglyph

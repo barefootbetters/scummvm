@@ -60,6 +60,7 @@ MODULE_OBJS = \
 	mmfw_archive.o \
 	mmfw_codec.o \
 	mmfw_input.o \
+	mmfw_mystery.o \
 	mmfw_picture.o \
 	mmfw_script.o \
 	mmfw_sound.o \
