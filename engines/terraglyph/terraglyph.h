@@ -38,6 +38,7 @@
 #include "graphics/surface.h"
 
 #include "terraglyph/detection.h"
+#include "terraglyph/mmfw_mystery.h"
 
 namespace Common {
 struct Event;
@@ -55,6 +56,7 @@ class MmfwArchive;
 class MmfwCursors;
 class MmfwPictures;
 class MmfwScripts;
+class MmfwLevelScene;
 class MmfwSignInScene;
 class MmfwSounds;
 class MmfwSoundScene;
@@ -147,6 +149,7 @@ private:
 		kSceneSignIn = 5,
 		kSceneMainMenu = 8,
 		kSceneSound = 9,
+		kSceneGameCenter = 12,
 		kSceneExitGame = 50
 	};
 	int _scene = 0;
@@ -159,6 +162,8 @@ private:
 	void runSoundScene();
 	void runSignInScene();
 	void runSignInCheck(); // the Sign In scene's scripted pass (WP-155)
+	void runLevelScene();
+	void runLevelCheck();  // the Level scene's scripted pass (WP-156)
 
 	// Gen 2 players, as ScummVM saves named after them (WP-155 D1).
 	MmfwGameState _gameState;    // the signed-in player's, or a new one's
@@ -194,6 +199,19 @@ private:
 	uint getSignInIdleLine(const MmfwSignInScene &scene, int &draw);
 	/** Delete the selected player (0x44F120 event 1). Returns whether one was. */
 	bool deleteSignInPlayer(MmfwSignInScene &scene, Common::Array<Gen2Player> &players);
+	/**
+	 * A level chosen, as 0x44E270 does it: the level in slot 3, the scene's
+	 * buttons locked (its blocker, Inferred), the mystery drawn (0x4013E0)
+	 * and the player saved (0x43CED0). The wait cursor and the next scene are
+	 * the caller's.
+	 */
+	MmfwMystery::Result chooseLevel(MmfwLevelScene &scene, uint32 id);
+	/**
+	 * Draw a mystery at @p level into the signed-in player's state, with the
+	 * culprit setting (D2) and seeds from the engine's random source (D1),
+	 * and log it as tools/Get-MmfwScript.ps1 -Mystery gives it.
+	 */
+	MmfwMystery::Result drawMystery(int level);
 	/** Play a sound field's resource on @p handle. Returns false if it can't be played. */
 	bool playResource(uint32 resource, Audio::SoundHandle &handle);
 
@@ -408,6 +426,8 @@ public:
 
 	/** The Gen 2 scripts' objects, or nullptr if there are none (WP-151) */
 	const MmfwScripts *getScripts() const { return _scripts; }
+	/** The signed-in Gen 2 player's game state, or a new one's (WP-155) */
+	const MmfwGameState &getGen2State() const { return _gameState; }
 
 	/** The open Gen 2 pictures and sounds archives, for the scripts' resources */
 	Common::Array<const MmfwArchive *> getResourceArchives() const;

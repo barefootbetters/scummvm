@@ -385,7 +385,8 @@ void TerraglyphEngine::changeScene(int scene) {
 }
 
 bool TerraglyphEngine::isSceneBuilt(int scene) {
-	return scene == kSceneMainMenu || scene == kSceneQuit || scene == kSceneSignIn || scene == kSceneSound || scene == kSceneExitGame;
+	return scene == kSceneMainMenu || scene == kSceneLevel || scene == kSceneQuit || scene == kSceneSignIn || scene == kSceneSound ||
+	       scene == kSceneExitGame;
 }
 
 bool TerraglyphEngine::playResource(uint32 resource, Audio::SoundHandle &handle) {
@@ -496,6 +497,276 @@ bool TerraglyphEngine::deleteSignInPlayer(MmfwSignInScene &scene, Common::Array<
 	}
 	scene.removePlayer(selected);
 	return true;
+}
+
+MmfwMystery::Result TerraglyphEngine::chooseLevel(MmfwLevelScene &scene, uint32 id) {
+	// 0x44E270: slot 3, the blocker (+0x74, 0x4117D0), the state's +0xC
+	// (0x4013E0), then the save (0x43CED0).
+	_gameState.slots[MmfwMystery::kSlotLevel] = id;
+	scene.lock();
+	const MmfwMystery::Result r = drawMystery((int)id);
+	saveGen2Player();
+	return r;
+}
+
+MmfwMystery::Result TerraglyphEngine::drawMystery(int level) {
+	Common::String summary;
+	const Common::Array<MmfwClue> clues = MmfwMystery::loadClues(*_scripts, summary);
+	MmfwSeeds seeds(_randomSource);
+	// D2: the culprit setting, as Scooby.ini's [Preferences] Culprit.
+	const Common::String key = ConfMan.hasKey("culprit") ? ConfMan.get("culprit") : Common::String();
+	const MmfwMystery::Result r = MmfwMystery::draw(clues, level, key, seeds, _gameState.slots);
+	debugC(1, kDebugScript, "%s", MmfwMystery::describe(r, _gameState.slots).c_str());
+	if (!r.fault.empty())
+		warning("%s: the mystery is only partly drawn: %s", getGameId().c_str(), r.fault.c_str());
+	return r;
+}
+
+void TerraglyphEngine::runLevelCheck() {
+	// The Level scene with no window (WP-156): opened by a new player's Play
+	// on Sign In, each button's voice as the mouse enters it, then a click at
+	// each level, each on a fresh player. Each mystery is checked against
+	// 0x4013E0's rules as kept here, apart from MmfwMystery, and its save is
+	// read back. Then the culprit setting names each suspect in turn (D2).
+	// The players are saves in the self-test's own save folder, which must
+	// start empty; every player made is deleted.
+	static const char *const kNames[] = { "spooky", "spookier", "spooktac" };
+	uint failed = 0, events = 0;
+	const auto expect = [&failed](bool ok, const Common::String &what) {
+		if (!ok) {
+			debugC(3, kDebugGraphics, "level scene: FAIL, %s", what.c_str());
+			failed++;
+		}
+	};
+	if (!_scripts) {
+		debugC(3, kDebugGraphics, "level scene: FAIL, no scripts");
+		return;
+	}
+	Common::Array<Gen2Player> players;
+	listGen2Players(players);
+	if (!players.empty()) {
+		debugC(3, kDebugGraphics, "level scene: FAIL, the save folder already holds %u players; the pass needs an empty one", players.size());
+		return;
+	}
+	const auto removeAll = [&]() {
+		listGen2Players(players);
+		for (const Gen2Player &p : players) {
+			debugC(3, kDebugGraphics, "level scene: delete %s, slot %d", p.name.c_str(), p.slot);
+			deletePlayer(p.slot);
+		}
+		listGen2Players(players);
+	};
+
+	// The clues, read here apart from the mystery: each one's ID, suspect and rule.
+	Common::Array<int32> clueIds, owners, rules;
+	const int root = _scripts->getRoot();
+	const int listIndex = root >= 0 ? _scripts->resolveObject((int32)READ_LE_UINT32(_scripts->getRecord(root, 0) + MmfwScripts::kApplicationClues)) : -1;
+	Common::Array<int> list;
+	if (listIndex >= 0)
+		_scripts->getObjectList(listIndex, "ClueList", list);
+	for (int object : list) {
+		MmfwScripts::ClueInformation c;
+		if (object >= 0 && _scripts->getClueInformation(object, c)) {
+			clueIds.push_back(c.id);
+			owners.push_back(c.suspect);
+			rules.push_back(c.rule);
+		}
+	}
+	const auto checkRules = [&](int level, const uint32 *s) -> Common::String {
+		const int32 out1 = level == 0 ? 3 : level == 1 ? 4 : 5, out2 = level == 0 ? 4 : 5;
+		const int32 culprit = (int32)s[7], fifteen = (int32)s[15];
+		if (s[3] != (uint32)level)
+			return Common::String::format("slot 3 is %u, not %d", s[3], level);
+		if (culprit < 0 || culprit > 4)
+			return Common::String::format("the culprit %d isn't a suspect", culprit);
+		if (s[8] != 5 || s[14] != 8)
+			return Common::String::format("slots 8 and 14 are %u and %u, not 5 and 8", s[8], s[14]);
+		if ((int32)s[16] != out1 || (int32)s[17] != out2)
+			return Common::String::format("slots 16 and 17 are %u and %u, not %d and %d", s[16], s[17], out1, out2);
+		if (fifteen < 0 || fifteen > 3 || fifteen == out1 || fifteen == out2)
+			return Common::String::format("slot 15 is %d: not 0-3, or left out", fifteen);
+		if (s[18] != (uint32)level + 2 || s[20] != (uint32)level + 2)
+			return Common::String::format("slots 18 and 20 are %u and %u, not %d", s[18], s[20], level + 2);
+		uint herrings = 0;
+		for (uint k = 0; k < 5; k++) {
+			const int32 id = (int32)s[9 + k];
+			int c = -1;
+			for (uint j = 0; j < clueIds.size() && c < 0; j++)
+				c = clueIds[j] == id ? (int)j : -1;
+			if (c < 0)
+				return Common::String::format("clue %d isn't in the ClueList", id);
+			for (uint j = 0; j < k; j++) {
+				if ((int32)s[9 + j] == id)
+					return Common::String::format("clue %d is dealt twice", id);
+			}
+			// The level rule: 0 any level, 1 Spooky only, 2 any but Spooky.
+			const bool allowed = rules[c] == 0 || (rules[c] == 1 && level == 0) || (rules[c] == 2 && level != 0);
+			if (!allowed)
+				return Common::String::format("clue %d's level rule %d isn't allowed at level %d", id, rules[c], level);
+			if (owners[c] == 5)
+				return Common::String::format("the final clue %d is dealt", id);
+			if (owners[c] != culprit)
+				herrings++;
+		}
+		if (herrings != (level == 0 ? 1U : 2U))
+			return Common::String::format("%u red herrings, not %d", herrings, level == 0 ? 1 : 2);
+		return Common::String();
+	};
+
+	const bool wasFirst = _firstSignIn;
+	_scene = _previousScene = 0;
+	changeScene(kSceneMainMenu);
+
+	// A new player by Sign In's Play, which opens scene 3.
+	const auto signIn = [&](const char *name) {
+		events++;
+		changeScene(kSceneSignIn);
+		MmfwSignInScene s;
+		Common::String sum;
+		if (!s.load(*_scripts, *this, sum))
+			return false;
+		listGen2Players(players);
+		s.setPlayers(playerNames(players));
+		_firstSignIn = false;
+		for (const char *c = name; *c; c++) {
+			uint32 id;
+			if (s.mapCharacter(*c, id))
+				s.edit(id);
+		}
+		const SignInPlay r = playSignIn(s, players, false);
+		if (r.next >= 0)
+			changeScene(r.next);
+		if (r.next >= 0 && !isSceneBuilt(r.next))
+			changeScene(kSceneMainMenu);
+		debugC(3, kDebugGraphics, "level scene: Sign In's Play with %s: %s, next %d; signed in %s, slot %d; scene %d, previous %d", name,
+		       r.created ? "new player" : "no new player", r.next, _playerName.empty() ? "nobody" : _playerName.c_str(), _playerSlot, _scene,
+		       _previousScene);
+		const bool ok = r.created && _scene == kSceneLevel && _previousScene == kSceneSignIn;
+		expect(ok, Common::String::format("%s's Play didn't open scene 3", name));
+		return ok;
+	};
+	const auto open = [&](MmfwLevelScene &l) {
+		Common::String sum;
+		const bool ok = l.load(*_scripts, *this, sum);
+		debugC(3, kDebugGraphics, "level scene: opened: %s", ok ? sum.c_str() : "FAIL, not built");
+		return ok;
+	};
+
+	// 1. Sign In makes a player and opens scene 3.
+	MmfwLevelScene first;
+	if (!signIn(kNames[0]) || !open(first)) {
+		debugC(3, kDebugGraphics, "level scene: FAIL, the scene can't be opened");
+		removeAll();
+		_firstSignIn = wasFirst;
+		_gameState.reset();
+		return;
+	}
+
+	// 2. Each button's voice as the mouse enters it (0x44E600, 0x44E610, 0x44E620).
+	for (uint32 id = 0; id < (uint32)MmfwLevelScene::kLevels; id++) {
+		Common::Point p, off;
+		const int i = first.findButton(id);
+		if (i < 0 || !first.findPoint(i, p)) {
+			expect(false, Common::String::format("no point on button %u", id));
+			continue;
+		}
+		if (first.findOffPoint(off))
+			first.mouseMove(off, false);
+		events++;
+		const MmfwButtonScene::Changes c = first.mouseMove(p, false);
+		MmfwScripts::Resource voice;
+		const bool has = c.entered >= 0 && first.getVoice(c.entered, voice);
+		debugC(3, kDebugGraphics, "level scene: the mouse enters button %u at (%d, %d): entered %d, voice %s; cursor %u", id, p.x, p.y, c.entered,
+		       has ? describeResource(voice.value, false).c_str() : "none", first.getCursorId());
+		expect(c.entered == (int)id && has && voice.value == first.getScene().voices[id].value,
+		       Common::String::format("button %u doesn't speak its own voice", id));
+	}
+
+	// 3. A click at each level, each on a fresh player.
+	for (int level = 0; level < MmfwLevelScene::kLevels; level++) {
+		MmfwLevelScene fresh;
+		MmfwLevelScene &l = level == 0 ? first : fresh;
+		if (level > 0 && (!signIn(kNames[level]) || !open(fresh))) {
+			expect(false, Common::String::format("the scene can't be opened for level %d", level));
+			break;
+		}
+		Common::Point p;
+		const int i = l.findButton(level);
+		if (i < 0 || !l.findPoint(i, p)) {
+			expect(false, Common::String::format("no point on button %d", level));
+			continue;
+		}
+		events++;
+		l.mouseMove(p, false);
+		l.mouseDown(p);
+		const int clicked = l.mouseUp(p).clicked;
+		expect(clicked == level, Common::String::format("button %d clicked as %d", level, clicked));
+		const Common::String who = _playerName;
+		const int slot = _playerSlot;
+		const MmfwMystery::Result r = chooseLevel(l, level);
+		debugC(3, kDebugGraphics, "level scene: %s clicks %s, button %d at (%d, %d): %s", who.c_str(), MmfwMystery::kLevelNames[level], clicked, p.x, p.y,
+		       MmfwMystery::describe(r, _gameState.slots).c_str());
+		expect(r.fault.empty(), "the mystery is only partly drawn: " + r.fault);
+		const Common::String broken = checkRules(level, _gameState.slots);
+		debugC(3, kDebugGraphics, "level scene: the rules at %s: %s", MmfwMystery::kLevelNames[level], broken.empty() ? "kept" : broken.c_str());
+		expect(broken.empty(), Common::String::format("the mystery at %s breaks a rule: %s", MmfwMystery::kLevelNames[level], broken.c_str()));
+
+		// The blocker: a second click is not taken.
+		Common::Point q;
+		const int j = l.findButton((level + 1) % MmfwLevelScene::kLevels);
+		if (j >= 0 && l.findPoint(j, q)) {
+			events++;
+			l.mouseMove(q, false);
+			l.mouseDown(q);
+			const int again = l.mouseUp(q).clicked;
+			debugC(3, kDebugGraphics, "level scene: a second click, at (%d, %d): click %d", q.x, q.y, again);
+			expect(again < 0, "a second click was taken");
+		}
+
+		// The save, read back.
+		MmfwGameState back;
+		const Common::String err = readGen2Save(slot, back);
+		bool same = err.empty() && back.slots[MmfwMystery::kSlotLevel] == _gameState.slots[MmfwMystery::kSlotLevel];
+		for (uint k = MmfwMystery::kSlotCulprit; k <= 20; k++)
+			same = same && back.slots[k] == _gameState.slots[k];
+		debugC(3, kDebugGraphics, "level scene: %s's save read back from slot %d: %s", who.c_str(), slot,
+		       !err.empty() ? err.c_str() : same ? "slots 3 and 7-20 the same" : "slots 3 and 7-20 differ");
+		expect(same, Common::String::format("%s's save doesn't hold the mystery", who.c_str()));
+
+		// Scene 12 isn't built: the menu, signed in (WP-155 D2).
+		changeScene(MmfwLevelScene::kNextScene);
+		if (!isSceneBuilt(MmfwLevelScene::kNextScene))
+			changeScene(kSceneMainMenu);
+		debugC(3, kDebugGraphics, "level scene: to scene %d%s; scene %d, previous %d; signed in %s", MmfwLevelScene::kNextScene,
+		       isSceneBuilt(MmfwLevelScene::kNextScene) ? "" : ", not built: the main menu", _scene, _previousScene, _playerName.c_str());
+	}
+
+	// 4. The culprit setting names each suspect in turn; a name in the wrong
+	// case is a draw, as 0x445760's comparison has case.
+	for (int k = 0; k <= MmfwMystery::kSuspects; k++) {
+		const Common::String key = k < MmfwMystery::kSuspects ? MmfwMystery::kCulpritKeys[k] : "SUSPECT_helmut";
+		const int level = k % MmfwMystery::kLevels;
+		ConfMan.set("culprit", key, Common::ConfigManager::kTransientDomain);
+		events++;
+		_gameState.slots[MmfwMystery::kSlotLevel] = level;
+		const MmfwMystery::Result r = drawMystery(level);
+		const Common::String broken = checkRules(level, _gameState.slots);
+		debugC(3, kDebugGraphics, "level scene: culprit %s at %s: %s; the rules %s", key.c_str(), MmfwMystery::kLevelNames[level],
+		       MmfwMystery::describe(r, _gameState.slots).c_str(), broken.empty() ? "kept" : broken.c_str());
+		if (k < MmfwMystery::kSuspects)
+			expect(r.culprit == k && r.culpritSet, Common::String::format("%s gave culprit %d", key.c_str(), r.culprit));
+		else
+			expect(!r.culpritSet, Common::String::format("%s set the culprit", key.c_str()));
+		expect(broken.empty(), Common::String::format("the mystery with %s breaks a rule: %s", key.c_str(), broken.c_str()));
+	}
+	ConfMan.removeKey("culprit", Common::ConfigManager::kTransientDomain);
+
+	// 5. Every player deleted.
+	removeAll();
+	_firstSignIn = wasFirst;
+	_gameState.reset();
+	expect(players.empty(), "players are left in the save folder");
+	debugC(3, kDebugGraphics, "level scene: closed, %u saved players; %u events, %u failed", players.size(), events, failed);
 }
 
 void TerraglyphEngine::runQuitCheck() {
@@ -1312,6 +1583,12 @@ Common::Error TerraglyphEngine::runGen2() {
 			checkSignInObjects(*_scripts, *this);
 		if (debugChannelSet(3, kDebugGraphics))
 			runSignInCheck();
+		// The Level scene's objects and its pass (WP-156), after WP-155's
+		// lines so they stay as they were.
+		if (debugChannelSet(3, kDebugResource) && _scripts)
+			checkLevelObjects(*_scripts, *this);
+		if (debugChannelSet(3, kDebugGraphics))
+			runLevelCheck();
 		debugC(3, kDebugScript, "self-test done");
 		// The self-test ends here, before the window's loop. An error return
 		// would open a dialog, which hangs a headless run, so stop cleanly.
@@ -1330,7 +1607,7 @@ Common::Error TerraglyphEngine::runGen2() {
 		if (!menu.load(*_scripts, *this, summary))
 			return Common::Error(Common::kNoGameDataFoundError, "the main menu, from the scripts");
 	}
-	warning("%s: the Gen 2 game is not playable yet; its main menu, Sign In, Quit and Sound scenes are shown, and the menu's other buttons go nowhere",
+	warning("%s: the Gen 2 game is not playable yet; its main menu, Sign In, Level, Quit and Sound scenes are shown, and the menu's other buttons go nowhere",
 	        getGameId().c_str());
 	CursorMan.showMouse(true);
 	changeScene(kSceneMainMenu);
@@ -1345,6 +1622,8 @@ Common::Error TerraglyphEngine::runGen2() {
 			runSoundScene();
 		} else if (_scene == kSceneSignIn) {
 			runSignInScene();
+		} else if (_scene == kSceneLevel) {
+			runLevelScene();
 		} else if (_scene == kSceneExitGame) {
 			// SceneExitGame (0x43AA10) asks the application to end; here that
 			// is ScummVM's own quit (D1).
@@ -1775,6 +2054,85 @@ void TerraglyphEngine::runSignInScene() {
 		limiter.startFrame();
 	}
 	_mixer->stopHandle(line);
+}
+
+void TerraglyphEngine::runLevelScene() {
+	// SceneLevelChooser (WP-156): Spooky, Spookier or Spooktacular, each
+	// speaking its name as the mouse enters it. A click sets the level, draws
+	// the mystery and saves the player, then goes to scene 12, the Game
+	// Center, which isn't built yet, so the menu comes back with the player
+	// signed in (WP-155 D2). Sign In's music plays on (pre-flight F5).
+	MmfwLevelScene scene;
+	Common::String summary;
+	if (!scene.load(*_scripts, *this, summary)) {
+		warning("%s: the Level scene can't be built; back to scene %d", getGameId().c_str(), _previousScene);
+		changeScene(_previousScene);
+		return;
+	}
+	debugC(1, kDebugScript, "level scene: %s; %s signed in", summary.c_str(), _playerName.empty() ? "nobody" : _playerName.c_str());
+	Graphics::ManagedSurface frame;
+	const auto show = [&]() {
+		scene.compose(frame);
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
+	};
+	// The voice of a button the mouse enters (0x4352F0), as the main menu's.
+	const auto speak = [&](int id) {
+		MmfwScripts::Resource voice;
+		if (id < 0 || !scene.getVoice(id, voice))
+			return;
+		const MmfwArchive *a = MmfwScripts::findResource(getResourceArchives(), voice, false);
+		const MmfwSounds *sounds = a ? getSounds(a) : nullptr;
+		if (!sounds || !playSound(*sounds, voice.getMember()))
+			warning("%s: button %d's voice 0x%08x can't be played", getGameId().c_str(), id, voice.value);
+	};
+	speak(scene.mouseMove(_system->getEventManager()->getMousePos(), false).entered);
+	show();
+	showGameCursor(scene.getCursorId());
+
+	Common::Event e;
+	Graphics::FrameLimiter limiter(_system, 60);
+	bool held = false;
+	while (!shouldQuit() && !_sceneChanged) {
+		while (!_sceneChanged && _system->getEventManager()->pollEvent(e)) {
+			MmfwButtonScene::Changes c;
+			if (e.type == Common::EVENT_MOUSEMOVE) {
+				c = scene.mouseMove(e.mouse, held);
+			} else if (e.type == Common::EVENT_LBUTTONDOWN) {
+				held = true;
+				c = scene.mouseDown(e.mouse);
+			} else if (e.type == Common::EVENT_LBUTTONUP) {
+				held = false;
+				c = scene.mouseUp(e.mouse);
+			} else {
+				continue;
+			}
+			speak(c.entered);
+			if (c.redraw)
+				show();
+			if (c.clicked >= 0 && c.clicked < MmfwLevelScene::kLevels) {
+				// 0x44E270: the wait cursor, then the level, the mystery and the save.
+				showGameCursor(MmfwLevelScene::kWaitCursor);
+				_system->updateScreen();
+				chooseLevel(scene, c.clicked);
+				debugC(1, kDebugScript, "level scene: %s chose %s; to scene %d", _playerName.c_str(), MmfwMystery::kLevelNames[c.clicked],
+				       MmfwLevelScene::kNextScene);
+				if (isSceneBuilt(MmfwLevelScene::kNextScene)) {
+					changeScene(MmfwLevelScene::kNextScene);
+				} else {
+					warning("%s: %s chose %s and the mystery is drawn; the Level scene goes to scene %d, the Game Center, which isn't built yet, so the "
+					        "main menu comes back",
+					        getGameId().c_str(), _playerName.c_str(), MmfwMystery::kLevelNames[c.clicked], MmfwLevelScene::kNextScene);
+					changeScene(kSceneMainMenu);
+				}
+			} else if (!scene.isLocked()) {
+				showGameCursor(scene.getCursorId());
+			}
+		}
+		animateGameCursor();
+		limiter.delayBeforeSwap();
+		_system->updateScreen();
+		limiter.startFrame();
+	}
 }
 
 Common::Error TerraglyphEngine::run() {
