@@ -31,6 +31,7 @@
 
 #include "terraglyph/mmfw_anim.h"
 #include "terraglyph/mmfw_script.h"
+#include "terraglyph/mmfw_text.h"
 
 namespace Terraglyph {
 
@@ -102,6 +103,7 @@ public:
 		bool blend[3]; // the picture has an alpha mask
 		uint state;
 		bool pressed;
+		bool enabled; // a disabled one takes no input (0x4117D0), its pictures as they were
 	};
 
 	/** What an input changed. Each is a button's ID, or -1. */
@@ -162,6 +164,13 @@ protected:
 	                 const char *what);
 	/** Any pictures the scene draws besides its buttons */
 	virtual void getLayers(Common::Array<Layered> &layers) const {}
+	/**
+	 * Enable or disable the button with ID @p id, as 0x4117D0 does one
+	 * button: disabled, it takes no input. What it does to the pictures isn't
+	 * traced: they stay as they were, but one under the mouse goes back to
+	 * rest.
+	 */
+	void setButtonEnabled(uint32 id, bool enabled);
 
 	MmfwScripts::Resource _backgroundResource;
 	Common::SharedPtr<Graphics::ManagedSurface> _background;
@@ -397,6 +406,158 @@ private:
 	MmfwSlider _sliders[kSliders];
 	int _overKnob = -1;
 };
+
+/**
+ * Jinx's Sign In scene, scene 5, as SceneSignIn builds it (0x44E870,
+ * WP-155): its background, 42 buttons, the typed name, the player list with
+ * its arrows and yellow bar, and the letter map. It keeps the typed name and
+ * the list as the game's code does; the engine plays the sounds, runs the
+ * idle timer and acts on Play, Quit and Delete.
+ */
+class MmfwSignInScene : public MmfwButtonScene {
+public:
+	/** The buttons' IDs (0x44F9D0) */
+	enum {
+		kButtonPlay = 0,
+		kButtonQuit = 1,
+		kButtonUp = 2,
+		kButtonDown = 3,
+		kButtonBackspace = 4,
+		kButtonSpace = 5,
+		kFirstLetter = 6
+	};
+	enum {
+		/** A space's letter ID, which no button has: button 5 types it (0x44E6E0) */
+		kSpace = 0x2A,
+		/** The highest ID a button types (0x44F9D0) */
+		kLastLetter = 1000,
+		/** The most letters a name has: 0x44E6E0 adds a letter only below it */
+		kMaxName = 10,
+		/** The scene a new player goes to: theLevelScene (0x44EE70) */
+		kNewPlayerScene = 3,
+		/** Quit's scene (0x44F9D0 case 1) */
+		kQuitScene = 4,
+		/** A second press on a row within this many ms plays it: Windows' default double-click time, Inferred */
+		kDoubleClickTime = 500
+	};
+
+	/** What an input did, as well as to the buttons */
+	struct Input {
+		Changes buttons;
+		int rowPressed;  // the row pressed, or -1
+		bool twice;      // the second press on it in time: select and play (0x44FC60)
+		bool redraw;
+	};
+
+	/**
+	 * Read the application's Sign In scene and decode its pictures and fonts.
+	 * Returns false, after a warning, if the scene can't be drawn. The typed
+	 * name or a list row whose font fails is warned of, naming it, and left
+	 * out. Else @p summary says what it holds.
+	 */
+	bool load(const MmfwScripts &scripts, const TerraglyphEngine &engine, Common::String &summary);
+	const MmfwScripts::SignInScene &getScene() const { return _scene; }
+
+	/** The players, each a name as letter IDs (application +0x70) */
+	void setPlayers(const Common::Array<Common::Array<uint32> > &players);
+	uint getPlayerCount() const { return _players.size(); }
+	const Common::Array<uint32> &getPlayer(uint index) const { return _players[index]; }
+	/** Take a player out of the list and deselect, as Delete does (0x44F120) */
+	void removePlayer(uint index);
+
+	/** The typed name (+0x84) */
+	const Common::Array<uint32> &getTyped() const { return _typed; }
+	/** Whether a button with @p id types (0x44F9D0): a letter, backspace or space */
+	static bool isTypingButton(uint32 id) { return (id >= kFirstLetter && id <= kLastLetter) || id == kButtonBackspace || id == kButtonSpace; }
+	/**
+	 * Edit the typed name as 0x44E6E0 does: a letter is added while there are
+	 * fewer than 10, a space (ID 42) not first nor after a space; backspace
+	 * takes the last off; button 5 adds a space by the same rule, at any
+	 * length. Returns whether the name changed.
+	 */
+	bool edit(uint32 id);
+	/** A typed character's letter ID: lowered (0x46B0D7), then through the map (+0x98) */
+	bool mapCharacter(char c, uint32 &id) const;
+	/** A name's characters through the map (+0xA8); a letter it lacks is '?' */
+	Common::String toCharacters(const Common::Array<uint32> &ids) const;
+
+	/** The list's rows that loaded (+0x18) */
+	uint getRowCount() const { return _rows.size(); }
+	/** The first player shown (+0x28) */
+	int getOffset() const { return _offset; }
+	/** The selected row, from the top of the list as shown, or -1 (+0x2C) */
+	int getSelectedRow() const { return _selected; }
+	/** The selected player, or -1 (0x44F840) */
+	int getSelectedPlayer() const;
+	/** Deselect (0x44F810) */
+	void deselect();
+	/** The arrows' cases (0x44F9D0 cases 2 and 3) */
+	void scrollUp();
+	void scrollDown();
+	/** Select a row if a player shows there (0x44FBD0). Returns whether it did. */
+	bool selectRow(int row);
+	/** The row whose mouse region is under @p p, or -1 */
+	int hitRow(const Common::Point &p) const;
+	/** The row under the mouse, drawn in its highlight font (Inferred), or -1 */
+	int getRowUnderMouse() const { return _rowUnder; }
+	/** A point in row @p row's region */
+	bool findRowPoint(int row, Common::Point &p) const;
+	/** Whether arrow @p id takes input (0x44F860) */
+	bool isArrowEnabled(uint32 id) const;
+
+	Input mouseMoveAt(const Common::Point &p, bool held);
+	Input mouseDownAt(const Common::Point &p, uint32 time);
+	Input mouseUpAt(const Common::Point &p);
+
+	/** The MD5 of the typed name's letters as drawn, or of the list's */
+	Common::String hashName() const;
+	Common::String hashList() const;
+
+protected:
+	void getLayers(Common::Array<Layered> &layers) const override;
+
+private:
+	struct Row {
+		MmfwScripts::ListRow record;
+		int object;   // the row's place in the SelectableTextDisplay
+		const MmfwFont *font;
+		const MmfwFont *highlight;
+		Common::SharedPtr<Graphics::ManagedSurface> bar;
+		bool barBlend;
+	};
+
+	/** Show each row's player and enable the arrows (0x44F860) */
+	void refresh();
+	/** A font by object, loaded once; nullptr if it fails, with @p fault saying why */
+	const MmfwFont *loadFont(const MmfwScripts &scripts, const TerraglyphEngine &engine, int index, Common::String &fault);
+	Input fromButtons(const Changes &c) const;
+	void textLayers(const Common::Array<uint32> &ids, const MmfwFont *font, const Common::Point &at, int layer,
+	                Common::Array<Layered> &layers) const;
+	Common::String hashLayers(const Common::Array<Layered> &layers) const;
+
+	MmfwScripts::SignInScene _scene;
+	Common::Array<Common::SharedPtr<MmfwFont> > _fonts;
+	MmfwScripts::TextDisplay _name;
+	const MmfwFont *_nameFont = nullptr;
+	Common::Array<Row> _rows;
+	Common::Array<MmfwScripts::LetterMapEntry> _map;
+	Common::Array<Common::Array<uint32> > _players;
+	Common::Array<uint32> _typed;
+	int _offset = 0;
+	int _selected = -1;
+	int _rowUnder = -1;
+	int _lastRowPressed = -1;
+	uint32 _lastRowPressAt = 0;
+	bool _arrowEnabled[2] = { true, true };
+};
+
+/**
+ * Log every SignInScene, Letter, TextDisplay, SelectableTextDisplay and
+ * CharacterToLetterMap of @p scripts at resource level 3, as
+ * tools/Get-MmfwScript.ps1 writes its sign-in CSV, each letter's picture
+ * decoded. Returns how many failed.
+ */
+uint checkSignInObjects(const MmfwScripts &scripts, const TerraglyphEngine &engine);
 
 /**
  * Log every SoundScene and Slider of @p scripts at resource level 3, as

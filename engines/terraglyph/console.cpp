@@ -658,6 +658,52 @@ bool Console::Cmd_mmsInfo(int argc, const char **argv) {
 			debugPrintf("  layer %u (not read), groove (%d, %d) to (%d, %d), cursor %u\n", s.layer, s.x0, s.y0, s.x1, s.y1, s.cursor);
 			debugPrintf("  knob  %s\n", g_engine->describeResource(s.knob.value, true).c_str());
 		}
+	} else if (type == "SignInScene") {
+		// WP-155: SceneSignIn's fields (0x44E870).
+		static const char *const kLines[] = { "opening line", "name prompt", "done prompt", "saved-game prompt", "Play's line", "Quit's line" };
+		MmfwScripts::SignInScene s;
+		if (sc->getSignInScene(index, s)) {
+			const byte *r = sc->getRecord(index, 0);
+			debugPrintf("  background  %s\n", g_engine->describeResource(s.background.value, true).c_str());
+			debugPrintf("  music       %s, on the first Sign In since the start\n", g_engine->describeResource(s.music.value, false).c_str());
+			debugPrintf("  buttons     %s\n", objectName((int32)READ_LE_UINT32(r + 8)).c_str());
+			debugPrintf("  name        %s\n", objectName((int32)READ_LE_UINT32(r + 12)).c_str());
+			debugPrintf("  list        %s\n", objectName((int32)READ_LE_UINT32(r + 16)).c_str());
+			debugPrintf("  letters     %s\n", objectName((int32)READ_LE_UINT32(r + 20)).c_str());
+			debugPrintf("  click       %s\n", g_engine->describeResource(s.click.value, false).c_str());
+			for (uint k = 0; k < MmfwScripts::kSignInLines; k++)
+				debugPrintf("  0x%02x        %s, %s\n", 28 + 4 * k, g_engine->describeResource(s.lines[k].value, false).c_str(), kLines[k]);
+			debugPrintf("  idle        %u ms\n", s.idleTime);
+		}
+	} else if (type == "Letter") {
+		Common::Array<MmfwScripts::Letter> letters;
+		sc->getLetters(index, letters);
+		for (uint r = 0; r < letters.size(); r++)
+			debugPrintf("  %u: letter %u, %s\n", r, letters[r].id, g_engine->describeResource(letters[r].picture.value, true).c_str());
+	} else if (type == "TextDisplay") {
+		MmfwScripts::TextDisplay t;
+		if (sc->getTextDisplay(index, t))
+			debugPrintf("  layer %u, at (%d, %d), font %s\n", t.layer, t.x, t.y, objectName((int32)READ_LE_UINT32(sc->getRecord(index, 0) + 6)).c_str());
+	} else if (type == "SelectableTextDisplay") {
+		Common::Array<MmfwScripts::ListRow> rows;
+		sc->getListRows(index, rows);
+		for (uint r = 0; r < rows.size(); r++) {
+			const byte *rec = sc->getRecord(index, r);
+			debugPrintf("  row %u: layer %u, at (%d, %d), font %s, highlight font %s\n", r, rows[r].layer, rows[r].x, rows[r].y,
+			            objectName((int32)READ_LE_UINT32(rec + 6)).c_str(), objectName((int32)READ_LE_UINT32(rec + 10)).c_str());
+			debugPrintf("     selected  %s at (%d, %d)\n", g_engine->describeResource(rows[r].bar.value, true).c_str(), rows[r].barX, rows[r].barY);
+		}
+	} else if (type == "CharacterToLetterMap") {
+		Common::Array<MmfwScripts::LetterMapEntry> map;
+		sc->getLetterMap(index, map);
+		Common::String line;
+		for (uint r = 0; r < map.size(); r++) {
+			line += Common::String::format("%s'%c' %u", r % 10 ? ", " : "  ", map[r].character >= 32 && map[r].character < 127 ? map[r].character : '?', map[r].id);
+			if (r % 10 == 9 || r + 1 == map.size()) {
+				debugPrintf("%s\n", line.c_str());
+				line.clear();
+			}
+		}
 	} else if (type == "Animation") {
 		// Its steps by op, each frame with its label (WP-153).
 		static const char *const kOps[] = { "header", "sprites", "channels", "header", "?", "frame", "sprite", "picture",

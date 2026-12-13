@@ -31,6 +31,7 @@
 #include "common/debug.h"
 #include "common/fs.h"
 #include "common/memstream.h"
+#include "common/savefile.h"
 #include "common/textconsole.h"
 #include "engines/metaengine.h"
 
@@ -163,7 +164,172 @@ bool TerraglyphEngine::canLoadGameStateCurrently(Common::U32String *msg) {
 	return _currentRoom && _script && _inventory && !_script->isBusy() && !_inventory->isInputBlocked();
 }
 
+// ---------------------------------------------------------------------------
+// Gen 2 players (WP-155 D1): a save holds the game state as Jinx's <name>.sav
+// does, behind the save's magic and version.
+
+static const uint32 kStateVersion = 6;        // 0x4311F0's first u32 (DAT_477D74)
+static const uint32 kStateEnd = 0xDEADDEAD;   // after the base's lists (DAT_477D78)
+
+void MmfwGameState::reset() {
+	// 0x430BE0, then 0x401130: slot 0 is 1, the scene to resume at 12 and
+	// the volumes 921, 1024 and 1024; the subclass's five values -1.
+	name.clear();
+	memset(flags, 0, sizeof(flags));
+	memset(slots, 0, sizeof(slots));
+	memset(marks, 0, sizeof(marks));
+	set.clear();
+	list.clear();
+	slots[0] = 1;
+	slots[kSlotScene] = 12;
+	slots[kSlotMusic] = 921;
+	slots[kSlotMusic + 1] = 1024;
+	slots[kSlotMusic + 2] = 1024;
+	extra.clear();
+	for (uint k = 0; k < kMaxExtra; k++)
+		extra.push_back(0xFFFFFFFF);
+}
+
+void MmfwGameState::write(Common::WriteStream &out) const {
+	out.writeUint32LE(kStateVersion);
+	out.writeUint32LE(name.size());
+	for (uint16 id : name)
+		out.writeUint16LE(id);
+	out.writeUint32LE(kFlags);
+	out.write(flags, kFlags);
+	out.writeUint32LE(kSlots);
+	for (uint k = 0; k < kSlots; k++)
+		out.writeUint32LE(slots[k]);
+	out.writeUint32LE(set.size());
+	for (uint32 v : set)
+		out.writeUint32LE(v);
+	out.writeUint32LE(kMarks);
+	out.write(marks, kMarks);
+	out.writeUint32LE(list.size());
+	for (uint32 v : list)
+		out.writeUint32LE(v);
+	out.writeUint32LE(kStateEnd);
+	out.writeUint32LE(extra.size());
+	for (uint32 v : extra)
+		out.writeUint32LE(v);
+}
+
+Common::String MmfwGameState::read(Common::SeekableReadStream &in) {
+	reset();
+	const auto count = [&in](uint most, const char *what, uint32 &n) {
+		n = in.readUint32LE();
+		return n > most ? Common::String::format("%u %s, more than %u", n, what, most) : Common::String();
+	};
+	if (in.readUint32LE() != kStateVersion)
+		return "not version 6";
+	uint32 n;
+	Common::String fault = count(kMaxName, "letters", n);
+	if (!fault.empty())
+		return fault;
+	name.clear();
+	for (uint32 k = 0; k < n; k++)
+		name.push_back(in.readUint16LE());
+	if (!(fault = count(kFlags, "flags", n)).empty())
+		return fault;
+	in.read(flags, n);
+	if (!(fault = count(kSlots, "slots", n)).empty())
+		return fault;
+	for (uint32 k = 0; k < n; k++)
+		slots[k] = in.readUint32LE();
+	if (!(fault = count(kMaxSet, "values in the set", n)).empty())
+		return fault;
+	set.clear();
+	for (uint32 k = 0; k < n; k++)
+		set.push_back(in.readUint32LE());
+	if (!(fault = count(kMarks, "marks", n)).empty())
+		return fault;
+	in.read(marks, n);
+	if (!(fault = count(kMaxList, "values in the list", n)).empty())
+		return fault;
+	list.clear();
+	for (uint32 k = 0; k < n; k++)
+		list.push_back(in.readUint32LE());
+	if (in.readUint32LE() != kStateEnd)
+		return "no 0xDEADDEAD after the lists";
+	if (!(fault = count(kMaxExtra, "values after it", n)).empty())
+		return fault;
+	extra.clear();
+	for (uint32 k = 0; k < n; k++)
+		extra.push_back(in.readUint32LE());
+	return in.err() || in.eos() ? Common::String("it ends early") : Common::String();
+}
+
+Common::String TerraglyphEngine::readGen2Save(int slot, MmfwGameState &state) {
+	Common::InSaveFile *in = _saveFileMan->openForLoading(getSaveStateName(slot));
+	if (!in)
+		return "it can't be opened";
+	Common::String fault;
+	if (in->readUint32BE() != kSaveMagic || in->readUint32LE() > kSaveVersion)
+		fault = "not a TerraGlyph save";
+	else
+		fault = state.read(*in);
+	delete in;
+	return fault;
+}
+
+void TerraglyphEngine::listGen2Players(Common::Array<Gen2Player> &players) {
+	// 0x43D420 loads each <name>.sav in the folder and lists those that load,
+	// in the order the folder gives them: by name, ignoring case, on NTFS
+	// (Inferred). Here each save but the autosave.
+	players.clear();
+	if (!getMetaEngine())
+		return;
+	SaveStateList saves = getMetaEngine()->listSaves(_targetName.c_str());
+	for (const SaveStateDescriptor &d : saves) {
+		if (d.getSaveSlot() == getAutosaveSlot())
+			continue;
+		Gen2Player p;
+		p.slot = d.getSaveSlot();
+		p.name = d.getDescription();
+		const Common::String fault = readGen2Save(p.slot, p.state);
+		if (!fault.empty()) {
+			debugC(1, kDebugScript, "save %d %s isn't a player: %s", p.slot, p.name.c_str(), fault.c_str());
+			continue;
+		}
+		players.push_back(p);
+	}
+	Common::sort(players.begin(), players.end(), [](const Gen2Player &a, const Gen2Player &b) {
+		const int c = a.name.compareToIgnoreCase(b.name);
+		return c < 0 || (c == 0 && a.slot < b.slot);
+	});
+}
+
+Common::Error TerraglyphEngine::createGen2Player(const Common::String &name, const Common::Array<uint32> &ids) {
+	signIn(name, -1);
+	if (_playerSlot < 0)
+		return Common::Error(Common::kWritingFailed, "no free save slot");
+	_gameState.reset();
+	for (uint32 id : ids)
+		_gameState.name.push_back(id);
+	return saveGameState(_playerSlot, _playerName);
+}
+
+void TerraglyphEngine::signInGen2(const Gen2Player &player) {
+	_gameState = player.state;
+	_playerName = player.name;
+	_playerSlot = player.slot;
+	debugC(1, kDebugScript, "signed in as %s, slot %d", _playerName.c_str(), _playerSlot);
+}
+
+void TerraglyphEngine::saveGen2Player() {
+	if (_playerSlot < 0 || _playerName.empty())
+		return;
+	const Common::Error err = saveGameState(_playerSlot, _playerName);
+	debugC(1, kDebugScript, "player %s saved in slot %d: %s", _playerName.c_str(), _playerSlot, err.getDesc().c_str());
+}
+
 Common::Error TerraglyphEngine::saveGameStream(Common::WriteStream *stream, bool isAutosave) {
+	if (getGeneration() == kGen2) {
+		stream->writeUint32BE(kSaveMagic);
+		stream->writeUint32LE(kSaveVersion);
+		_gameState.write(*stream);
+		return stream->err() ? Common::kWritingFailed : Common::kNoError;
+	}
 	const Common::String text = getProfileText();
 	stream->writeUint32BE(kSaveMagic);
 	stream->writeUint32LE(kSaveVersion);
@@ -176,6 +342,14 @@ Common::Error TerraglyphEngine::saveGameStream(Common::WriteStream *stream, bool
 Common::Error TerraglyphEngine::loadGameStream(Common::SeekableReadStream *stream) {
 	if (stream->readUint32BE() != kSaveMagic || stream->readUint32LE() > kSaveVersion)
 		return Common::kUnknownError;
+	if (getGeneration() == kGen2) {
+		MmfwGameState state;
+		const Common::String fault = state.read(*stream);
+		if (!fault.empty())
+			return Common::Error(Common::kReadingFailed, fault);
+		_gameState = state;
+		return Common::kNoError;
+	}
 	const uint32 size = stream->readUint32LE();
 	if (size > (uint32)(stream->size() - stream->pos()))
 		return Common::kReadingFailed;
