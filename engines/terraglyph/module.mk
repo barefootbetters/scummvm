@@ -63,6 +63,7 @@ MODULE_OBJS = \
 	mmfw_picture.o \
 	mmfw_script.o \
 	mmfw_sound.o \
+	mmfw_text.o \
 	office_rooms.o \
 	passage_check.o \
 	passage_rooms.o \

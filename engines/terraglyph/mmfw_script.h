@@ -42,8 +42,10 @@ class MmfwArchive;
  * Five types are mapped, as Jinx's Scooby.exe reads them (WP-151 D2):
  * MummyApplication, MainMenuScene, ThreeStateButton, Picture and Sound;
  * since WP-152 the cursors' CursorSet, Cursor and RawPicture; since WP-153
- * QuitScene and Animation; and since WP-154 SoundScene and Slider. Every
- * other type's records are read and size-checked only.
+ * QuitScene and Animation; since WP-154 SoundScene and Slider; and since
+ * WP-155 SignInScene, Letter, TextDisplay, SelectableTextDisplay and
+ * CharacterToLetterMap. Every other type's records are read and
+ * size-checked only.
  */
 class MmfwScripts {
 public:
@@ -139,6 +141,65 @@ public:
 		uint32 cursor;   // the knob's region's cursor (0x441230)
 	};
 
+	/** MummyApplication: offset 0x94 is the Sign In scene, scene 5 (0x403848, WP-155). */
+	static const uint kApplicationSignInScene = 0x94;
+
+	/** A SignInScene's one record (0x44E870, WP-155). */
+	struct SignInScene {
+		Resource background; // its region given cursor 100 (0x431890)
+		Resource music;      // played on the first Sign In since the start (0x43CB90)
+		int buttons;         // a ThreeStateButton object, or -1 (0x438B30)
+		int name;            // the typed name's TextDisplay, or -1 (0x432100)
+		int list;            // the player list's SelectableTextDisplay, or -1 (0x44F480)
+		int letters;         // the CharacterToLetterMap, or -1
+		Resource click;      // a key's click, kept at +0x1D0 (0x44F040)
+		Resource lines[6];   // by kLine*: kept at +0x1B8 to +0x1CC
+		uint32 idleTime;     // ms (0x433670)
+	};
+	enum {
+		kLineIntro = 0,      // offset 0x1C: the opening line, and an idle prompt
+		kLineNamePrompt = 1, // 0x20
+		kLineDonePrompt = 2, // 0x24
+		kLineSavedPrompt = 3, // 0x28
+		kLinePlay = 4,       // 0x2C
+		kLineQuit = 5,       // 0x30
+		kSignInLines = 6
+	};
+
+	/** A Letter record: a letter's ID and its picture (0x432100). */
+	struct Letter {
+		uint32 id;
+		Resource picture;
+	};
+
+	/** A TextDisplay's one record (0x432100). */
+	struct TextDisplay {
+		uint16 layer;
+		int16 x, y;
+		int font; // a Letter object, or -1
+	};
+
+	/** A SelectableTextDisplay record: one row of a list (0x44F480, 0x432650). */
+	struct ListRow {
+		uint16 layer;
+		int16 x, y;
+		int font;          // a Letter object, or -1
+		int highlightFont; // a Letter object, or -1
+		Resource bar;      // the picture shown while the row is selected
+		int16 barX, barY;
+	};
+
+	/**
+	 * A CharacterToLetterMap record: a character and its letter's ID. The
+	 * scene maps both ways with the first byte (0x44E870); the second, the
+	 * same character in Jinx, isn't read.
+	 */
+	struct LetterMapEntry {
+		byte character;
+		byte field1;
+		uint32 id;
+	};
+
 	/**
 	 * An Animation's step: a u16 op, then 8 bytes the op reads as four s16s
 	 * (0x419D40) or one u32 at offset 2 (0x419C50). See mmfw_anim.h.
@@ -194,6 +255,11 @@ public:
 	bool getQuitScene(uint index, QuitScene &scene) const;
 	bool getSoundScene(uint index, SoundScene &scene) const;
 	bool getSlider(uint index, Slider &slider) const;
+	bool getSignInScene(uint index, SignInScene &scene) const;
+	bool getLetters(uint index, Common::Array<Letter> &letters) const;
+	bool getTextDisplay(uint index, TextDisplay &display) const;
+	bool getListRows(uint index, Common::Array<ListRow> &rows) const;
+	bool getLetterMap(uint index, Common::Array<LetterMapEntry> &map) const;
 	/** An Animation's steps, unchecked (MmfwAnimation checks them) */
 	bool getAnimationSteps(uint index, Common::Array<AnimationStep> &steps) const;
 

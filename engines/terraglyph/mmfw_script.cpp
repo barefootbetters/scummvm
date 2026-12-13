@@ -475,6 +475,85 @@ bool MmfwScripts::getSlider(uint index, Slider &slider) const {
 	return true;
 }
 
+bool MmfwScripts::getSignInScene(uint index, SignInScene &scene) const {
+	if (index >= _objects.size() || _typeNames[_objects[index].type] != "SignInScene" || _typeSizes[_objects[index].type] < 56 ||
+	    _objects[index].records < 1)
+		return false;
+	const byte *r = getRecord(index, 0);
+	scene.background.value = READ_LE_UINT32(r);
+	scene.music.value = READ_LE_UINT32(r + 4);
+	scene.buttons = resolveObject((int32)READ_LE_UINT32(r + 8));
+	scene.name = resolveObject((int32)READ_LE_UINT32(r + 12));
+	scene.list = resolveObject((int32)READ_LE_UINT32(r + 16));
+	scene.letters = resolveObject((int32)READ_LE_UINT32(r + 20));
+	scene.click.value = READ_LE_UINT32(r + 24);
+	for (uint k = 0; k < kSignInLines; k++)
+		scene.lines[k].value = READ_LE_UINT32(r + 28 + 4 * k);
+	scene.idleTime = READ_LE_UINT32(r + 52);
+	return true;
+}
+
+bool MmfwScripts::getLetters(uint index, Common::Array<Letter> &letters) const {
+	letters.clear();
+	if (index >= _objects.size() || _typeNames[_objects[index].type] != "Letter" || _typeSizes[_objects[index].type] < 8)
+		return false;
+	for (uint i = 0; i < _objects[index].records; i++) {
+		const byte *r = getRecord(index, i);
+		Letter l;
+		l.id = READ_LE_UINT32(r);
+		l.picture.value = READ_LE_UINT32(r + 4);
+		letters.push_back(l);
+	}
+	return true;
+}
+
+bool MmfwScripts::getTextDisplay(uint index, TextDisplay &display) const {
+	if (index >= _objects.size() || _typeNames[_objects[index].type] != "TextDisplay" || _typeSizes[_objects[index].type] < 10 ||
+	    _objects[index].records < 1)
+		return false;
+	const byte *r = getRecord(index, 0);
+	display.layer = READ_LE_UINT16(r);
+	display.x = (int16)READ_LE_UINT16(r + 2);
+	display.y = (int16)READ_LE_UINT16(r + 4);
+	display.font = resolveObject((int32)READ_LE_UINT32(r + 6));
+	return true;
+}
+
+bool MmfwScripts::getListRows(uint index, Common::Array<ListRow> &rows) const {
+	rows.clear();
+	if (index >= _objects.size() || _typeNames[_objects[index].type] != "SelectableTextDisplay" || _typeSizes[_objects[index].type] < 22)
+		return false;
+	for (uint i = 0; i < _objects[index].records; i++) {
+		const byte *r = getRecord(index, i);
+		ListRow row;
+		row.layer = READ_LE_UINT16(r);
+		row.x = (int16)READ_LE_UINT16(r + 2);
+		row.y = (int16)READ_LE_UINT16(r + 4);
+		row.font = resolveObject((int32)READ_LE_UINT32(r + 6));
+		row.highlightFont = resolveObject((int32)READ_LE_UINT32(r + 10));
+		row.bar.value = READ_LE_UINT32(r + 14);
+		row.barX = (int16)READ_LE_UINT16(r + 18);
+		row.barY = (int16)READ_LE_UINT16(r + 20);
+		rows.push_back(row);
+	}
+	return true;
+}
+
+bool MmfwScripts::getLetterMap(uint index, Common::Array<LetterMapEntry> &map) const {
+	map.clear();
+	if (index >= _objects.size() || _typeNames[_objects[index].type] != "CharacterToLetterMap" || _typeSizes[_objects[index].type] < 6)
+		return false;
+	for (uint i = 0; i < _objects[index].records; i++) {
+		const byte *r = getRecord(index, i);
+		LetterMapEntry e;
+		e.character = r[0];
+		e.field1 = r[1];
+		e.id = READ_LE_UINT32(r + 2);
+		map.push_back(e);
+	}
+	return true;
+}
+
 bool MmfwScripts::getAnimationSteps(uint index, Common::Array<AnimationStep> &steps) const {
 	steps.clear();
 	if (index >= _objects.size() || _typeNames[_objects[index].type] != "Animation" || _typeSizes[_objects[index].type] != 10)

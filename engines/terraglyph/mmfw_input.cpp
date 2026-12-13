@@ -23,6 +23,8 @@
 #include "common/algorithm.h"
 #include "common/debug.h"
 #include "common/endian.h"
+#include "common/md5.h"
+#include "common/memstream.h"
 #include "common/textconsole.h"
 #include "common/util.h"
 
@@ -190,6 +192,7 @@ bool MmfwButtonScene::loadButtons(const MmfwScripts &sc, const TerraglyphEngine 
 		b.record = r;
 		b.state = kAtRest;
 		b.pressed = false;
+		b.enabled = true;
 		for (uint s = 0; s < 3; s++) {
 			wrong = decodeScenePicture(engine, r.pictures[s], b.pictures[s], b.blend[s]);
 			if (wrong.empty())
@@ -240,6 +243,8 @@ int MmfwButtonScene::hitTest(const Common::Point &p) const {
 	// transparency (0x412E70) at most the threshold at 0x4CD15C, which is 0.
 	for (int i = (int)_buttons.size() - 1; i >= 0; i--) {
 		const Button &b = _buttons[i];
+		if (!b.enabled)
+			continue;
 		const Graphics::ManagedSurface &s = *b.pictures[b.state];
 		const int x = p.x - b.record.x, y = p.y - b.record.y;
 		if (x >= 0 && y >= 0 && x < s.w && y < s.h && alphaAt(s, x, y) == 255)
@@ -294,6 +299,22 @@ bool MmfwButtonScene::findOffPoint(Common::Point &p) const {
 		}
 	}
 	return false;
+}
+
+void MmfwButtonScene::setButtonEnabled(uint32 id, bool enabled) {
+	const int i = findButton(id);
+	if (i < 0)
+		return;
+	_buttons[i].enabled = enabled;
+	if (!enabled) {
+		_buttons[i].pressed = false;
+		// One under the mouse goes back to rest, as the mouse leaving it
+		// would: Inferred.
+		if (_hovered == i) {
+			_buttons[i].state = kAtRest;
+			_hovered = -1;
+		}
+	}
 }
 
 int MmfwButtonScene::findButton(uint32 id) const {
@@ -771,6 +792,519 @@ uint checkSoundObjects(const MmfwScripts &sc, const TerraglyphEngine &engine) {
 	}
 	debugC(3, kDebugResource, "sound check %s: %u objects, %u failed", fn, objects, failed);
 	return failed;
+}
+
+namespace {
+
+Common::String md5Of(const Common::String &text) {
+	Common::MemoryReadStream s((const byte *)text.c_str(), text.size());
+	return Common::computeStreamMD5AsString(s);
+}
+
+/** What is wrong with a sound field, or an empty string */
+Common::String checkSound(const TerraglyphEngine &engine, MmfwScripts::Resource r, const char *what) {
+	if (r.isNone() || MmfwScripts::findResource(engine.getResourceArchives(), r, false))
+		return Common::String();
+	return Common::String::format("its %s, 0x%08x, is in no open sounds archive", what, r.value);
+}
+
+/** An object field that must be of @p type: "" if it is, or none */
+Common::String checkObjectType(const MmfwScripts &sc, int index, const char *type, const char *what) {
+	if (index < 0 || sc.getTypeName(sc.getObject(index).type) == type)
+		return Common::String();
+	return Common::String::format("its %s, object %d %s, is a %s, not a %s", what, index, sc.getObject(index).name.c_str(),
+	                              sc.getTypeName(sc.getObject(index).type).c_str(), type);
+}
+
+/** Whether Letter object @p font has a record for @p id */
+bool fontHas(const MmfwScripts &sc, int font, uint32 id) {
+	Common::Array<MmfwScripts::Letter> letters;
+	if (font < 0 || !sc.getLetters(font, letters))
+		return true; // its own check fails it
+	for (const MmfwScripts::Letter &l : letters) {
+		if (l.id == id)
+			return true;
+	}
+	return false;
+}
+
+} // End of anonymous namespace
+
+uint checkSignInObjects(const MmfwScripts &sc, const TerraglyphEngine &engine) {
+	const char *fn = sc.getArchive().getFileName().c_str();
+	uint objects = 0, failed = 0;
+	for (uint i = 0; i < sc.getCount(); i++) {
+		const MmfwScripts::Object &o = sc.getObject(i);
+		const Common::String &type = sc.getTypeName(o.type);
+		Common::String text, fault;
+		if (type == "Letter") {
+			// Each letter's picture decoded, and the letters as "<id> <archive> <member>".
+			Common::Array<MmfwScripts::Letter> letters;
+			sc.getLetters(i, letters);
+			Common::String list;
+			uint32 low = 0xFFFFFFFF, high = 0;
+			for (uint r = 0; r < letters.size() && fault.empty(); r++) {
+				Common::SharedPtr<Graphics::ManagedSurface> s;
+				bool blend;
+				const Common::String wrong = decodeScenePicture(engine, letters[r].picture, s, blend);
+				if (!wrong.empty())
+					fault = Common::String::format("record %u, letter %u: %s", r, letters[r].id, wrong.c_str());
+				list += Common::String::format("%s%u %s", r ? "\n" : "", letters[r].id, probeResource(engine, letters[r].picture, true).c_str());
+				low = MIN(low, letters[r].id);
+				high = MAX(high, letters[r].id);
+			}
+			if (letters.empty())
+				fault = "no letters";
+			text = Common::String::format("%u letters, IDs %u to %u, md5 %s", letters.size(), low, high, md5Of(list).c_str());
+		} else if (type == "TextDisplay") {
+			MmfwScripts::TextDisplay t;
+			if (o.records != 1 || !sc.getTextDisplay(i, t)) {
+				fault = Common::String::format("%u records, not 1", o.records);
+			} else {
+				fault = checkObjectType(sc, t.font, "Letter", "font");
+				text = Common::String::format("layer %u at (%d, %d) font %s", t.layer, t.x, t.y, probeObject(sc, t.font).c_str());
+			}
+		} else if (type == "SelectableTextDisplay") {
+			Common::Array<MmfwScripts::ListRow> rows;
+			sc.getListRows(i, rows);
+			text = Common::String::format("%u rows", rows.size());
+			for (uint r = 0; r < rows.size() && fault.empty(); r++) {
+				const MmfwScripts::ListRow &row = rows[r];
+				fault = checkObjectType(sc, row.font, "Letter", "font");
+				if (fault.empty())
+					fault = checkObjectType(sc, row.highlightFont, "Letter", "highlight font");
+				Common::SharedPtr<Graphics::ManagedSurface> s;
+				bool blend;
+				if (fault.empty()) {
+					const Common::String wrong = decodeScenePicture(engine, row.bar, s, blend);
+					if (!wrong.empty())
+						fault = "its bar, " + wrong;
+				}
+				if (!fault.empty())
+					fault = Common::String::format("row %u: %s", r, fault.c_str());
+				text += Common::String::format("%s layer %u at (%d, %d) font %s highlight %s bar %s at (%d, %d)", r ? ";" : ":", row.layer, row.x, row.y,
+				                               probeObject(sc, row.font).c_str(), probeObject(sc, row.highlightFont).c_str(),
+				                               probeResource(engine, row.bar, true).c_str(), row.barX, row.barY);
+			}
+		} else if (type == "CharacterToLetterMap") {
+			Common::Array<MmfwScripts::LetterMapEntry> map;
+			sc.getLetterMap(i, map);
+			Common::String list;
+			for (uint r = 0; r < map.size(); r++)
+				list += Common::String::format("%s%u %u", r ? "\n" : "", map[r].character, map[r].id);
+			text = Common::String::format("%u characters, md5 %s", map.size(), md5Of(list).c_str());
+		} else if (type == "SignInScene") {
+			MmfwScripts::SignInScene s;
+			if (o.records != 1 || !sc.getSignInScene(i, s)) {
+				fault = Common::String::format("%u records, not 1", o.records);
+			} else {
+				Common::SharedPtr<Graphics::ManagedSurface> bg;
+				bool blend;
+				const Common::String wrong = decodeScenePicture(engine, s.background, bg, blend);
+				if (!wrong.empty())
+					fault = "its background, " + wrong;
+				static const char *const kLineNames[] = { "opening line", "name prompt", "done prompt", "saved-game prompt", "Play's line", "Quit's line" };
+				if (fault.empty())
+					fault = checkSound(engine, s.music, "music");
+				if (fault.empty())
+					fault = checkSound(engine, s.click, "click");
+				for (uint k = 0; k < MmfwScripts::kSignInLines && fault.empty(); k++)
+					fault = checkSound(engine, s.lines[k], kLineNames[k]);
+				if (fault.empty())
+					fault = checkObjectType(sc, s.buttons, "ThreeStateButton", "buttons");
+				if (fault.empty())
+					fault = checkObjectType(sc, s.name, "TextDisplay", "name");
+				if (fault.empty())
+					fault = checkObjectType(sc, s.list, "SelectableTextDisplay", "list");
+				if (fault.empty())
+					fault = checkObjectType(sc, s.letters, "CharacterToLetterMap", "letters");
+				// Every letter the map types has a button, but the space, which
+				// button 5 types; and a picture in each font that shows it.
+				Common::Array<MmfwScripts::LetterMapEntry> map;
+				Common::Array<MmfwScripts::ThreeStateButton> buttons;
+				MmfwScripts::TextDisplay name;
+				Common::Array<MmfwScripts::ListRow> rows;
+				if (fault.empty() && s.letters >= 0)
+					sc.getLetterMap(s.letters, map);
+				if (s.buttons >= 0)
+					sc.getButtons(s.buttons, buttons);
+				const bool hasName = s.name >= 0 && sc.getTextDisplay(s.name, name);
+				if (s.list >= 0)
+					sc.getListRows(s.list, rows);
+				for (uint r = 0; r < map.size() && fault.empty(); r++) {
+					const MmfwScripts::LetterMapEntry &e = map[r];
+					bool button = e.id == MmfwSignInScene::kSpace;
+					for (const MmfwScripts::ThreeStateButton &b : buttons)
+						button = button || b.id == e.id;
+					const Common::String letter = Common::String::format("character %u, letter %u,", e.character, e.id);
+					if (!button)
+						fault = letter + " has no button";
+					else if (hasName && !fontHas(sc, name.font, e.id))
+						fault = letter + " isn't in the name's font";
+					for (uint k = 0; k < rows.size() && fault.empty(); k++) {
+						if (!fontHas(sc, rows[k].font, e.id) || !fontHas(sc, rows[k].highlightFont, e.id))
+							fault = Common::String::format("%s isn't in list row %u's fonts", letter.c_str(), k);
+					}
+				}
+				Common::String lines;
+				for (uint k = 0; k < MmfwScripts::kSignInLines; k++)
+					lines += (k ? ", " : "") + probeResource(engine, s.lines[k], false);
+				text = Common::String::format("background %s music %s buttons %s name %s list %s letters %s click %s lines %s idle %u",
+				                              probeResource(engine, s.background, true).c_str(), probeResource(engine, s.music, false).c_str(),
+				                              probeObject(sc, s.buttons).c_str(), probeObject(sc, s.name).c_str(), probeObject(sc, s.list).c_str(),
+				                              probeObject(sc, s.letters).c_str(), probeResource(engine, s.click, false).c_str(), lines.c_str(), s.idleTime);
+			}
+		} else {
+			continue;
+		}
+		objects++;
+		if (!fault.empty()) {
+			debugC(3, kDebugResource, "sign in %s %u %s %s FAIL: %s", fn, i, o.name.c_str(), type.c_str(), fault.c_str());
+			failed++;
+		} else {
+			debugC(3, kDebugResource, "sign in %s %u %s %s %s", fn, i, o.name.c_str(), type.c_str(), text.c_str());
+		}
+	}
+	debugC(3, kDebugResource, "sign in check %s: %u objects, %u failed", fn, objects, failed);
+	return failed;
+}
+
+const MmfwFont *MmfwSignInScene::loadFont(const MmfwScripts &sc, const TerraglyphEngine &engine, int index, Common::String &fault) {
+	for (const Common::SharedPtr<MmfwFont> &f : _fonts) {
+		if (f->getIndex() == index)
+			return f.get();
+	}
+	Common::SharedPtr<MmfwFont> f(new MmfwFont());
+	fault = f->load(sc, index, engine);
+	if (!fault.empty())
+		return nullptr;
+	_fonts.push_back(f);
+	return f.get();
+}
+
+bool MmfwSignInScene::load(const MmfwScripts &sc, const TerraglyphEngine &engine, Common::String &summary) {
+	const Common::String &fn = sc.getArchive().getFileName();
+	_fonts.clear();
+	_rows.clear();
+	_map.clear();
+	_players.clear();
+	_typed.clear();
+	_nameFont = nullptr;
+	_offset = 0;
+	_selected = -1;
+	_rowUnder = -1;
+	_lastRowPressed = -1;
+	const int root = sc.getRoot();
+	if (root < 0 || sc.getTypeName(sc.getObject(root).type) != "MummyApplication") {
+		warning("MMFW %s: object 0 is not a MummyApplication", fn.c_str());
+		return false;
+	}
+	const int sceneIndex = sc.resolveObject((int32)READ_LE_UINT32(sc.getRecord(root, 0) + MmfwScripts::kApplicationSignInScene));
+	if (sceneIndex < 0 || !sc.getSignInScene(sceneIndex, _scene)) {
+		warning("MMFW %s: the application has no Sign In scene", fn.c_str());
+		return false;
+	}
+	if (!loadButtons(sc, engine, _scene.background, _scene.buttons, "Sign In scene"))
+		return false;
+	if (_scene.letters < 0 || !sc.getLetterMap(_scene.letters, _map))
+		warning("MMFW %s: the Sign In scene has no letter map, so no key types", fn.c_str());
+
+	// The typed name (0x432100).
+	Common::String nameText = "none";
+	if (_scene.name >= 0 && sc.getTextDisplay(_scene.name, _name)) {
+		const Common::String user = Common::String::format("the Sign In scene's name, %s", sc.getObject(_scene.name).name.c_str());
+		Common::String fault;
+		_nameFont = loadFont(sc, engine, _name.font, fault);
+		if (!_nameFont)
+			warning("MMFW %s: %s, its font: %s; the typed name isn't drawn", fn.c_str(), user.c_str(), fault.c_str());
+		else
+			nameText = sc.getObject(_name.font).name;
+	} else {
+		warning("MMFW %s: the Sign In scene has no name display, so the typed name isn't drawn", fn.c_str());
+	}
+
+	// The list's rows (0x44F480), each two lines of text and a bar.
+	Common::Array<MmfwScripts::ListRow> records;
+	if (_scene.list < 0 || !sc.getListRows(_scene.list, records))
+		warning("MMFW %s: the Sign In scene has no player list", fn.c_str());
+	for (uint k = 0; k < records.size(); k++) {
+		const Common::String user = Common::String::format("the Sign In scene's list row %u, in %s", k, sc.getObject(_scene.list).name.c_str());
+		Row row;
+		row.record = records[k];
+		row.object = k;
+		Common::String fault, wrong;
+		row.font = loadFont(sc, engine, records[k].font, fault);
+		if (!row.font)
+			wrong = "its font, " + fault;
+		row.highlight = row.font ? loadFont(sc, engine, records[k].highlightFont, fault) : nullptr;
+		if (row.font && !row.highlight)
+			wrong = "its highlight font, " + fault;
+		if (wrong.empty()) {
+			wrong = decodeScenePicture(engine, records[k].bar, row.bar, row.barBlend);
+			if (!wrong.empty())
+				wrong = "its bar, " + wrong;
+		}
+		if (!wrong.empty()) {
+			warning("MMFW %s: %s: %s; it is left out", fn.c_str(), user.c_str(), wrong.c_str());
+			continue;
+		}
+		_rows.push_back(row);
+	}
+	refresh();
+	summary = Common::String::format("%s from %s: background %s, %u buttons, name in %s, %u of %u list rows, %u letters, idle %u ms",
+	                                 sc.getObject(sceneIndex).name.c_str(), sc.getObject(root).name.c_str(),
+	                                 engine.describeResource(_scene.background.value, true).c_str(), _buttons.size(), nameText.c_str(),
+	                                 _rows.size(), records.size(), _map.size(), _scene.idleTime);
+	return true;
+}
+
+void MmfwSignInScene::setPlayers(const Common::Array<Common::Array<uint32> > &players) {
+	_players = players;
+	_offset = 0;
+	_selected = -1;
+	refresh();
+}
+
+void MmfwSignInScene::removePlayer(uint index) {
+	if (index < _players.size())
+		_players.remove_at(index);
+	deselect();
+}
+
+bool MmfwSignInScene::edit(uint32 id) {
+	if (id > kButtonSpace && id <= kLastLetter && _typed.size() < kMaxName) {
+		if (id == kSpace && (_typed.empty() || _typed.back() == kSpace))
+			return false;
+		_typed.push_back(id);
+		return true;
+	}
+	if (id == kButtonBackspace) {
+		if (_typed.empty())
+			return false;
+		_typed.pop_back();
+		return true;
+	}
+	// The space button checks no length.
+	if (id == kButtonSpace && !_typed.empty() && _typed.back() != kSpace) {
+		_typed.push_back(kSpace);
+		return true;
+	}
+	return false;
+}
+
+bool MmfwSignInScene::mapCharacter(char c, uint32 &id) const {
+	const byte lower = (c >= 'A' && c <= 'Z') ? c - 'A' + 'a' : (byte)c;
+	for (const MmfwScripts::LetterMapEntry &e : _map) {
+		if (e.character == lower) {
+			id = e.id;
+			return true;
+		}
+	}
+	return false;
+}
+
+Common::String MmfwSignInScene::toCharacters(const Common::Array<uint32> &ids) const {
+	Common::String s;
+	for (uint32 id : ids) {
+		char c = '?';
+		for (const MmfwScripts::LetterMapEntry &e : _map) {
+			if (e.id == id) {
+				c = e.character;
+				break;
+			}
+		}
+		s += c;
+	}
+	return s;
+}
+
+int MmfwSignInScene::getSelectedPlayer() const {
+	return _selected >= 0 && _selected < (int)_rows.size() ? _offset + _selected : -1;
+}
+
+void MmfwSignInScene::refresh() {
+	// 0x44F860: each row shows its player, then the arrows are enabled, and
+	// one is disabled at an end.
+	const int rows = _rows.size(), count = _players.size();
+	const int end = MIN(_offset + rows, count);
+	bool up = true, down = true;
+	if (_selected < 0 || _selected >= rows) {
+		if (_offset == 0)
+			up = false;
+		if (end == count)
+			down = false;
+	} else {
+		if (_offset == 0 && _selected == 0)
+			up = false;
+		if (end == count && _selected == rows - 1)
+			down = false;
+		else if (rows > count && _selected == end - 1)
+			down = false;
+	}
+	_arrowEnabled[0] = up;
+	_arrowEnabled[1] = down;
+	setButtonEnabled(kButtonUp, up);
+	setButtonEnabled(kButtonDown, down);
+}
+
+bool MmfwSignInScene::isArrowEnabled(uint32 id) const {
+	return id == kButtonUp ? _arrowEnabled[0] : id == kButtonDown ? _arrowEnabled[1] : true;
+}
+
+void MmfwSignInScene::deselect() {
+	_selected = -1;
+	refresh();
+}
+
+void MmfwSignInScene::scrollUp() {
+	// Case 2: the selection up a row, or the list down by one.
+	if (_selected >= 0 && _selected < (int)_rows.size() && _selected - 1 >= 0)
+		_selected--;
+	else
+		_offset--;
+	refresh();
+}
+
+void MmfwSignInScene::scrollDown() {
+	// Case 3: the selection down a row, or the list up by one.
+	if (_selected >= 0 && _selected < (int)_rows.size() && _selected + 1 < (int)_rows.size())
+		_selected++;
+	else
+		_offset++;
+	refresh();
+}
+
+bool MmfwSignInScene::selectRow(int row) {
+	if (row < 0 || row >= (int)_rows.size() || _offset + row >= (int)_players.size())
+		return false;
+	_selected = row;
+	refresh();
+	return true;
+}
+
+int MmfwSignInScene::hitRow(const Common::Point &p) const {
+	// Each row's region covers its bar's picture, at its layer + 10, above the
+	// buttons (0x432650).
+	for (int k = (int)_rows.size() - 1; k >= 0; k--) {
+		const Row &r = _rows[k];
+		const Common::Rect area(r.record.barX, r.record.barY, r.record.barX + r.bar->w, r.record.barY + r.bar->h);
+		if (area.contains(p))
+			return k;
+	}
+	return -1;
+}
+
+bool MmfwSignInScene::findRowPoint(int row, Common::Point &p) const {
+	if (row < 0 || row >= (int)_rows.size())
+		return false;
+	const Row &r = _rows[row];
+	p = Common::Point(r.record.barX + r.bar->w / 2, r.record.barY + r.bar->h / 2);
+	return hitRow(p) == row;
+}
+
+MmfwSignInScene::Input MmfwSignInScene::fromButtons(const Changes &c) const {
+	Input in;
+	in.buttons = c;
+	in.rowPressed = -1;
+	in.twice = false;
+	in.redraw = c.redraw;
+	return in;
+}
+
+MmfwSignInScene::Input MmfwSignInScene::mouseMoveAt(const Common::Point &p, bool held) {
+	if (isLocked())
+		return fromButtons(mouseMove(p, held));
+	const int row = hitRow(p);
+	// Over a row, the buttons below see the mouse leave.
+	Input in = fromButtons(mouseMove(row >= 0 ? Common::Point(-1, -1) : p, held));
+	if (row != _rowUnder) {
+		_rowUnder = row;
+		in.redraw = true;
+	}
+	return in;
+}
+
+MmfwSignInScene::Input MmfwSignInScene::mouseDownAt(const Common::Point &p, uint32 time) {
+	if (isLocked())
+		return fromButtons(mouseDown(p));
+	const int row = hitRow(p);
+	if (row < 0)
+		return fromButtons(mouseDown(p));
+	Input in = fromButtons(mouseMove(Common::Point(-1, -1), false));
+	in.rowPressed = row;
+	in.twice = row == _lastRowPressed && time - _lastRowPressAt <= kDoubleClickTime;
+	_lastRowPressed = in.twice ? -1 : row;
+	_lastRowPressAt = time;
+	return in;
+}
+
+MmfwSignInScene::Input MmfwSignInScene::mouseUpAt(const Common::Point &p) {
+	if (!isLocked() && hitRow(p) >= 0)
+		return fromButtons(mouseUp(Common::Point(-1, -1)));
+	return fromButtons(mouseUp(p));
+}
+
+void MmfwSignInScene::textLayers(const Common::Array<uint32> &ids, const MmfwFont *font, const Common::Point &at, int layer,
+                                 Common::Array<Layered> &layers) const {
+	if (!font)
+		return;
+	Common::Array<MmfwTextSprite> sprites;
+	layoutText(*font, ids, at, sprites);
+	for (const MmfwTextSprite &s : sprites) {
+		Layered l;
+		l.layer = layer;
+		l.at = s.at;
+		l.surface = s.surface;
+		l.blend = s.blend;
+		layers.push_back(l);
+	}
+}
+
+void MmfwSignInScene::getLayers(Common::Array<Layered> &layers) const {
+	if (_nameFont)
+		textLayers(_typed, _nameFont, Common::Point(_name.x, _name.y), _name.layer, layers);
+	for (uint k = 0; k < _rows.size(); k++) {
+		const Row &r = _rows[k];
+		// The selected row's bar below its text (0x432650: the row's layer - 5).
+		if ((int)k == _selected) {
+			Layered l;
+			l.layer = (int)r.record.layer - 5;
+			l.at = Common::Point(r.record.barX, r.record.barY);
+			l.surface = r.bar.get();
+			l.blend = r.barBlend;
+			layers.push_back(l);
+		}
+		const int player = _offset + (int)k;
+		if (player >= 0 && player < (int)_players.size())
+			textLayers(_players[player], (int)k == _rowUnder ? r.highlight : r.font, Common::Point(r.record.x, r.record.y), r.record.layer, layers);
+	}
+}
+
+Common::String MmfwSignInScene::hashLayers(const Common::Array<Layered> &layers) const {
+	Common::String text;
+	for (const Layered &l : layers)
+		text += Common::String::format("%d %d %d %s\n", l.layer, l.at.x, l.at.y, hashRgba(l.surface->rawSurface()).c_str());
+	Common::MemoryReadStream s((const byte *)text.c_str(), text.size());
+	return Common::computeStreamMD5AsString(s);
+}
+
+Common::String MmfwSignInScene::hashName() const {
+	Common::Array<Layered> layers;
+	if (_nameFont)
+		textLayers(_typed, _nameFont, Common::Point(_name.x, _name.y), _name.layer, layers);
+	return hashLayers(layers);
+}
+
+Common::String MmfwSignInScene::hashList() const {
+	Common::Array<Layered> layers, all;
+	getLayers(all);
+	// Every layer but the name's.
+	Common::Array<Layered> name;
+	if (_nameFont)
+		textLayers(_typed, _nameFont, Common::Point(_name.x, _name.y), _name.layer, name);
+	for (uint i = name.size(); i < all.size(); i++)
+		layers.push_back(all[i]);
+	return hashLayers(layers);
 }
 
 void MmfwQuitScene::getLayers(Common::Array<Layered> &layers) const {

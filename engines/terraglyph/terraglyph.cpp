@@ -385,7 +385,117 @@ void TerraglyphEngine::changeScene(int scene) {
 }
 
 bool TerraglyphEngine::isSceneBuilt(int scene) {
-	return scene == kSceneMainMenu || scene == kSceneQuit || scene == kSceneSound || scene == kSceneExitGame;
+	return scene == kSceneMainMenu || scene == kSceneQuit || scene == kSceneSignIn || scene == kSceneSound || scene == kSceneExitGame;
+}
+
+bool TerraglyphEngine::playResource(uint32 resource, Audio::SoundHandle &handle) {
+	MmfwScripts::Resource r;
+	r.value = resource;
+	if (r.isNone())
+		return false;
+	const MmfwArchive *a = MmfwScripts::findResource(getResourceArchives(), r, false);
+	const MmfwSounds *sounds = a ? getSounds(a) : nullptr;
+	return sounds && playSound(*sounds, r.getMember(), handle);
+}
+
+namespace {
+
+/** Each player's name as letter IDs, as the Sign In scene lists them */
+Common::Array<Common::Array<uint32> > playerNames(const Common::Array<Gen2Player> &players) {
+	Common::Array<Common::Array<uint32> > names;
+	for (const Gen2Player &p : players) {
+		Common::Array<uint32> ids;
+		for (uint16 id : p.state.name)
+			ids.push_back(id);
+		names.push_back(ids);
+	}
+	return names;
+}
+
+bool sameName(const Common::Array<uint16> &a, const Common::Array<uint32> &b) {
+	if (a.size() != b.size())
+		return false;
+	for (uint k = 0; k < a.size(); k++) {
+		if (a[k] != b[k])
+			return false;
+	}
+	return true;
+}
+
+Common::String idList(const Common::Array<uint32> &ids) {
+	Common::String s;
+	for (uint k = 0; k < ids.size(); k++)
+		s += Common::String::format("%s%u", k ? " " : "", ids[k]);
+	return s.empty() ? Common::String("none") : s;
+}
+
+} // End of anonymous namespace
+
+TerraglyphEngine::SignInPlay TerraglyphEngine::playSignIn(const MmfwSignInScene &scene, const Common::Array<Gen2Player> &players,
+                                                          bool linePlaying) {
+	// 0x44EE70: the signed-in player saved; then the selected row's name, or
+	// the typed one, looked for among the players.
+	SignInPlay r;
+	saveGen2Player();
+	const int selected = scene.getSelectedPlayer();
+	const Common::Array<uint32> &ids = selected >= 0 ? scene.getPlayer(selected) : scene.getTyped();
+	for (const Gen2Player &p : players) {
+		if (!sameName(p.state.name, ids))
+			continue;
+		// Loaded (0x43CF80): their scene from slot 2. Slot 4's music volume
+		// isn't set: ScummVM's volumes are the player's (WP-154 D1).
+		signInGen2(p);
+		r.loaded = true;
+		r.next = (int)p.state.slots[MmfwGameState::kSlotScene];
+		r.line = MmfwScripts::kLinePlay;
+		return r;
+	}
+	if (ids.empty()) {
+		if (!linePlaying)
+			r.line = MmfwScripts::kLineNamePrompt;
+		return r;
+	}
+	// A new player (0x43CC70), named in characters through the map (+0xA8).
+	const Common::Error err = createGen2Player(scene.toCharacters(ids), ids);
+	if (err.getCode() != Common::kNoError) {
+		r.fault = err.getDesc();
+		return r;
+	}
+	r.created = true;
+	r.next = kSceneLevel;
+	r.line = MmfwScripts::kLinePlay;
+	return r;
+}
+
+uint TerraglyphEngine::getSignInIdleLine(const MmfwSignInScene &scene, int &draw) {
+	// 0x44FD10: the done prompt with a name typed; else a draw of 0 or 1
+	// (0x42B950), 0 the name prompt and 1 the opening line with no players
+	// or the saved-game prompt.
+	draw = -1;
+	if (!scene.getTyped().empty())
+		return MmfwScripts::kLineDonePrompt;
+	draw = _randomSource.getRandomNumber(1);
+	if (draw == 0)
+		return MmfwScripts::kLineNamePrompt;
+	return scene.getPlayerCount() == 0 ? MmfwScripts::kLineIntro : MmfwScripts::kLineSavedPrompt;
+}
+
+bool TerraglyphEngine::deleteSignInPlayer(MmfwSignInScene &scene, Common::Array<Gen2Player> &players) {
+	// 0x44F120, Delete: the selected row's player, their save deleted
+	// (0x43CE70), out of the list, and the list deselected.
+	const int selected = scene.getSelectedPlayer();
+	if (selected < 0)
+		return false;
+	for (uint i = 0; i < players.size(); i++) {
+		if (!sameName(players[i].state.name, scene.getPlayer(selected)))
+			continue;
+		debugC(1, kDebugScript, "player %s deleted, slot %d", players[i].name.c_str(), players[i].slot);
+		deletePlayer(players[i].slot);
+		players.remove_at(i);
+		break;
+	}
+	scene.removePlayer(selected);
+	return true;
 }
 
 void TerraglyphEngine::runQuitCheck() {
@@ -732,6 +842,329 @@ void TerraglyphEngine::runSoundCheck() {
 	debugC(3, kDebugGraphics, "sound scene: volumes put back; %u events, %u failed", events, failed);
 }
 
+void TerraglyphEngine::runSignInCheck() {
+	// The Sign In scene with no window (WP-155): opened from the menu, a
+	// name typed by buttons and keys with each rule of 0x44E6E0, Play making
+	// the player, the list with its rows, arrows and clicks, Delete, and
+	// Quit. The players are saves in the self-test's own save folder, which
+	// must start empty; every player made is deleted. The letter IDs are
+	// checked against a table kept here apart from the scene's map: a to z
+	// are 6 to 31, 0 to 9 32 to 41, and the space 42.
+	static const char *const kOthers[] = { "fred", "daphne", "velma", "shaggy", "scrappy", "jinx" };
+	uint failed = 0, events = 0;
+	const auto expect = [&failed](bool ok, const Common::String &what) {
+		if (!ok) {
+			debugC(3, kDebugGraphics, "sign in scene: FAIL, %s", what.c_str());
+			failed++;
+		}
+	};
+	const auto idsOf = [](const char *s) {
+		Common::Array<uint32> ids;
+		for (; *s; s++)
+			ids.push_back(*s == ' ' ? 42 : (*s >= '0' && *s <= '9') ? 32 + (*s - '0') : 6 + (*s - 'a'));
+		return ids;
+	};
+	const auto lineName = [this](const MmfwSignInScene &s, int which) {
+		return which < 0 ? Common::String("none") : Common::String::format("%d %s", which, describeResource(s.getScene().lines[which].value, false).c_str());
+	};
+
+	MmfwMainMenu menu;
+	Common::String summary;
+	if (!_scripts || !menu.load(*_scripts, *this, summary)) {
+		debugC(3, kDebugGraphics, "sign in scene: FAIL, no menu");
+		return;
+	}
+	Common::String buttons;
+	for (uint i = 0; i < menu.getButtonCount(); i++) {
+		if (menu.getClickScene(menu.getButton(i).record.id) == kSceneSignIn)
+			buttons += Common::String::format("%s%u", buttons.empty() ? "" : ", ", menu.getButton(i).record.id);
+	}
+	expect(!buttons.empty(), "no menu button goes to scene 5");
+	Common::Array<Gen2Player> players;
+	listGen2Players(players);
+	if (!players.empty()) {
+		debugC(3, kDebugGraphics, "sign in scene: FAIL, the save folder already holds %u players; the pass needs an empty one", players.size());
+		return;
+	}
+	const bool wasFirst = _firstSignIn;
+	_scene = _previousScene = 0;
+	changeScene(kSceneMainMenu);
+
+	uint32 clock = 1000; // the presses' times, for the double click
+	const auto open = [&](MmfwSignInScene &s) {
+		changeScene(kSceneSignIn);
+		Common::String sum;
+		const bool ok = s.load(*_scripts, *this, sum);
+		listGen2Players(players);
+		if (ok)
+			s.setPlayers(playerNames(players));
+		const Common::String music = _firstSignIn ? describeResource(s.getScene().music.value, false) + ", the first Sign In" : Common::String("none, not the first Sign In");
+		_firstSignIn = false;
+		debugC(3, kDebugGraphics, "sign in scene: the menu's buttons %s go to scene %d; scene %d, previous %d: %s; %u players; music %s; line %s",
+		       buttons.c_str(), kSceneSignIn, _scene, _previousScene, ok ? sum.c_str() : "FAIL, not built", players.size(), music.c_str(),
+		       ok ? lineName(s, MmfwScripts::kLineIntro).c_str() : "none");
+		return ok;
+	};
+	const auto state = [](const MmfwSignInScene &s) {
+		return Common::String::format("offset %d, row %d, player %d, arrows up %d down %d; list md5 %s", s.getOffset(), s.getSelectedRow(),
+		                              s.getSelectedPlayer(), s.isArrowEnabled(MmfwSignInScene::kButtonUp), s.isArrowEnabled(MmfwSignInScene::kButtonDown),
+		                              s.hashList().c_str());
+	};
+	// A button clicked through the mouse, as a launch's would be: its ID, or -1.
+	const auto click = [&](MmfwSignInScene &s, const Common::Point &p) {
+		events++;
+		s.mouseMoveAt(p, false);
+		s.mouseDownAt(p, clock += 1000);
+		return s.mouseUpAt(p).buttons.clicked;
+	};
+	const auto pointOf = [](const MmfwSignInScene &s, uint32 id, Common::Point &p) {
+		const int i = s.findButton(id);
+		return i >= 0 && s.findPoint(i, p);
+	};
+	// A typing button or key, as the live scene takes it.
+	const auto typed = [](MmfwSignInScene &s, uint32 id) {
+		if (s.getSelectedRow() >= 0)
+			s.deselect();
+		return s.edit(id);
+	};
+	const auto typeButton = [&](MmfwSignInScene &s, uint32 id, const char *what, bool wanted) {
+		Common::Point p;
+		if (!pointOf(s, id, p)) {
+			expect(false, Common::String::format("no point on button %u", id));
+			return;
+		}
+		const int clicked = click(s, p);
+		const bool changed = clicked == (int)id && MmfwSignInScene::isTypingButton(clicked) && typed(s, clicked);
+		debugC(3, kDebugGraphics, "sign in scene: %s, button %u at (%d, %d): click %d, %s; typed %s; name md5 %s", what, id, p.x, p.y, clicked,
+		       changed ? "changed" : "no change", idList(s.getTyped()).c_str(), s.hashName().c_str());
+		expect(clicked == (int)id, Common::String::format("button %u clicked as %d", id, clicked));
+		expect(changed == wanted, Common::String::format("%s %s the name", what, changed ? "changed" : "didn't change"));
+	};
+	const auto typeKeys = [&](MmfwSignInScene &s, const char *keys, uint wanted) {
+		uint changes = 0;
+		for (const char *k = keys; *k; k++) {
+			events++;
+			uint32 id;
+			if (s.mapCharacter(*k, id) && typed(s, id))
+				changes++;
+		}
+		debugC(3, kDebugGraphics, "sign in scene: keys \"%s\": %u changes; typed %s; name md5 %s", keys, changes, idList(s.getTyped()).c_str(),
+		       s.hashName().c_str());
+		expect(changes == wanted, Common::String::format("keys \"%s\" made %u changes, not %u", keys, changes, wanted));
+	};
+	const auto doPlay = [&](MmfwSignInScene &s, const char *what, bool linePlaying) {
+		events++;
+		const SignInPlay r = playSignIn(s, players, linePlaying);
+		listGen2Players(players);
+		debugC(3, kDebugGraphics, "sign in scene: %s: %s%s, line %s, next %d; signed in %s, slot %d; %u saved players%s%s", what,
+		       r.created ? "new player" : r.loaded ? "player loaded" : "no player", r.loaded ? Common::String::format(" (scene slot %u)", _gameState.slots[MmfwGameState::kSlotScene]).c_str() : "",
+		       lineName(s, r.line).c_str(), r.next, _playerName.empty() ? "nobody" : _playerName.c_str(), _playerSlot, players.size(),
+		       r.fault.empty() ? "" : ", fault ", r.fault.c_str());
+		return r;
+	};
+	const auto leave = [&](int next) {
+		// The line's end (0x435140): the scene, or the menu if it isn't built (D2).
+		changeScene(next);
+		if (!isSceneBuilt(next))
+			changeScene(kSceneMainMenu);
+		debugC(3, kDebugGraphics, "sign in scene: to scene %d%s; scene %d, previous %d", next, isSceneBuilt(next) ? "" : ", not built: the main menu",
+		       _scene, _previousScene);
+	};
+
+	// 1. Opened from the menu with no players: the arrows disabled.
+	MmfwSignInScene s1;
+	if (!open(s1)) {
+		debugC(3, kDebugGraphics, "sign in scene: FAIL, the scene can't be built");
+		return;
+	}
+	debugC(3, kDebugGraphics, "sign in scene: opened: %u rows; %s", s1.getRowCount(), state(s1).c_str());
+	expect(!s1.isArrowEnabled(MmfwSignInScene::kButtonUp) && !s1.isArrowEnabled(MmfwSignInScene::kButtonDown), "an arrow is enabled with no players");
+	int draw;
+	uint idle = getSignInIdleLine(s1, draw);
+	debugC(3, kDebugGraphics, "sign in scene: idle with no name: draw %d, line %s", draw, lineName(s1, idle).c_str());
+	expect(idle == (draw == 0 ? MmfwScripts::kLineNamePrompt : MmfwScripts::kLineIntro), "the idle line isn't 0x44FD10's");
+
+	// 2. The name, by each rule.
+	typeButton(s1, MmfwSignInScene::kButtonSpace, "space first", false);
+	typeKeys(s1, " ", 0);
+	typeKeys(s1, "SCOOB", 5);
+	typeButton(s1, idsOf("y")[0], "letter y", true);
+	typeButton(s1, MmfwSignInScene::kButtonBackspace, "backspace", true);
+	typeKeys(s1, "y", 1);
+	typeButton(s1, MmfwSignInScene::kButtonSpace, "space", true);
+	typeKeys(s1, " ", 0);
+	typeButton(s1, MmfwSignInScene::kButtonSpace, "space after a space", false);
+	typeKeys(s1, "doo", 3);
+	typeKeys(s1, "x", 0);
+	// The space button checks no length (0x44E6E0), as the game does.
+	typeButton(s1, MmfwSignInScene::kButtonSpace, "space at 10 letters", true);
+	typeButton(s1, MmfwSignInScene::kButtonBackspace, "backspace", true);
+	expect(s1.getTyped() == idsOf("scooby doo"), Common::String::format("the name is %s, not scooby doo's IDs", idList(s1.getTyped()).c_str()));
+	idle = getSignInIdleLine(s1, draw);
+	debugC(3, kDebugGraphics, "sign in scene: idle with a name: draw %d, line %s", draw, lineName(s1, idle).c_str());
+	expect(idle == MmfwScripts::kLineDonePrompt && draw < 0, "the idle line with a name isn't the done prompt");
+
+	// 3. Play: a new player, to scene 3.
+	Common::Point play;
+	expect(pointOf(s1, MmfwSignInScene::kButtonPlay, play) && click(s1, play) == MmfwSignInScene::kButtonPlay, "Play isn't clicked");
+	SignInPlay r = doPlay(s1, "Play with a new name", false);
+	expect(r.created && r.next == kSceneLevel && r.line == MmfwScripts::kLinePlay, "Play didn't make a player for scene 3");
+	expect(players.size() == 1 && sameName(players[0].state.name, idsOf("scooby doo")) && players[0].name == "scooby doo" &&
+	       players[0].state.slots[MmfwGameState::kSlotScene] == 12,
+	       "the save isn't scooby doo's new state");
+	leave(r.next);
+
+	// 4. Opened again: the player listed, hovered, clicked once, twice.
+	MmfwSignInScene s2;
+	if (!open(s2)) {
+		debugC(3, kDebugGraphics, "sign in scene: FAIL, the scene can't be built again");
+		return;
+	}
+	debugC(3, kDebugGraphics, "sign in scene: opened: %s", state(s2).c_str());
+	expect(s2.getPlayerCount() == 1 && !s2.isArrowEnabled(MmfwSignInScene::kButtonUp) && !s2.isArrowEnabled(MmfwSignInScene::kButtonDown),
+	       "one player and an arrow enabled");
+	idle = getSignInIdleLine(s2, draw);
+	debugC(3, kDebugGraphics, "sign in scene: idle with a player: draw %d, line %s", draw, lineName(s2, idle).c_str());
+	expect(idle == (draw == 0 ? MmfwScripts::kLineNamePrompt : MmfwScripts::kLineSavedPrompt), "the idle line isn't 0x44FD10's");
+	Common::Point row0;
+	if (!s2.findRowPoint(0, row0)) {
+		debugC(3, kDebugGraphics, "sign in scene: FAIL, no point on row 0");
+		return;
+	}
+	events++;
+	s2.mouseMoveAt(row0, false);
+	debugC(3, kDebugGraphics, "sign in scene: row 0 under the mouse at (%d, %d): row %d; %s", row0.x, row0.y, s2.getRowUnderMouse(), state(s2).c_str());
+	expect(s2.getRowUnderMouse() == 0, "row 0 isn't under the mouse");
+	const auto pressRow = [&](MmfwSignInScene &s, const Common::Point &p, uint32 gap) {
+		events++;
+		clock += gap;
+		const MmfwSignInScene::Input in = s.mouseDownAt(p, clock);
+		s.mouseUpAt(p);
+		const bool selected = in.rowPressed >= 0 && s.selectRow(in.rowPressed);
+		debugC(3, kDebugGraphics, "sign in scene: row pressed at (%d, %d), %u ms after the last: row %d, %s%s; %s", p.x, p.y, gap, in.rowPressed,
+		       selected ? "selected" : "not selected", in.twice ? ", a double click" : "", state(s).c_str());
+		return in;
+	};
+	MmfwSignInScene::Input in = pressRow(s2, row0, 5000);
+	expect(!in.twice && s2.getSelectedPlayer() == 0, "one press didn't select player 0");
+	in = pressRow(s2, row0, MmfwSignInScene::kDoubleClickTime + 1);
+	expect(!in.twice, "two presses apart are a double click");
+	in = pressRow(s2, row0, MmfwSignInScene::kDoubleClickTime);
+	expect(in.twice, "two quick presses aren't a double click");
+	r = doPlay(s2, "the double click's Play", false);
+	expect(r.loaded && r.next == 12 && _playerName == "scooby doo", "the double click didn't load scooby doo for scene 12");
+	leave(r.next);
+
+	// 5. More players than rows, typed and played, then the arrows.
+	const uint more = s2.getRowCount();
+	expect(more <= ARRAYSIZE(kOthers), Common::String::format("%u rows, more than the %u names kept", more, (uint)ARRAYSIZE(kOthers)));
+	for (uint k = 0; k < more && k < ARRAYSIZE(kOthers); k++) {
+		MmfwSignInScene s;
+		if (!open(s))
+			break;
+		typeKeys(s, kOthers[k], (uint)strlen(kOthers[k]));
+		// Enter, as Play (Inferred).
+		r = doPlay(s, "Enter with a new name", false);
+		expect(r.created, Common::String::format("%s wasn't made", kOthers[k]));
+		leave(r.next);
+	}
+	MmfwSignInScene s3;
+	if (!open(s3)) {
+		debugC(3, kDebugGraphics, "sign in scene: FAIL, the scene can't be built again");
+		return;
+	}
+	Common::String names;
+	for (uint k = 0; k < s3.getPlayerCount(); k++)
+		names += (k ? ", " : "") + s3.toCharacters(s3.getPlayer(k));
+	debugC(3, kDebugGraphics, "sign in scene: opened: players %s; %s", names.c_str(), state(s3).c_str());
+	expect(s3.getPlayerCount() == more + 1 && !s3.isArrowEnabled(MmfwSignInScene::kButtonUp) && s3.isArrowEnabled(MmfwSignInScene::kButtonDown),
+	       "the list doesn't open with only the down arrow");
+	Common::Point down, up;
+	if (!pointOf(s3, MmfwSignInScene::kButtonDown, down)) {
+		debugC(3, kDebugGraphics, "sign in scene: FAIL, no point on the down arrow");
+		return;
+	}
+	const auto arrow = [&](MmfwSignInScene &s, const Common::Point &p, uint32 id, const char *what) {
+		const int clicked = click(s, p);
+		if (clicked == MmfwSignInScene::kButtonUp)
+			s.scrollUp();
+		else if (clicked == MmfwSignInScene::kButtonDown)
+			s.scrollDown();
+		debugC(3, kDebugGraphics, "sign in scene: %s, button %u at (%d, %d): click %d; %s", what, id, p.x, p.y, clicked, state(s).c_str());
+		return clicked;
+	};
+	expect(arrow(s3, down, MmfwSignInScene::kButtonDown, "down") == MmfwSignInScene::kButtonDown && s3.getOffset() == 1 &&
+	       s3.isArrowEnabled(MmfwSignInScene::kButtonUp) && !s3.isArrowEnabled(MmfwSignInScene::kButtonDown),
+	       "down didn't scroll to the end");
+	expect(arrow(s3, down, MmfwSignInScene::kButtonDown, "down, disabled") < 0 && s3.getOffset() == 1, "the disabled down arrow took a click");
+	if (!pointOf(s3, MmfwSignInScene::kButtonUp, up)) {
+		debugC(3, kDebugGraphics, "sign in scene: FAIL, no point on the up arrow");
+		return;
+	}
+	expect(arrow(s3, up, MmfwSignInScene::kButtonUp, "up") == MmfwSignInScene::kButtonUp && s3.getOffset() == 0, "up didn't scroll back");
+	Common::Point last;
+	if (s3.findRowPoint(more - 1, last)) {
+		pressRow(s3, last, 5000);
+		expect(s3.getSelectedPlayer() == (int)more - 1 && s3.isArrowEnabled(MmfwSignInScene::kButtonUp) && s3.isArrowEnabled(MmfwSignInScene::kButtonDown),
+		       "the last row's selection doesn't enable both arrows");
+		arrow(s3, down, MmfwSignInScene::kButtonDown, "down with the last row selected");
+		expect(s3.getOffset() == 1 && s3.getSelectedRow() == (int)more - 1 && s3.getSelectedPlayer() == (int)more &&
+		       !s3.isArrowEnabled(MmfwSignInScene::kButtonDown),
+		       "down at the last row didn't scroll the list under the selection");
+		arrow(s3, up, MmfwSignInScene::kButtonUp, "up with a row selected");
+		expect(s3.getOffset() == 1 && s3.getSelectedRow() == (int)more - 2, "up didn't move the selection");
+	} else {
+		expect(false, "no point on the last row");
+	}
+	// A letter deselects (0x44F9D0).
+	typeKeys(s3, "a", 1);
+	expect(s3.getSelectedRow() < 0, "a letter didn't deselect");
+
+	// 6. Each player selected and deleted, from a fresh scene.
+	MmfwSignInScene s4;
+	if (!open(s4)) {
+		debugC(3, kDebugGraphics, "sign in scene: FAIL, the scene can't be built again");
+		return;
+	}
+	events++;
+	expect(!deleteSignInPlayer(s4, players), "Delete with no selection deleted");
+	while (s4.getPlayerCount()) {
+		const uint before = players.size();
+		const Common::String name = s4.toCharacters(s4.getPlayer(0));
+		pressRow(s4, row0, 5000);
+		events++;
+		const bool deleted = deleteSignInPlayer(s4, players);
+		Common::Array<Gen2Player> saved;
+		listGen2Players(saved);
+		debugC(3, kDebugGraphics, "sign in scene: Delete %s: %s; %u listed, %u saved; signed in %s; %s", name.c_str(), deleted ? "deleted" : "not deleted",
+		       s4.getPlayerCount(), saved.size(), _playerName.empty() ? "nobody" : _playerName.c_str(), state(s4).c_str());
+		if (!deleted || saved.size() != before - 1 || s4.getPlayerCount() != saved.size()) {
+			expect(false, Common::String::format("%s wasn't deleted", name.c_str()));
+			break;
+		}
+	}
+
+	// 7. Play with no name: the name prompt, unless a line plays.
+	r = doPlay(s4, "Play with no name", false);
+	expect(!r.created && !r.loaded && r.line == MmfwScripts::kLineNamePrompt && r.next < 0, "Play with no name isn't the name prompt");
+	r = doPlay(s4, "Play with no name while a line plays", true);
+	expect(r.line < 0 && r.next < 0, "Play with no name over a line plays one");
+
+	// 8. Quit: its line, then scene 4.
+	Common::Point quit;
+	const int clicked = pointOf(s4, MmfwSignInScene::kButtonQuit, quit) ? click(s4, quit) : -1;
+	debugC(3, kDebugGraphics, "sign in scene: Quit, button %d at (%d, %d): click %d, line %s", MmfwSignInScene::kButtonQuit, quit.x, quit.y, clicked,
+	       lineName(s4, MmfwScripts::kLineQuit).c_str());
+	expect(clicked == MmfwSignInScene::kButtonQuit, "Quit isn't clicked");
+	leave(MmfwSignInScene::kQuitScene);
+	expect(_scene == kSceneQuit && _previousScene == kSceneSignIn, Common::String::format("Quit ends at scene %d, not 4", _scene));
+	listGen2Players(players);
+	_firstSignIn = wasFirst;
+	_gameState.reset();
+	expect(players.empty(), "players are left in the save folder");
+	debugC(3, kDebugGraphics, "sign in scene: closed, %u saved players; %u events, %u failed", players.size(), events, failed);
+}
+
 Common::Error TerraglyphEngine::runGen2() {
 	syncSoundSettings();
 
@@ -873,6 +1306,12 @@ Common::Error TerraglyphEngine::runGen2() {
 			checkSoundObjects(*_scripts, *this);
 		if (debugChannelSet(3, kDebugGraphics))
 			runSoundCheck();
+		// The Sign In scene's objects and its pass (WP-155), after WP-154's
+		// lines so they stay as they were.
+		if (debugChannelSet(3, kDebugResource) && _scripts)
+			checkSignInObjects(*_scripts, *this);
+		if (debugChannelSet(3, kDebugGraphics))
+			runSignInCheck();
 		debugC(3, kDebugScript, "self-test done");
 		// The self-test ends here, before the window's loop. An error return
 		// would open a dialog, which hangs a headless run, so stop cleanly.
@@ -891,7 +1330,7 @@ Common::Error TerraglyphEngine::runGen2() {
 		if (!menu.load(*_scripts, *this, summary))
 			return Common::Error(Common::kNoGameDataFoundError, "the main menu, from the scripts");
 	}
-	warning("%s: the Gen 2 game is not playable yet; its main menu, Quit and Sound scenes are shown, and the menu's other buttons go nowhere",
+	warning("%s: the Gen 2 game is not playable yet; its main menu, Sign In, Quit and Sound scenes are shown, and the menu's other buttons go nowhere",
 	        getGameId().c_str());
 	CursorMan.showMouse(true);
 	changeScene(kSceneMainMenu);
@@ -904,6 +1343,8 @@ Common::Error TerraglyphEngine::runGen2() {
 			runQuitScene();
 		} else if (_scene == kSceneSound) {
 			runSoundScene();
+		} else if (_scene == kSceneSignIn) {
+			runSignInScene();
 		} else if (_scene == kSceneExitGame) {
 			// SceneExitGame (0x43AA10) asks the application to end; here that
 			// is ScummVM's own quit (D1).
@@ -1038,9 +1479,14 @@ void TerraglyphEngine::runQuitScene() {
 		redraw |= quit.getPlayer().update(_system->getMillis());
 		if (quit.getPlayer().takeFiredKey() == MmfwQuitScene::kLineEndKey) {
 			if (quit.getChoice() == MmfwQuitScene::kButtonYes) {
-				// 0x455DE0: the save step (0x43CED0) needs a signed-in player,
-				// and there is none yet; then the scene Yes leads to.
-				debugC(1, kDebugScript, "quit scene: Yes's line ended; the save step skipped, no player is signed in; to scene %u", quit.getScene().exitScene);
+				// 0x455DE0: the signed-in player saved (0x43CED0), if there is
+				// one; then the scene Yes leads to.
+				if (_playerSlot >= 0) {
+					debugC(1, kDebugScript, "quit scene: Yes's line ended; %s saved; to scene %u", _playerName.c_str(), quit.getScene().exitScene);
+					saveGen2Player();
+				} else {
+					debugC(1, kDebugScript, "quit scene: Yes's line ended; the save step skipped, no player is signed in; to scene %u", quit.getScene().exitScene);
+				}
 				changeScene(quit.getScene().exitScene);
 			} else {
 				debugC(1, kDebugScript, "quit scene: No's line ended; to scene %d", _previousScene);
@@ -1142,6 +1588,193 @@ void TerraglyphEngine::runSoundScene() {
 	// ScummVM keeps the volumes in its settings, so they outlast a restart.
 	if (changed)
 		ConfMan.flushToDisk();
+}
+
+void TerraglyphEngine::runSignInScene() {
+	// SceneSignIn (WP-155): a name typed by the letter buttons or the keys,
+	// or a saved player picked from the list, then Play. Players are ScummVM
+	// saves (D1). Play's line leads to the player's scene, which isn't built
+	// yet, so the menu comes back with the player signed in (D2).
+	MmfwSignInScene scene;
+	Common::String summary;
+	if (!scene.load(*_scripts, *this, summary)) {
+		warning("%s: the Sign In scene can't be built; back to scene %d", getGameId().c_str(), _previousScene);
+		changeScene(_previousScene);
+		return;
+	}
+	const MmfwScripts::SignInScene &record = scene.getScene();
+	Common::Array<Gen2Player> players;
+	listGen2Players(players);
+	scene.setPlayers(playerNames(players));
+	debugC(1, kDebugScript, "sign in scene: %s; %u players", summary.c_str(), players.size());
+
+	// The music, on the first Sign In since the game started (0x43CB90 with
+	// +0x508 set), looping (Inferred).
+	if (_firstSignIn) {
+		_firstSignIn = false;
+		MmfwScripts::Resource m = record.music;
+		const MmfwArchive *a = m.isNone() ? nullptr : MmfwScripts::findResource(getResourceArchives(), m, false);
+		const MmfwSounds *sounds = a ? getSounds(a) : nullptr;
+		Audio::SeekableAudioStream *stream = sounds ? sounds->createAudioStream(m.getMember()) : nullptr;
+		if (stream) {
+			debugC(1, kDebugAudio, "music %s playing, looping", describeResource(m.value, false).c_str());
+			_mixer->stopHandle(_musicHandle);
+			_mixer->playStream(Audio::Mixer::kMusicSoundType, &_musicHandle, Audio::makeLoopingAudioStream(stream, 0));
+		} else if (!m.isNone()) {
+			warning("%s: the Sign In music 0x%08x can't be played", getGameId().c_str(), m.value);
+		}
+	}
+
+	Graphics::ManagedSurface frame;
+	const auto show = [&]() {
+		scene.compose(frame);
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
+	};
+	scene.mouseMoveAt(_system->getEventManager()->getMousePos(), false);
+	show();
+	showGameCursor(scene.getCursorId());
+
+	// The scene's one line player (+0x5C), and a channel for each click that
+	// overlaps (+0x1D4).
+	Audio::SoundHandle line;
+	Common::Array<Audio::SoundHandle> clicks;
+	const auto playLine = [&](uint which) {
+		debugC(1, kDebugScript, "sign in scene: line %u, %s", which, describeResource(record.lines[which].value, false).c_str());
+		if (!record.lines[which].isNone() && !playResource(record.lines[which].value, line))
+			warning("%s: the Sign In line 0x%08x can't be played", getGameId().c_str(), record.lines[which].value);
+	};
+	const auto playClick = [&]() {
+		for (Audio::SoundHandle &h : clicks) {
+			if (!_mixer->isSoundHandleActive(h)) {
+				playResource(record.click.value, h);
+				return;
+			}
+		}
+		clicks.push_back(Audio::SoundHandle());
+		playResource(record.click.value, clicks.back());
+	};
+	uint32 idleFrom = _system->getMillis();
+	int next = -1; // the scene the playing line leads to
+	playLine(MmfwScripts::kLineIntro);
+
+	bool redraw = false;
+	const auto play = [&]() {
+		const SignInPlay r = playSignIn(scene, players, _mixer->isSoundHandleActive(line));
+		idleFrom = _system->getMillis();
+		if (!r.fault.empty())
+			warning("%s: Play can't make the player: %s", getGameId().c_str(), r.fault.c_str());
+		if (r.line >= 0)
+			playLine(r.line);
+		if (r.next >= 0) {
+			// The engine takes no input while the line plays: the game's
+			// code doesn't say.
+			debugC(1, kDebugScript, "sign in scene: Play, %s %s; to scene %d after the line", r.created ? "new player" : "player",
+			       _playerName.c_str(), r.next);
+			next = r.next;
+			scene.lock();
+		}
+	};
+	const auto type = [&](uint32 id) {
+		// 0x44F9D0 for a letter, backspace or space; and a key (0x44F120).
+		playClick();
+		idleFrom = _system->getMillis();
+		if (scene.getSelectedRow() >= 0)
+			scene.deselect();
+		if (scene.edit(id))
+			debugC(2, kDebugScript, "sign in scene: typed %s", scene.toCharacters(scene.getTyped()).c_str());
+		redraw = true;
+	};
+
+	Common::Event e;
+	Graphics::FrameLimiter limiter(_system, 60);
+	bool held = false;
+	while (!shouldQuit() && !_sceneChanged) {
+		while (!_sceneChanged && _system->getEventManager()->pollEvent(e)) {
+			if (e.type == Common::EVENT_KEYDOWN) {
+				if (scene.isLocked())
+					continue;
+				if (e.kbd.keycode == Common::KEYCODE_RETURN || e.kbd.keycode == Common::KEYCODE_KP_ENTER) {
+					// Enter runs a callback bound at run time (0x40DE80): Play (Inferred).
+					play();
+				} else if (e.kbd.keycode == Common::KEYCODE_BACKSPACE) {
+					type(MmfwSignInScene::kButtonBackspace);
+				} else if (e.kbd.keycode == Common::KEYCODE_DELETE) {
+					if (deleteSignInPlayer(scene, players))
+						redraw = true;
+				} else if (e.kbd.ascii >= 32 && e.kbd.ascii < 127) {
+					uint32 id;
+					if (scene.mapCharacter((char)e.kbd.ascii, id))
+						type(id);
+				}
+				continue;
+			}
+			MmfwSignInScene::Input in;
+			if (e.type == Common::EVENT_MOUSEMOVE) {
+				in = scene.mouseMoveAt(e.mouse, held);
+			} else if (e.type == Common::EVENT_LBUTTONDOWN) {
+				held = true;
+				in = scene.mouseDownAt(e.mouse, _system->getMillis());
+			} else if (e.type == Common::EVENT_LBUTTONUP) {
+				held = false;
+				in = scene.mouseUpAt(e.mouse);
+			} else {
+				continue;
+			}
+			redraw |= in.redraw;
+			if (in.rowPressed >= 0 && scene.selectRow(in.rowPressed)) {
+				// 0x44FBD0, and 0x44FC60 for the second press: Play.
+				redraw = true;
+				debugC(2, kDebugScript, "sign in scene: row %d selected, %s", in.rowPressed,
+				       scene.toCharacters(scene.getPlayer(scene.getSelectedPlayer())).c_str());
+				if (in.twice)
+					play();
+			}
+			const int clicked = in.buttons.clicked;
+			if (clicked >= 0) {
+				if (MmfwSignInScene::isTypingButton(clicked)) {
+					type(clicked);
+				} else if (clicked == MmfwSignInScene::kButtonPlay) {
+					play();
+				} else if (clicked == MmfwSignInScene::kButtonQuit) {
+					debugC(1, kDebugScript, "sign in scene: Quit; to scene %d after the line", MmfwSignInScene::kQuitScene);
+					next = MmfwSignInScene::kQuitScene;
+					scene.lock();
+					playLine(MmfwScripts::kLineQuit);
+				} else if (clicked == MmfwSignInScene::kButtonUp) {
+					scene.scrollUp();
+					redraw = true;
+				} else if (clicked == MmfwSignInScene::kButtonDown) {
+					scene.scrollDown();
+					redraw = true;
+				}
+			}
+			if (!scene.isLocked())
+				showGameCursor(scene.getCursorId());
+		}
+		const uint32 now = _system->getMillis();
+		if (next >= 0 && !_mixer->isSoundHandleActive(line)) {
+			// The line ended (0x435140): its scene.
+			if (isSceneBuilt(next)) {
+				changeScene(next);
+			} else {
+				warning("%s: %s is signed in; Play goes to scene %d%s, which isn't built yet, so the main menu comes back", getGameId().c_str(),
+				        _playerName.c_str(), next, next == kSceneLevel ? ", the Level scene" : "");
+				changeScene(kSceneMainMenu);
+			}
+		} else if (!scene.isLocked() && record.idleTime && now - idleFrom >= record.idleTime) {
+			int draw;
+			playLine(getSignInIdleLine(scene, draw));
+			idleFrom = now;
+		}
+		if (redraw)
+			show();
+		redraw = false;
+		animateGameCursor();
+		limiter.delayBeforeSwap();
+		_system->updateScreen();
+		limiter.startFrame();
+	}
+	_mixer->stopHandle(line);
 }
 
 Common::Error TerraglyphEngine::run() {

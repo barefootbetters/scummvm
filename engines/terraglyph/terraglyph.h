@@ -32,6 +32,7 @@
 #include "common/hash-str.h"
 #include "common/hashmap.h"
 #include "common/rect.h"
+#include "common/stream.h"
 #include "engines/engine.h"
 #include "graphics/hotspot_renderer.h"
 #include "graphics/surface.h"
@@ -54,6 +55,7 @@ class MmfwArchive;
 class MmfwCursors;
 class MmfwPictures;
 class MmfwScripts;
+class MmfwSignInScene;
 class MmfwSounds;
 class MmfwSoundScene;
 class Music;
@@ -61,6 +63,50 @@ class RoomClass;
 class Room;
 class RoomScript;
 class Sound;
+
+/**
+ * A Gen 2 player's game state, as Jinx keeps it (0x401130, a 0x430BE0 with
+ * five more values) and its <name>.sav holds it (WP-155): the name as
+ * letter IDs, then the state's slots and lists. A ScummVM save holds the
+ * same bytes (D1). See docs/formats/mmfw-scripts.md in the TerraGlyph
+ * repository.
+ */
+struct MmfwGameState {
+	static const uint kMaxName = 10;
+	static const uint kFlags = 91;
+	static const uint kSlots = 26;
+	static const uint kMaxSet = 4;
+	static const uint kMarks = 52;
+	static const uint kMaxList = 5;
+	static const uint kMaxExtra = 5;
+	/** The slot that holds the scene a player resumes at */
+	static const uint kSlotScene = 2;
+	/** The slots that hold the music, dialog and effects volumes */
+	static const uint kSlotMusic = 4;
+
+	Common::Array<uint16> name;
+	byte flags[kFlags];
+	uint32 slots[kSlots];
+	Common::Array<uint32> set;
+	byte marks[kMarks];
+	Common::Array<uint32> list;
+	Common::Array<uint32> extra; // the subclass's (+0x4C)
+
+	MmfwGameState() { reset(); }
+	/** A new player's state: 0x430BE0's, then 0x401130's */
+	void reset();
+	/** Write it as 0x4311F0 then 0x401370 do */
+	void write(Common::WriteStream &out) const;
+	/** Read it as 0x430F60 then 0x401300 do. Returns what is wrong, or an empty string. */
+	Common::String read(Common::SeekableReadStream &in);
+};
+
+/** A Gen 2 player: a ScummVM save named after them, holding their state (WP-155 D1) */
+struct Gen2Player {
+	int slot;
+	Common::String name;
+	MmfwGameState state;
+};
 
 /** A Hotspot Magnet target's identity (its plan's 4.3, 4.4). */
 struct MagnetTarget {
@@ -96,7 +142,9 @@ private:
 	// Gen 2 scenes by the game's numbers (WP-153 D3): the application's next
 	// and previous scene (+0x184, +0x188), set as 0x43CA30 sets them.
 	enum {
+		kSceneLevel = 3,
 		kSceneQuit = 4,
+		kSceneSignIn = 5,
 		kSceneMainMenu = 8,
 		kSceneSound = 9,
 		kSceneExitGame = 50
@@ -109,6 +157,45 @@ private:
 	void runMainMenuScene();
 	void runQuitScene();
 	void runSoundScene();
+	void runSignInScene();
+	void runSignInCheck(); // the Sign In scene's scripted pass (WP-155)
+
+	// Gen 2 players, as ScummVM saves named after them (WP-155 D1).
+	MmfwGameState _gameState;    // the signed-in player's, or a new one's
+	bool _firstSignIn = true;    // the application's +0x508: the music plays (0x402480)
+	Audio::SoundHandle _musicHandle; // the music a scene started
+	/** The saves that are players and load, by name ignoring case (Inferred) */
+	void listGen2Players(Common::Array<Gen2Player> &players);
+	/** Read a slot's save into @p state. Returns what is wrong, or an empty string. */
+	Common::String readGen2Save(int slot, MmfwGameState &state);
+	/** Make a player (0x43CC70): a new state, saved in the first free slot, signed in */
+	Common::Error createGen2Player(const Common::String &name, const Common::Array<uint32> &ids);
+	/** Sign in a listed player (0x43CF80) */
+	void signInGen2(const Gen2Player &player);
+	/** Save the signed-in player, if any (0x43CED0) */
+	void saveGen2Player();
+	/** What Play did (0x44EE70) */
+	struct SignInPlay {
+		int line = -1;        // the line it plays, by MmfwScripts::kLine*, or -1
+		int next = -1;        // the scene its line leads to, or -1
+		bool created = false; // a new player was made
+		bool loaded = false;  // a saved player was signed in
+		Common::String fault;
+	};
+	/**
+	 * Play, as 0x44EE70 does it: the signed-in player saved, then the
+	 * selected row's name or the typed one looked for among @p players. A
+	 * saved player is signed in and goes to their slot 2; a new name makes a
+	 * player, who goes to scene 3; no name plays the name prompt if
+	 * @p linePlaying is false. The volumes aren't set (WP-154 D1).
+	 */
+	SignInPlay playSignIn(const MmfwSignInScene &scene, const Common::Array<Gen2Player> &players, bool linePlaying);
+	/** The idle prompt (0x44FD10), by MmfwScripts::kLine*; @p draw is the random draw, or -1 */
+	uint getSignInIdleLine(const MmfwSignInScene &scene, int &draw);
+	/** Delete the selected player (0x44F120 event 1). Returns whether one was. */
+	bool deleteSignInPlayer(MmfwSignInScene &scene, Common::Array<Gen2Player> &players);
+	/** Play a sound field's resource on @p handle. Returns false if it can't be played. */
+	bool playResource(uint32 resource, Audio::SoundHandle &handle);
 
 	// The Sound scene's sliders and ScummVM's volumes (WP-154 D1): a knob's
 	// value is the volume x 4, and the volume the value / 4, truncated.
