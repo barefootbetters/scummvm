@@ -31,6 +31,7 @@
 #include "terraglyph/mmfw_archive.h"
 #include "terraglyph/mmfw_input.h"
 #include "terraglyph/mmfw_picture.h"
+#include "terraglyph/mmfw_room.h"
 #include "terraglyph/mmfw_script.h"
 #include "terraglyph/mmfw_sound.h"
 #include "terraglyph/room.h"
@@ -386,7 +387,7 @@ void TerraglyphEngine::changeScene(int scene) {
 
 bool TerraglyphEngine::isSceneBuilt(int scene) {
 	return scene == kSceneMainMenu || scene == kSceneLevel || scene == kSceneQuit || scene == kSceneSignIn || scene == kSceneSound ||
-	       scene == kSceneExitGame;
+	       scene == kSceneGameCenter || scene == kSceneExitGame;
 }
 
 bool TerraglyphEngine::playResource(uint32 resource, Audio::SoundHandle &handle) {
@@ -733,7 +734,8 @@ void TerraglyphEngine::runLevelCheck() {
 		       !err.empty() ? err.c_str() : same ? "slots 3 and 7-20 the same" : "slots 3 and 7-20 differ");
 		expect(same, Common::String::format("%s's save doesn't hold the mystery", who.c_str()));
 
-		// Scene 12 isn't built: the menu, signed in (WP-155 D2).
+		// Scene 12, the Game Center (WP-157); the menu, signed in, if it
+		// weren't built (WP-155 D2).
 		changeScene(MmfwLevelScene::kNextScene);
 		if (!isSceneBuilt(MmfwLevelScene::kNextScene))
 			changeScene(kSceneMainMenu);
@@ -1589,6 +1591,12 @@ Common::Error TerraglyphEngine::runGen2() {
 			checkLevelObjects(*_scripts, *this);
 		if (debugChannelSet(3, kDebugGraphics))
 			runLevelCheck();
+		// The rooms' objects and the Game Center's pass (WP-157), after
+		// WP-156's lines so they stay as they were.
+		if (debugChannelSet(3, kDebugResource) && _scripts)
+			checkRoomObjects(*_scripts, *this);
+		if (debugChannelSet(3, kDebugGraphics))
+			runGameCenterCheck();
 		debugC(3, kDebugScript, "self-test done");
 		// The self-test ends here, before the window's loop. An error return
 		// would open a dialog, which hangs a headless run, so stop cleanly.
@@ -1607,7 +1615,7 @@ Common::Error TerraglyphEngine::runGen2() {
 		if (!menu.load(*_scripts, *this, summary))
 			return Common::Error(Common::kNoGameDataFoundError, "the main menu, from the scripts");
 	}
-	warning("%s: the Gen 2 game is not playable yet; its main menu, Sign In, Level, Quit and Sound scenes are shown, and the menu's other buttons go nowhere",
+	warning("%s: the Gen 2 game is not playable yet; its main menu, Sign In, Level, Quit and Sound scenes and the Game Center's arrival are shown, and the menu's other buttons go nowhere",
 	        getGameId().c_str());
 	CursorMan.showMouse(true);
 	changeScene(kSceneMainMenu);
@@ -1624,6 +1632,8 @@ Common::Error TerraglyphEngine::runGen2() {
 			runSignInScene();
 		} else if (_scene == kSceneLevel) {
 			runLevelScene();
+		} else if (_scene == kSceneGameCenter) {
+			runGameCenterScene();
 		} else if (_scene == kSceneExitGame) {
 			// SceneExitGame (0x43AA10) asks the application to end; here that
 			// is ScummVM's own quit (D1).
@@ -2060,8 +2070,7 @@ void TerraglyphEngine::runLevelScene() {
 	// SceneLevelChooser (WP-156): Spooky, Spookier or Spooktacular, each
 	// speaking its name as the mouse enters it. A click sets the level, draws
 	// the mystery and saves the player, then goes to scene 12, the Game
-	// Center, which isn't built yet, so the menu comes back with the player
-	// signed in (WP-155 D2). Sign In's music plays on (pre-flight F5).
+	// Center (WP-157). Sign In's music plays on (pre-flight F5).
 	MmfwLevelScene scene;
 	Common::String summary;
 	if (!scene.load(*_scripts, *this, summary)) {
@@ -2133,6 +2142,300 @@ void TerraglyphEngine::runLevelScene() {
 		_system->updateScreen();
 		limiter.startFrame();
 	}
+}
+
+Common::Array<const MmfwArchive *> TerraglyphEngine::getMmfwArchives() const {
+	Common::Array<const MmfwArchive *> archives;
+	for (const MmfwArchive *a : _mmfw)
+		archives.push_back(a);
+	return archives;
+}
+
+void TerraglyphEngine::playGen2Music(uint32 music, bool restart) {
+	MmfwScripts::Resource m;
+	m.value = music;
+	if (m.isNone()) {
+		stopGen2Music();
+		return;
+	}
+	if (!restart && _musicResource == music && _mixer->isSoundHandleActive(_musicHandle)) {
+		debugC(1, kDebugAudio, "music %s already playing", describeResource(music, false).c_str());
+		return;
+	}
+	const MmfwArchive *a = MmfwScripts::findResource(getResourceArchives(), m, false);
+	const MmfwSounds *sounds = a ? getSounds(a) : nullptr;
+	Audio::SeekableAudioStream *stream = sounds ? sounds->createAudioStream(m.getMember()) : nullptr;
+	if (!stream) {
+		warning("%s: the music 0x%08x can't be played", getGameId().c_str(), music);
+		return;
+	}
+	_mixer->stopHandle(_musicHandle);
+	_mixer->playStream(Audio::Mixer::kMusicSoundType, &_musicHandle, Audio::makeLoopingAudioStream(stream, 0));
+	_musicResource = music;
+	debugC(1, kDebugAudio, "music %s playing, looping", describeResource(music, false).c_str());
+}
+
+void TerraglyphEngine::stopGen2Music() {
+	if (_mixer->isSoundHandleActive(_musicHandle))
+		debugC(1, kDebugAudio, "music stopped");
+	_mixer->stopHandle(_musicHandle);
+	_musicResource = 0xFFFFFFFF;
+}
+
+int TerraglyphEngine::findGameCenterRoom() const {
+	// The application's offset 0 is theGameCenterScene (0x402939), whose one
+	// field is its room.
+	const int root = _scripts ? _scripts->getRoot() : -1;
+	if (root < 0 || _scripts->getTypeName(_scripts->getObject(root).type) != "MummyApplication")
+		return -1;
+	const int scene = _scripts->resolveObject((int32)READ_LE_UINT32(_scripts->getRecord(root, 0) + MmfwRoom::kApplicationGameCenter));
+	if (scene < 0 || _scripts->getTypeName(_scripts->getObject(scene).type) != "GameCenterScene" ||
+	    _scripts->getTypeSize(_scripts->getObject(scene).type) != 4 || _scripts->getObject(scene).records < 1)
+		return -1;
+	return _scripts->resolveObject((int32)READ_LE_UINT32(_scripts->getRecord(scene, 0)));
+}
+
+void TerraglyphEngine::runGameCenterScene() {
+	// SceneGameCenter (WP-157): theGenterCommonInfo as scene 12, its music
+	// and gang, and its arrival. The room's clicks are a later packet's, so
+	// after the arrival the room stays and a click is logged naming what it
+	// would run (D2). Closing it sets its mark, and the player is saved.
+	MmfwRoom room(*this, _gameState);
+	Common::String summary;
+	if (!room.load(*_scripts, findGameCenterRoom(), kSceneGameCenter, summary)) {
+		warning("%s: the Game Center can't be built; back to the main menu", getGameId().c_str());
+		changeScene(kSceneMainMenu);
+		return;
+	}
+	debugC(1, kDebugScript, "game center: %s; %s signed in", summary.c_str(), _playerName.empty() ? "nobody" : _playerName.c_str());
+	playGen2Music(room.getMusic().value, false);
+	const Common::String chose = room.arrive(_previousScene, _system->getMillis());
+	debugC(1, kDebugScript, "game center: after scene %d, %s", _previousScene, chose.c_str());
+	_gen2Room = &room;
+
+	Graphics::ManagedSurface frame;
+	const auto show = [&]() {
+		room.compose(frame);
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
+	};
+	show();
+	Common::Point mouse = _system->getEventManager()->getMousePos();
+	showGameCursor(room.getCursorAt(mouse));
+	Common::Event e;
+	Graphics::FrameLimiter limiter(_system, 60);
+	bool busy = room.isBusy();
+	while (!shouldQuit() && !_sceneChanged) {
+		while (_system->getEventManager()->pollEvent(e)) {
+			if (e.type == Common::EVENT_MOUSEMOVE) {
+				mouse = e.mouse;
+				showGameCursor(room.getCursorAt(mouse));
+			} else if (e.type == Common::EVENT_LBUTTONUP) {
+				debugC(1, kDebugScript, "game center: a click at (%d, %d): %s", e.mouse.x, e.mouse.y, room.describeClick(e.mouse).c_str());
+			}
+		}
+		if (room.update(_system->getMillis()))
+			show();
+		if (busy && !room.isBusy()) {
+			debugC(1, kDebugScript, "game center: the arrival is done; the room stays, its clicks logged (D2)");
+			showGameCursor(room.getCursorAt(mouse));
+		}
+		busy = room.isBusy();
+		animateGameCursor();
+		limiter.delayBeforeSwap();
+		_system->updateScreen();
+		limiter.startFrame();
+	}
+	_gen2Room = nullptr;
+	room.close();
+	if (_playerSlot >= 0)
+		saveGen2Player();
+}
+
+void TerraglyphEngine::runGameCenterCheck() {
+	// The Game Center with no window (WP-157): a new player's level click
+	// opens scene 12, and the first arrival runs on a clock of its own: each
+	// step logged by the player, each wait with the screen's MD5, each line's
+	// mouths against the rule's over the whole sound. The visit is saved and
+	// read back. Then a second visit from Sign In, with no sequence, and two
+	// from scene 21 (pre-flight F2): its first entrance, then one of the
+	// others. The players are saves in the self-test's own save folder, which
+	// must start empty; each one made is deleted.
+	uint failed = 0, visits = 0;
+	const auto expect = [&failed](bool ok, const Common::String &what) {
+		if (!ok) {
+			debugC(3, kDebugGraphics, "game center: FAIL, %s", what.c_str());
+			failed++;
+		}
+	};
+	if (!_scripts) {
+		debugC(3, kDebugGraphics, "game center: FAIL, no scripts");
+		return;
+	}
+	Common::Array<Gen2Player> players;
+	listGen2Players(players);
+	if (!players.empty()) {
+		debugC(3, kDebugGraphics, "game center: FAIL, the save folder already holds %u players; the pass needs an empty one", players.size());
+		return;
+	}
+	const bool wasFirst = _firstSignIn;
+	const auto finish = [&]() {
+		listGen2Players(players);
+		for (const Gen2Player &p : players) {
+			debugC(3, kDebugGraphics, "game center: delete %s, slot %d", p.name.c_str(), p.slot);
+			deletePlayer(p.slot);
+		}
+		_firstSignIn = wasFirst;
+		_gameState.reset();
+		debugC(3, kDebugGraphics, "game center: closed, %u visits, %u failed", visits, failed);
+	};
+
+	// 1. A new player: Sign In's Play opens scene 3, and Spooky opens scene 12.
+	_scene = _previousScene = 0;
+	changeScene(kSceneMainMenu);
+	changeScene(kSceneSignIn);
+	MmfwSignInScene signIn;
+	MmfwLevelScene level;
+	Common::String sum;
+	bool opened = signIn.load(*_scripts, *this, sum);
+	if (opened) {
+		signIn.setPlayers(playerNames(players));
+		_firstSignIn = false;
+		for (const char *c = "visitor"; *c; c++) {
+			uint32 id;
+			if (signIn.mapCharacter(*c, id))
+				signIn.edit(id);
+		}
+		const SignInPlay r = playSignIn(signIn, players, false);
+		if (r.next >= 0)
+			changeScene(r.next);
+		opened = r.created && _scene == kSceneLevel && level.load(*_scripts, *this, sum);
+	}
+	if (opened) {
+		const MmfwMystery::Result m = chooseLevel(level, 0);
+		opened = m.fault.empty();
+		changeScene(MmfwLevelScene::kNextScene);
+	}
+	debugC(3, kDebugGraphics, "game center: %s clicks spooky: scene %d, previous %d, slot %d", _playerName.empty() ? "nobody" : _playerName.c_str(),
+	       _scene, _previousScene, _playerSlot);
+	expect(opened && _scene == kSceneGameCenter && _previousScene == kSceneLevel, "a new player's level click didn't open scene 12");
+	if (!opened) {
+		finish();
+		return;
+	}
+	const int slot = _playerSlot;
+	const int roomObject = findGameCenterRoom();
+
+	struct Visit {
+		bool built = false;
+		bool done = false;
+		bool first = false;
+		int32 sequence = -1;
+		int mode = -1, pick = -1;
+		uint32 endedAt = 0;
+		Common::Array<Common::String> films;
+		Common::Array<MmfwRoom::SaidLine> said;
+	};
+	// A visit after @p previous: the room built silently and its arrival run
+	// on its own clock, 10 ms a tick, until nothing plays.
+	const auto visit = [&](int previous, const char *what) {
+		Visit v;
+		visits++;
+		MmfwRoom room(*this, _gameState);
+		room.setSilent(true);
+		Common::String summary;
+		if (!room.load(*_scripts, roomObject, kSceneGameCenter, summary)) {
+			debugC(3, kDebugGraphics, "game center: %s: FAIL, not built", what);
+			return v;
+		}
+		v.built = true;
+		Graphics::ManagedSurface frame;
+		room.compose(frame);
+		debugC(3, kDebugGraphics, "game center: %s: %s; screen md5 %s", what, summary.c_str(), hashRgba(frame.rawSurface()).c_str());
+		uint32 now = 0;
+		const Common::String chose = room.arrive(previous, now);
+		v.first = room.wasFirstArrival();
+		v.sequence = room.getArrivalSequence();
+		v.mode = room.getEntranceMode();
+		v.pick = room.getEntrancePick();
+		debugC(3, kDebugGraphics, "game center: %s: after scene %d, %s", what, previous, chose.c_str());
+		const uint32 kLimit = 30 * 60 * 1000;
+		uint lastStep = 0xFFFFFFFF;
+		Common::String lastWait;
+		const auto report = [&]() {
+			const MmfwSequencePlayer &s = room.getSequence();
+			const Common::String wait = s.isRunning() ? s.getWait() : Common::String();
+			if (!wait.empty() && (s.getStep() != lastStep || wait != lastWait)) {
+				room.compose(frame);
+				debugC(3, kDebugGraphics, "game center: %s: %s, step %u of %u waits for the %s at %u ms, screen md5 %s", what, s.getName().c_str(),
+				       s.getStep(), s.getStepCount(), wait.c_str(), now, hashRgba(frame.rawSurface()).c_str());
+			}
+			lastStep = s.getStep();
+			lastWait = wait;
+			for (const MmfwRoom::SaidLine &l : room.takeSaidLines()) {
+				debugC(3, kDebugGraphics, "game center: %s: %s; shown %s, %s", what, l.probe.c_str(), l.shown.c_str(),
+				       l.probe.hasSuffix(" " + l.shown) ? "the same" : "different");
+				v.said.push_back(l);
+			}
+		};
+		report();
+		while (room.isBusy() && now < kLimit) {
+			now += 10;
+			room.update(now);
+			report();
+		}
+		v.done = !room.isBusy();
+		v.endedAt = now;
+		v.films = room.getFilmsSkipped();
+		room.compose(frame);
+		debugC(3, kDebugGraphics, "game center: %s: %s at %u ms, %u films skipped, %u lines; screen md5 %s", what,
+		       v.done ? "the arrival done" : "FAIL, the arrival still playing", now, v.films.size(), v.said.size(), hashRgba(frame.rawSurface()).c_str());
+		room.close();
+		return v;
+	};
+	const auto saidRight = [&](const Visit &v) {
+		bool ok = true;
+		for (const MmfwRoom::SaidLine &l : v.said)
+			ok = ok && !l.shown.empty() && l.probe.hasSuffix(" " + l.shown);
+		return ok;
+	};
+	const auto readBack = [&](const char *what, uint flag) {
+		saveGen2Player();
+		MmfwGameState back;
+		const Common::String err = readGen2Save(slot, back);
+		const bool same = err.empty() && back.marks[kSceneGameCenter] == _gameState.marks[kSceneGameCenter] &&
+		                  memcmp(back.flags, _gameState.flags, MmfwGameState::kFlags) == 0;
+		debugC(3, kDebugGraphics, "game center: %s: the save read back from slot %d: %s; mark %u, flag %u is %u", what, slot,
+		       !err.empty() ? err.c_str() : same ? "the mark and flags the same" : "the mark or flags differ", err.empty() ? back.marks[kSceneGameCenter] : 0,
+		       flag, err.empty() ? back.flags[flag] : 0);
+		return same && back.marks[kSceneGameCenter] == 1;
+	};
+
+	// 2. The first visit: the first arrival, its films skipped (D1), Fred's
+	// and Shaggy's lines with their mouths; then the mark, saved.
+	const Visit first = visit(_previousScene, "first visit");
+	expect(first.built && first.first && first.sequence == 50, "the first visit didn't play the first arrival, sequence 50");
+	expect(first.done, "the first arrival didn't end");
+	expect(first.films.size() == 6, Common::String::format("%u films skipped, not the first arrival's 6", first.films.size()));
+	expect(first.said.size() == 2 && saidRight(first), "the first arrival's two lines didn't show the rule's mouths");
+	expect(readBack("first visit", 0), "the first visit's mark isn't in the save");
+
+	// 3. Again from Sign In (5): no first arrival, and no entrance from 5.
+	_previousScene = kSceneSignIn;
+	const Visit again = visit(kSceneSignIn, "from sign in");
+	expect(again.built && !again.first && again.sequence < 0, "a second visit from Sign In played a sequence");
+
+	// 4. From scene 21 (pre-flight F2): its first entrance, then another.
+	_previousScene = 21;
+	const Visit from21 = visit(21, "from scene 21");
+	expect(from21.built && !from21.first && from21.mode == 0 && from21.pick == 0 && from21.sequence >= 0 && from21.done,
+	       "the first entrance from scene 21 isn't its first sequence");
+	expect(saidRight(from21), "an entrance's line didn't show the rule's mouths");
+	const Visit next21 = visit(21, "from scene 21 again");
+	expect(next21.built && next21.mode == 1 && next21.pick >= 1 && next21.sequence >= 0 && next21.done,
+	       "the second entrance from scene 21 isn't one of the others");
+	expect(saidRight(next21), "an entrance's line didn't show the rule's mouths");
+	expect(readBack("from scene 21", 9), "the visits' flags aren't in the save");
+	finish();
 }
 
 Common::Error TerraglyphEngine::run() {

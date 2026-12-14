@@ -87,6 +87,14 @@ public:
 	Audio::SeekableAudioStream *createAudioStream(uint index) const;
 
 	/**
+	 * A sound's lip-sync bytes, one for each 40 ms (0x4116D0, WP-157): empty
+	 * if it has none. Returns false if the member can't be read.
+	 */
+	bool readLipSync(uint index, Common::Array<byte> &bytes) const;
+	/** A sound's length in ms, from its type block */
+	uint32 getLengthMs(uint index) const;
+
+	/**
 	 * Decode every sound and log its MD5 on the audio channel at level 3, as
 	 * tools/Get-MmfwSound.ps1 writes it. Returns the number that failed.
 	 */

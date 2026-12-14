@@ -1,0 +1,121 @@
+/* ScummVM - Graphic Adventure Engine
+ *
+ * ScummVM is the legal property of its developers, whose names
+ * are too numerous to list here. Please refer to the COPYRIGHT
+ * file distributed with this source distribution.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+#ifndef TERRAGLYPH_MMFW_SEQUENCE_H
+#define TERRAGLYPH_MMFW_SEQUENCE_H
+
+#include "common/array.h"
+#include "common/str.h"
+
+#include "terraglyph/mmfw_script.h"
+
+namespace Terraglyph {
+
+struct MmfwGameState;
+
+/** A tagged record (CommonInteractionScene, Sequence, Avatar, LogicStatement): a u16 tag, a u32 at 2 */
+struct MmfwTagged {
+	uint16 tag;
+	int32 value;
+};
+
+/** Read a tagged object's records. Returns false if it has none or its records aren't 10 bytes. */
+bool readTagged(const MmfwScripts &scripts, int index, Common::Array<MmfwTagged> &records);
+
+/**
+ * A LogicStatement's conditions, as 0x437550 tests them against a context
+ * of six values (WP-157). Returns the statement's sequence ID (its tag 14)
+ * if every condition holds, else -1. @p mark is the room's mark (tag 13's
+ * operand).
+ */
+int32 evaluateStatement(const Common::Array<MmfwTagged> &statement, const int32 context[6], const MmfwGameState &state, byte mark);
+
+/** What the sequence player asks of the room it plays in */
+class MmfwSequenceHost {
+public:
+	virtual ~MmfwSequenceHost() {}
+	/** Op 0: avatar @p avatar says @p sound. Returns false, after a warning, if it can't. */
+	virtual bool say(int32 avatar, MmfwScripts::Resource sound, uint32 now) = 0;
+	/** Op 2: avatar @p avatar plays @p label, after its rest label */
+	virtual void playLabel(int32 avatar, int32 label, uint32 now) = 0;
+	/** Op 4: a film (WP-157 D1: warned of and skipped) */
+	virtual void playFilm(MmfwScripts::Resource film) = 0;
+	/** Op 5: an Animation full screen. Returns false, after a warning, if it can't. */
+	virtual bool playAnimation(int object, uint32 now) = 0;
+	virtual bool isAnimationPlaying() const = 0;
+	/** Ops 15 and 16: the room's music on, looping, or off */
+	virtual void setMusic(bool on) = 0;
+	virtual MmfwGameState &getGameState() = 0;
+};
+
+/**
+ * A Sequence run as Jinx's player runs it (0x440490, WP-157): its steps
+ * until one has to wait. Silent (0x440120's third argument), it skips ops 0,
+ * 2, 4, 5, 33 and 34. Ops 6-14, 17-19 and 21-28 are the room's clicks
+ * packet's: each is logged by name and skipped.
+ */
+class MmfwSequencePlayer {
+public:
+	/** Read object @p index's steps. Returns false, after a warning, if it isn't a Sequence. */
+	bool start(const MmfwScripts &scripts, int index, bool silent);
+
+	/** Run steps from where it waits, at @p now, until one waits or the sequence ends */
+	void run(MmfwSequenceHost &host, uint32 now);
+	/** A line an op 0 started has ended (0x440320) */
+	void lineEnded();
+
+	bool isRunning() const { return _object >= 0 && !_done; }
+	bool isDone() const { return _done; }
+	int getObject() const { return _object; }
+	const Common::String &getName() const { return _name; }
+	uint getStep() const { return _step; }
+	uint getStepCount() const { return _steps.size(); }
+	int getTalking() const { return _talking; }
+	/** Why it waits: "talking", "delay", "animation", or "" */
+	Common::String getWait() const;
+	/** The lines the steps logged since the last call, one a step */
+	Common::Array<Common::String> takeLog();
+
+	/** An op's name, for the logs and the console */
+	static const char *getOpName(uint16 op);
+
+private:
+	void log(const Common::String &line);
+	int32 valueAfter(uint step, uint16 op) const;
+
+	const MmfwScripts *_scripts = nullptr;
+	int _object = -1;
+	Common::String _name;
+	Common::Array<MmfwTagged> _steps;
+	bool _silent = false;
+	uint _step = 0;
+	int _talking = 0;          // +0x34
+	bool _waitTalk = false;    // +0x39
+	bool _waitAnim = false;    // +0x3B
+	uint32 _delayUntil = 0;    // +0x38
+	bool _delaying = false;
+	bool _done = false;
+	Common::Array<Common::String> _log;
+};
+
+} // End of namespace Terraglyph
+
+#endif // TERRAGLYPH_MMFW_SEQUENCE_H

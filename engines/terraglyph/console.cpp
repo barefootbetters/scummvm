@@ -26,6 +26,7 @@
 #include "terraglyph/mmfw_anim.h"
 #include "terraglyph/mmfw_archive.h"
 #include "terraglyph/mmfw_picture.h"
+#include "terraglyph/mmfw_room.h"
 #include "terraglyph/mmfw_script.h"
 #include "terraglyph/mmfw_sound.h"
 #include "terraglyph/room.h"
@@ -50,6 +51,7 @@ Console::Console() : GUI::Debugger() {
 		registerCmd("mms_list", WRAP_METHOD(Console, Cmd_mmsList));
 		registerCmd("mms_info", WRAP_METHOD(Console, Cmd_mmsInfo));
 	registerCmd("mystery", WRAP_METHOD(Console, Cmd_mystery));
+	registerCmd("seq_play", WRAP_METHOD(Console, Cmd_seqPlay));
 		return;
 	}
 	registerCmd("art_list", WRAP_METHOD(Console, Cmd_artList));
@@ -787,6 +789,12 @@ bool Console::Cmd_mmsInfo(int argc, const char **argv) {
 		if (sc->getSuspectInformation(index, s))
 			debugPrintf("  suspect %d (%s), fields %d %d (not read by the mystery)\n", s.id,
 			            s.id >= 0 && s.id < MmfwMystery::kSuspects ? MmfwMystery::kSuspectNames[s.id] : "?", s.field4, s.field8);
+	} else if (isRoomType(type)) {
+		// WP-157: each record as the probe's -Name prints it.
+		for (uint r = 0; r < o.records && r < 200; r++)
+			debugPrintf("  %3u  %s\n", r, describeRoomRecord(*sc, *g_engine, index, r).c_str());
+		if (o.records > 200)
+			debugPrintf("  ... %u more\n", o.records - 200);
 	} else if (type == "Animation") {
 		// Its steps by op, each frame with its label (WP-153).
 		static const char *const kOps[] = { "header", "sprites", "channels", "header", "?", "frame", "sprite", "picture",
@@ -823,6 +831,33 @@ bool Console::Cmd_mmsInfo(int argc, const char **argv) {
 			debugPrintf("  ... %u more\n", o.records - 20);
 	}
 	return true;
+}
+
+bool Console::Cmd_seqPlay(int argc, const char **argv) {
+	if (argc != 2) {
+		debugPrintf("Usage: seq_play <name>\n");
+		debugPrintf("Plays a Sequence in the open room, the Game Center, as its player runs it. It runs once the console closes.\n");
+		return true;
+	}
+	MmfwRoom *room = g_engine->getGen2Room();
+	const MmfwScripts *sc = g_engine->getScripts();
+	if (!room || !sc) {
+		debugPrintf("No room is open: seq_play works in the Game Center, scene 12.\n");
+		return true;
+	}
+	const int index = sc->findObject(argv[1]);
+	if (index < 0 || sc->getTypeName(sc->getObject(index).type) != "Sequence") {
+		debugPrintf("There is no Sequence named %s.\n", argv[1]);
+		return true;
+	}
+	debugC(1, kDebugScript, "Debug: seq_play %s in %s", sc->getObject(index).name.c_str(), room->getName().c_str());
+	if (!room->playSequenceObject(index, g_system->getMillis())) {
+		debugPrintf("%s can't be played.\n", sc->getObject(index).name.c_str());
+		return true;
+	}
+	debugPrintf("Playing %s (object %d, %u steps) in %s.\n", sc->getObject(index).name.c_str(), index, room->getSequence().getStepCount(),
+	            room->getName().c_str());
+	return false;
 }
 
 } // End of namespace Terraglyph
