@@ -64,13 +64,18 @@ public:
 	/** Ops 15 and 16: the room's music on, looping, or off */
 	virtual void setMusic(bool on) = 0;
 	virtual MmfwGameState &getGameState() = 0;
+	/** Op 7 (0x401EC0): @p item into the game state's items. Returns what it did, as the log gives it. */
+	virtual Common::String giveItem(int32 item) = 0;
+	/** Ops 13 and 14 (0x437F30): the still picture, else the animation, with ID @p id shown or hidden. False if the room has neither. */
+	virtual bool showObject(int32 id, bool show) = 0;
 };
 
 /**
  * A Sequence run as Jinx's player runs it (0x440490, WP-157): its steps
  * until one has to wait. Silent (0x440120's third argument), it skips ops 0,
- * 2, 4, 5, 33 and 34. Ops 6-14, 17-19 and 21-28 are the room's clicks
- * packet's: each is logged by name and skipped.
+ * 2, 4, 5, 33 and 34. Ops 7, 13 and 14 run (WP-158); op 10, the toolbar, is
+ * the toolbar packet's and is logged by name and skipped. Ops 6, 8, 9, 11,
+ * 12, 17-19 and 21-28 aren't built: each is warned of, by name, and skipped.
  */
 class MmfwSequencePlayer {
 public:

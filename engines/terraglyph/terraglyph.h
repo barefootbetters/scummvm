@@ -167,6 +167,7 @@ private:
 	void runLevelCheck();  // the Level scene's scripted pass (WP-156)
 	void runGameCenterScene();
 	void runGameCenterCheck(); // the Game Center's scripted pass (WP-157)
+	void runGameCenterClicksCheck(); // and its clicks' (WP-158)
 	/** The Game Center's room, from the application's offset 0 (0x402939), or -1 */
 	int findGameCenterRoom() const;
 	uint32 _musicResource = 0xFFFFFFFF; // what playGen2Music() started
