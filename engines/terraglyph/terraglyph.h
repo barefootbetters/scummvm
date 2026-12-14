@@ -59,6 +59,7 @@ class MmfwScripts;
 class MmfwLevelScene;
 class MmfwSignInScene;
 class MmfwSounds;
+class MmfwRoom;
 class MmfwSoundScene;
 class Music;
 class RoomClass;
@@ -164,6 +165,12 @@ private:
 	void runSignInCheck(); // the Sign In scene's scripted pass (WP-155)
 	void runLevelScene();
 	void runLevelCheck();  // the Level scene's scripted pass (WP-156)
+	void runGameCenterScene();
+	void runGameCenterCheck(); // the Game Center's scripted pass (WP-157)
+	/** The Game Center's room, from the application's offset 0 (0x402939), or -1 */
+	int findGameCenterRoom() const;
+	uint32 _musicResource = 0xFFFFFFFF; // what playGen2Music() started
+	MmfwRoom *_gen2Room = nullptr;      // the room runGameCenterScene() runs, for the console
 
 	// Gen 2 players, as ScummVM saves named after them (WP-155 D1).
 	MmfwGameState _gameState;    // the signed-in player's, or a new one's
@@ -426,11 +433,24 @@ public:
 
 	/** The Gen 2 scripts' objects, or nullptr if there are none (WP-151) */
 	const MmfwScripts *getScripts() const { return _scripts; }
+	/** The Gen 2 room scene 12 runs, or nullptr (WP-157) */
+	MmfwRoom *getGen2Room() const { return _gen2Room; }
 	/** The signed-in Gen 2 player's game state, or a new one's (WP-155) */
 	const MmfwGameState &getGen2State() const { return _gameState; }
 
 	/** The open Gen 2 pictures and sounds archives, for the scripts' resources */
 	Common::Array<const MmfwArchive *> getResourceArchives() const;
+	/** Every open Gen 2 archive, the films' too (WP-157) */
+	Common::Array<const MmfwArchive *> getMmfwArchives() const;
+
+	/**
+	 * A room's music, looping, at the music volume (0x43CB90, WP-157): unless
+	 * it already plays, or always if @p restart (op 15, 0x43CC30). None
+	 * stops it.
+	 */
+	void playGen2Music(uint32 music, bool restart);
+	/** The music stopped (op 16, 0x43CC50) */
+	void stopGen2Music();
 
 	/**
 	 * A scripts' picture or sound field as "<archive> <member> <name>",

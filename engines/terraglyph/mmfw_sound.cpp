@@ -165,6 +165,33 @@ Audio::SeekableAudioStream *MmfwSounds::createAudioStream(uint index) const {
 	return Audio::makeRawStream(buffer, size, info.getRate(), flags, DisposeAfterUse::YES);
 }
 
+bool MmfwSounds::readLipSync(uint index, Common::Array<byte> &bytes) const {
+	bytes.clear();
+	if (index >= _infos.size())
+		return false;
+	const uint32 count = _infos[index].lipSyncSize;
+	if (count == 0)
+		return true;
+	Common::SeekableReadStream *stream = _archive.createReadStreamAt(index);
+	if (!stream)
+		return false;
+	bool ok = (uint32)stream->size() >= count;
+	if (ok) {
+		bytes.resize(count);
+		ok = stream->read(&bytes[0], count) == count;
+	}
+	delete stream;
+	if (!ok)
+		bytes.clear();
+	return ok;
+}
+
+uint32 MmfwSounds::getLengthMs(uint index) const {
+	if (index >= _infos.size() || _infos[index].getRate() == 0)
+		return 0;
+	return (uint32)((uint64)_infos[index].getLength() * 1000 / _infos[index].getRate());
+}
+
 uint MmfwSounds::checkSounds() const {
 	static const char *const kCodecNames[] = { "raw", "DPCM", "compressed", "unknown" };
 	const char *fn = _archive.getFileName().c_str();

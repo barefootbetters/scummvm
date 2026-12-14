@@ -41,6 +41,7 @@ private:
 	bool Cmd_mmsList(int argc, const char **argv);
 	bool Cmd_mmsInfo(int argc, const char **argv);
 	bool Cmd_mystery(int argc, const char **argv);
+	bool Cmd_seqPlay(int argc, const char **argv);
 	bool Cmd_room(int argc, const char **argv);
 	bool Cmd_soundList(int argc, const char **argv);
 	bool Cmd_soundPlay(int argc, const char **argv);

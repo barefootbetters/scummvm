@@ -62,7 +62,9 @@ MODULE_OBJS = \
 	mmfw_input.o \
 	mmfw_mystery.o \
 	mmfw_picture.o \
+	mmfw_room.o \
 	mmfw_script.o \
+	mmfw_sequence.o \
 	mmfw_sound.o \
 	mmfw_text.o \
 	office_rooms.o \
