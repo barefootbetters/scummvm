@@ -276,8 +276,13 @@ private:
 		Common::Array<uint8> pixels;    // the frame's own pixels, 0 transparent
 		uint8 pen;                      // text: the colour that index 1 in the art stands for; else 0
 		bool painted;                   // the atlas is a scenery patch: colours under _hdPalA, with opacity
+		bool colour;                    // the atlas is one full-colour frame (hd/sprc), painted under refPal
+		const uint8 *refPal;            // colour: the palette the frame was painted under, or null
+		int gain[3];                    // colour: how much brighter each channel is now than under refPal, 8.8
 		int artX, artY;                 // a patch: where its art belongs in the room
-		HdSprite() : atlas(nullptr), x(0), y(0), w(0), h(0), frame(0), pen(0), painted(false), artX(0), artY(0) {}
+		HdSprite() : atlas(nullptr), x(0), y(0), w(0), h(0), frame(0), pen(0), painted(false), colour(false), refPal(nullptr), artX(0), artY(0) {
+			gain[0] = gain[1] = gain[2] = 256;
+		}
 		bool covers(int gx, int gy) const { return gx >= x && gx < x + w && gy >= y && gy < y + h; }
 		bool artCovers(int gx, int gy) const { return painted && gx >= artX && gx < artX + w && gy >= artY && gy < artY + h; }
 		uint8 at(int gx, int gy) const { return covers(gx, gy) ? pixels[(gy - y) * w + (gx - x)] : 0; }
@@ -302,6 +307,12 @@ private:
 	Graphics::Surface *hdLoadArt(const char *folder, const Common::String &name);
 	const Graphics::Surface *hdSpriteArt(const char *folder, const Common::String &name);
 	void hdLoadPlaces();
+	// Full-colour frames, for sprites repainted by hand: hd/sprc/<file>-<frame>.png, RGBA at
+	// kHdScale, listed in hd/sprc/frames.txt as "<file> <frame>" lines, with hd/sprc/<file>.pal,
+	// the palette they were painted under (256 RGB, 8-bit). They take the place of hd/spr art.
+	void hdLoadColourFrames();
+	Common::HashMap<Common::String, bool> _hdColourFrames;          // "<file>-<frame>" listed
+	Common::HashMap<uint32, Common::Array<uint8> > _hdColourPals;   // file -> its .pal
 	uint32 hdFullFileNr(uint32 item);
 	bool hdFindText(const uint8 *data, HdSprite &spr);
 	void hdPruneTexts(uint keep);

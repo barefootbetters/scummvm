@@ -204,8 +204,10 @@ Screen::Screen(OSystem *pSystem, Disk *pDisk, SkyCompact *skyCompact) {
 	_hdSeqL0 = _hdSeqBase = _hdSeqClean = nullptr;
 	_hdDump = ConfMan.hasKey("sky_hd_dump");
 	_hdSprOn = !(ConfMan.hasKey("sky_hd_sprites_off") && ConfMan.getBool("sky_hd_sprites_off"));
-	if (_hdSprOn)
+	if (_hdSprOn) {
 		hdLoadPlaces();
+		hdLoadColourFrames();
+	}
 	memset(_hdFg, 0, sizeof(_hdFg));
 	for (int i = 0; i < 3; i++) {
 		_hdFonts[i] = nullptr;
@@ -647,6 +649,32 @@ void Screen::hdLoadPlaces() {
 	debug(1, "Sky HD: %u scenery patches", count);
 }
 
+void Screen::hdLoadColourFrames() {
+	const Common::FSNode dir = Common::FSNode(ConfMan.getPath("path")).getChild("hd").getChild("sprc");
+	const Common::FSNode list = dir.getChild("frames.txt");
+	Common::SeekableReadStream *in = list.exists() ? list.createReadStream() : nullptr;
+	uint count = 0;
+	while (in && !in->eos() && !in->err()) {
+		uint file, frame;
+		if (sscanf(in->readLine().c_str(), "%u %u", &file, &frame) != 2)
+			continue;
+		_hdColourFrames[Common::String::format("%u-%u", file, frame)] = true;
+		count++;
+		if (_hdColourPals.contains(file))
+			continue;
+		Common::Array<uint8> &pal = _hdColourPals[file];
+		const Common::FSNode palNode = dir.getChild(Common::String::format("%u.pal", file));
+		Common::SeekableReadStream *p = palNode.exists() ? palNode.createReadStream() : nullptr;
+		if (p && p->size() >= VGA_COLORS * 3) {
+			pal.resize(VGA_COLORS * 3);
+			p->read(pal.data(), VGA_COLORS * 3);
+		}
+		delete p;
+	}
+	delete in;
+	debug(1, "Sky HD: %u full-colour sprite frames", count);
+}
+
 void Screen::hdRecordSprite(const uint8 *spriteInfo, const Compact *sprCompact) {
 	if (!_hdSprOn)
 		return;
@@ -686,9 +714,15 @@ void Screen::hdRecordSprite(const uint8 *spriteInfo, const Compact *sprCompact) 
 			atlas = hdSpriteArt("patch", Common::String::format("%u-%u-%d-%d", room, fileNr, art.x, art.y));
 	}
 	const bool painted = fits(atlas);
-	if (!painted)
-		atlas = hdSpriteArt("spr", Common::String::format("%u", fileNr));
-	if (!fits(atlas))
+	// a frame repainted in full colour, else the scaled original
+	bool colour = false;
+	if (!painted) {
+		const Common::String key = Common::String::format("%u-%d", fileNr, frame);
+		const Graphics::Surface *c = _hdColourFrames.contains(key) ? hdSpriteArt("sprc", key) : nullptr;
+		colour = c && c->w == w * SkyEngine::kHdScale && c->h == h * SkyEngine::kHdScale;
+		atlas = colour ? c : hdSpriteArt("spr", Common::String::format("%u", fileNr));
+	}
+	if (!colour && !fits(atlas))
 		return;
 
 	HdSprite spr;
@@ -700,7 +734,10 @@ void Screen::hdRecordSprite(const uint8 *spriteInfo, const Compact *sprCompact) 
 	spr.y = y;
 	spr.w = w;
 	spr.h = h;
-	spr.frame = frame;
+	spr.frame = colour ? 0 : frame;   // a colour atlas holds just this frame
+	spr.colour = colour;
+	if (colour && _hdColourPals.contains(fileNr) && !_hdColourPals[fileNr].empty())
+		spr.refPal = _hdColourPals[fileNr].data();
 	spr.pixels.resize(w * h);
 	memcpy(spr.pixels.data(), spriteInfo + sizeof(DataFileHeader) + frame * head->s_sp_size, w * h);
 	_hdSprites.push_back(spr);
@@ -1025,6 +1062,26 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 	const uint32 hdRow = GAME_SCREEN_WIDTH * s * 3;
 	uint32 *pixels = (uint32 *)_screen32.getPixels();
 	const uint nSpr = (layer0 && _hdSprOn) ? _hdSprites.size() : 0;
+	// a colour frame's light: the palette now against the one it was painted under, over the
+	// colours of the frame's own pixels, per channel. The same palette gives exactly 1; a fade
+	// to black gives 0; a room lit another way tints it the way it tints the original sprite.
+	for (uint i = 0; i < nSpr; i++) {
+		HdSprite &p = _hdSprites[i];
+		if (!p.colour)
+			continue;
+		int64 now[3] = { 0, 0, 0 }, then[3] = { 0, 0, 0 };
+		for (uint j = 0; p.refPal && j < p.pixels.size(); j++) {
+			const uint8 n = p.pixels[j];
+			if (!n)
+				continue;
+			for (int c = 0; c < 3; c++) {
+				now[c] += _palette[n * 3 + c];
+				then[c] += p.refPal[n * 3 + c];
+			}
+		}
+		for (int c = 0; c < 3; c++)
+			p.gain[c] = then[c] ? (int)CLIP<int64>(now[c] * 256 / then[c], 0, 512) : 256;
+	}
 	// layer 0's pixel at a game position
 	auto l0At = [&](int gx, int gy) {
 		return layer0[((gy >> 3) * GRID_X + (gx >> 4)) * (GRID_W * GRID_H) + (gy & 7) * GRID_W + (gx & 15)];
@@ -1058,6 +1115,17 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 		}
 		const int row = CLIP(qy - p.y * s, (gy - p.y) * s, (gy - p.y) * s + s - 1);
 		const uint32 *art = (const uint32 *)p.atlas->getBasePtr((gx - p.x) * s, (p.frame * p.h) * s + row);
+		if (p.colour) {
+			for (int i = 0; i < s; i++) {
+				const uint32 v = art[i];
+				const int alpha = v & 0xFF;
+				for (int c = 0; alpha && c < 3; c++) {
+					const int col = MIN(255, (int)((v >> (24 - 8 * c)) & 0xFF) * p.gain[c] >> 8);
+					rgb[i][c] += ((col - rgb[i][c]) * alpha) / 255;
+				}
+			}
+			return;
+		}
 		for (int i = 0; i < s; i++) {
 			const uint32 v = art[i];
 			const int alpha = v & 0xFF;
@@ -1215,6 +1283,13 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 				if (!p.covers(xx, yy))
 					continue;
 				const uint8 own = p.pixels[(yy - p.y) * p.w + (xx - p.x)];
+				if (p.colour) {
+					// a repainted frame has its own outline: drawn over its whole box where it or
+					// the room shows, not where something else covers its own pixels
+					if (!own || own == idx)
+						drawArt(p, xx, yy, qy, rgb);
+					continue;
+				}
 				if (own ? (own != idx || own == srcIdx)
 				        : !(differs(p, xx - 1, yy) || differs(p, xx + 1, yy) || differs(p, xx, yy - 1) || differs(p, xx, yy + 1)))
 					continue;
