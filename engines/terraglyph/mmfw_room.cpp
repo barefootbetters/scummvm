@@ -31,6 +31,7 @@
 #include "terraglyph/detection.h"
 #include "terraglyph/mmfw_archive.h"
 #include "terraglyph/mmfw_input.h"
+#include "terraglyph/mmfw_mystery.h"
 #include "terraglyph/mmfw_picture.h"
 #include "terraglyph/mmfw_room.h"
 #include "terraglyph/mmfw_sound.h"
@@ -150,14 +151,26 @@ public:
 
 	void run();
 	uint log() const;
+	/** The clicks' block (WP-158): the CharacterWithSound lines and the notes */
+	uint logClicks() const;
 	bool roomLine(uint i, uint r, Common::String &out, Common::String &fault) const;
+	/** Record r of a CharacterWithSound as text (WP-158) */
+	bool clickLine(uint i, uint r, Common::String &out, Common::String &fault) const;
 
 private:
 	struct State {
 		bool room = false;   // of a room type
+		bool click = false;  // a CharacterWithSound (WP-158)
 		bool hashed = false; // its lines made
 		Common::String fault;
 		Common::String md5;
+	};
+	/** An op 13 or 14 in a sequence a room may play, and whether the room has its ID */
+	struct Hide {
+		uint sequence;
+		uint step;
+		uint room;
+		bool has;
 	};
 
 	const Common::String &typeOf(uint i) const { return _sc.getTypeName(_sc.getObject(i).type); }
@@ -176,7 +189,18 @@ private:
 	Common::Array<State> _states;
 	Common::HashMap<int, Common::String> _seqFaults;
 	Common::Array<Common::String> _notes;
+	Common::Array<Hide> _hides;
+	Common::Array<Common::String> _clickNotes;
 };
+
+bool RoomChecker::clickLine(uint i, uint r, Common::String &out, Common::String &fault) const {
+	const byte *p = _sc.getRecord(i, r);
+	Common::String a;
+	if (!named(s32At(p, 4), "snd", a, fault))
+		return false;
+	out = Common::String::format("avatar %d %s", s32At(p, 0), a.c_str());
+	return true;
+}
 
 bool RoomChecker::named(int32 v, const char *kind, Common::String &out, Common::String &fault) const {
 	const Common::String k(kind);
@@ -365,6 +389,13 @@ Common::String RoomChecker::roomFault(uint i) const {
 			return Common::String::format("its animation has no label %d (tag 2, at rest)", avatarValue(i, 2));
 		if (avatarValue(i, 3) < 0 || avatarValue(i, 3) >= anim.getSprites())
 			return Common::String::format("its mouth sprite %d, but the animation has %d", avatarValue(i, 3), anim.getSprites());
+	} else if (type == "Dialog") {
+		// 0x42E980 keeps each sound but -1 for the avatar's lines (WP-158).
+		for (uint r = 0; r < o.records; r++) {
+			Common::String out, fault;
+			if (field(i, r, 4) != -1 && !named(field(i, r, 4), "snd", out, fault))
+				return Common::String::format("record %u: %s", r, fault.c_str());
+		}
 	} else if (type == "LogicStatement") {
 		uint results = 0;
 		for (uint r = 0; r < o.records; r++) {
@@ -424,6 +455,30 @@ Common::String RoomChecker::roomCheck(uint room) {
 			placed.push_back(avatarValue(a, 0));
 		}
 	}
+	// The IDs ops 13 and 14 may name: its still pictures and animations (WP-158).
+	Common::Array<int32> shown;
+	static const uint16 kShownTags[] = { 10, 11 };
+	for (uint16 t : kShownTags) {
+		for (uint p : tagObjects(room, t)) {
+			if (!_states[p].fault.empty())
+				return Common::String::format("tag %u's %u fails its own check", t, p);
+			for (uint r = 0; r < _sc.getObject(p).records; r++)
+				shown.push_back(field(p, r, 0));
+		}
+	}
+	// Its lines' avatars (tags 12, 14, 16).
+	static const uint16 kLineTags[] = { 12, 14, 16 };
+	for (uint16 t : kLineTags) {
+		for (uint s : tagObjects(room, t)) {
+			if (!_states[s].fault.empty())
+				return Common::String::format("tag %u's %u fails its own check", t, s);
+			for (uint r = 0; r < _sc.getObject(s).records; r++) {
+				if (Common::find(placed.begin(), placed.end(), field(s, r, 0)) == placed.end())
+					_seqFaults[s] = Common::String::format("record %u: avatar %d, which room %u %s doesn't place", r, field(s, r, 0), room,
+					                                       _sc.getObject(room).name.c_str());
+			}
+		}
+	}
 	const auto want = [&sets](int32 id, const Common::String &what) {
 		return sets.contains(id) ? Common::String() : Common::String::format("%s names sequence %d, which its sets don't have", what.c_str(), id);
 	};
@@ -440,6 +495,22 @@ Common::String RoomChecker::roomCheck(uint room) {
 			const bool exits = typeOf(s) == "ExitSequenceSet";
 			for (uint r = 0; r < _sc.getObject(s).records && f.empty(); r++)
 				f = want(field(s, r, exits ? 4 : 0), Common::String::format("tag %u's %s", t, _sc.getObject(s).name.c_str()));
+		}
+	}
+	// An exit's scene with no sequences in the exit set leaves at once
+	// (0x43E3F0, when 0x437AC0 gives -1): noted (WP-158).
+	Common::Array<int32> leaving;
+	for (uint s : tagObjects(room, 5)) {
+		for (uint r = 0; r < _sc.getObject(s).records; r++)
+			leaving.push_back(field(s, r, 0));
+	}
+	for (uint e : tagObjects(room, 2)) {
+		if (!_states[e].fault.empty())
+			return Common::String::format("its exits %u fail their own check", e);
+		for (uint r = 0; r < _sc.getObject(e).records; r++) {
+			if (Common::find(leaving.begin(), leaving.end(), field(e, r, 0)) == leaving.end())
+				_clickNotes.push_back(Common::String::format("%u %s: its exit to scene %d has no sequences in its exit set (tag 5), so it leaves at once",
+				                                             room, _sc.getObject(room).name.c_str(), field(e, r, 0)));
 		}
 	}
 	static const uint16 kPoolTags[] = { 19, 20 };
@@ -471,6 +542,9 @@ Common::String RoomChecker::roomCheck(uint room) {
 			if ((tag(s, r) == 0 || tag(s, r) == 2) && Common::find(placed.begin(), placed.end(), field(s, r, 2)) == placed.end())
 				_seqFaults[s] = Common::String::format("step %u: op %u names avatar %d, which room %u %s doesn't place", r, tag(s, r), field(s, r, 2),
 				                                       room, _sc.getObject(room).name.c_str());
+			// Ops 13 and 14 (0x437F30), judged over every room that may play it.
+			if (tag(s, r) == 13 || tag(s, r) == 14)
+				_hides.push_back(Hide{ (uint)s, r, room, Common::find(shown.begin(), shown.end(), field(s, r, 2)) != shown.end() });
 		}
 	}
 	return Common::String();
@@ -481,6 +555,32 @@ void RoomChecker::run() {
 	for (uint i = 0; i < _sc.getCount(); i++) {
 		State &st = _states[i];
 		const Common::String &type = typeOf(i);
+		if (type == "CharacterWithSound") {
+			// WP-158: an avatar's ID and a sound, 8 bytes.
+			st.click = true;
+			if (_sc.getTypeSize(_sc.getObject(i).type) != 8) {
+				st.fault = Common::String::format("a CharacterWithSound of %u bytes, not 8", _sc.getTypeSize(_sc.getObject(i).type));
+				continue;
+			}
+			if (_sc.getObject(i).records == 0) {
+				st.fault = "no records";
+				continue;
+			}
+			Common::String lines;
+			for (uint r = 0; r < _sc.getObject(i).records; r++) {
+				Common::String line, fault;
+				if (!clickLine(i, r, line, fault)) {
+					st.fault = Common::String::format("record %u: %s", r, fault.c_str());
+					break;
+				}
+				lines += (r ? "\n" : "") + line;
+			}
+			if (st.fault.empty()) {
+				st.hashed = true;
+				st.md5 = md5Text(lines);
+			}
+			continue;
+		}
 		for (uint k = 0; k < ARRAYSIZE(kRoomTypes); k++) {
 			if (type != kRoomTypes[k])
 				continue;
@@ -506,13 +606,41 @@ void RoomChecker::run() {
 		}
 	}
 	for (uint i = 0; i < _sc.getCount(); i++) {
-		if (_states[i].hashed && _states[i].fault.empty() && typeOf(i) != "CommonInteractionScene")
+		if (_states[i].hashed && _states[i].fault.empty() && _states[i].room && typeOf(i) != "CommonInteractionScene")
 			_states[i].fault = roomFault(i);
 	}
 	// Then each room, which may fault a sequence it plays.
 	for (uint i = 0; i < _sc.getCount(); i++) {
 		if (_states[i].hashed && _states[i].fault.empty() && typeOf(i) == "CommonInteractionScene")
 			_states[i].fault = roomCheck(i);
+	}
+	// An op 13 or 14 whose ID no room that may play it has is a fault; one
+	// only some lack is noted: there 0x437F30 does nothing (WP-158).
+	Common::Array<uint> judged;
+	for (uint h = 0; h < _hides.size(); h++) {
+		const uint key = _hides[h].sequence * 4096 + _hides[h].step;
+		if (Common::find(judged.begin(), judged.end(), key) != judged.end())
+			continue;
+		judged.push_back(key);
+		const uint s = _hides[h].sequence, r = _hides[h].step;
+		Common::String lacking;
+		for (const Hide &x : _hides) {
+			if (x.sequence != s || x.step != r)
+				continue;
+			if (!x.has)
+				lacking += Common::String::format("%s%u %s", lacking.empty() ? "" : ", ", x.room, _sc.getObject(x.room).name.c_str());
+		}
+		const Common::String what = Common::String::format("step %u: op %u names ID %d", r, tag(s, r), field(s, r, 2));
+		bool all = true;
+		for (const Hide &x : _hides)
+			all = all && (x.sequence != s || x.step != r || !x.has);
+		if (all) {
+			if (!_seqFaults.contains(s))
+				_seqFaults[s] = what + ", which no room that plays it has as a still picture or animation";
+		} else if (!lacking.empty()) {
+			_clickNotes.push_back(Common::String::format("%u %s: %s, which %s lacks, so there it does nothing", s, _sc.getObject(s).name.c_str(),
+			                                             what.c_str(), lacking.c_str()));
+		}
 	}
 	for (const auto &e : _seqFaults) {
 		if (_states[e._key].fault.empty())
@@ -542,6 +670,28 @@ uint RoomChecker::log() const {
 	return failed;
 }
 
+uint RoomChecker::logClicks() const {
+	const char *fn = _sc.getArchive().getFileName().c_str();
+	uint objects = 0, failed = 0;
+	for (uint i = 0; i < _sc.getCount(); i++) {
+		const State &st = _states[i];
+		if (!st.click)
+			continue;
+		objects++;
+		const MmfwScripts::Object &o = _sc.getObject(i);
+		if (!st.fault.empty()) {
+			debugC(3, kDebugResource, "clicks %s %u %s %s FAIL: %s", fn, i, o.name.c_str(), typeOf(i).c_str(), st.fault.c_str());
+			failed++;
+		} else {
+			debugC(3, kDebugResource, "clicks %s %u %s %s %u records, md5 %s", fn, i, o.name.c_str(), typeOf(i).c_str(), o.records, st.md5.c_str());
+		}
+	}
+	for (const Common::String &n : _clickNotes)
+		debugC(3, kDebugResource, "clicks note: %s", n.c_str());
+	debugC(3, kDebugResource, "clicks check %s: %u objects, %u failed", fn, objects, failed);
+	return failed;
+}
+
 } // End of anonymous namespace
 
 uint checkRoomObjects(const MmfwScripts &sc, const TerraglyphEngine &engine) {
@@ -557,6 +707,19 @@ uint checkRoomObjects(const MmfwScripts &sc, const TerraglyphEngine &engine) {
 	RoomChecker checker(sc, engine);
 	checker.run();
 	return checker.log();
+}
+
+uint checkClickObjects(const MmfwScripts &sc, const TerraglyphEngine &engine) {
+	bool gen2 = false;
+	for (uint t = 0; t < sc.getTypeCount(); t++)
+		gen2 = gen2 || sc.getTypeName(t) == "MummyApplication" || sc.getTypeName(t) == "BonusApplication";
+	if (!gen2) {
+		debugC(3, kDebugResource, "clicks check %s: not a Gen 2 application, not checked", sc.getArchive().getFileName().c_str());
+		return 0;
+	}
+	RoomChecker checker(sc, engine);
+	checker.run();
+	return checker.logClicks();
 }
 
 bool isRoomType(const Common::String &type) {
@@ -728,6 +891,24 @@ bool MmfwRoom::load(const MmfwScripts &sc, int room, int scene, Common::String &
 				}
 				a->player->setSilent(_silent);
 				a->player->gotoLabel(a->restLabel);
+				// Its keys (WP-158); Scooby's class by its rest label's key 1.
+				a->player->registerKey(0);
+				a->player->registerKey(1);
+				a->player->registerKey(2);
+				const MmfwAnimation &steps = a->player->getAnimation();
+				for (uint s = steps.findLabel(a->restLabel); s < steps.getStepCount(); s++) {
+					const MmfwScripts::AnimationStep &st = steps.getStep(s);
+					if (st.op == MmfwAnimation::kOpFrame && st.v[0] != 0 && st.v[0] != a->restLabel)
+						break;
+					if (st.op == MmfwAnimation::kOpKey && st.v[0] == 1)
+						a->keyedClass = true;
+				}
+				// Its fidgets: labels 3, 4 or 5 (0x42EF70); the first is 3 if it
+				// has it, else 0 (0x42E980).
+				const Common::Array<int16> &labels = a->player->getAnimation().getLabels();
+				const auto has = [&labels](int16 l) { return Common::find(labels.begin(), labels.end(), l) != labels.end(); };
+				a->fidgets = has(3) || has(4) || has(5);
+				a->fidget = has(3) ? 3 : 0;
 				// Its Dialog: each record's second value, unless -1 (0x42E980).
 				const int dialog = objectOfType(s32At(p, 10), "Dialog");
 				for (uint d = 0; dialog >= 0 && d < sc.getObject(dialog).records; d++) {
@@ -758,7 +939,15 @@ bool MmfwRoom::load(const MmfwScripts &sc, int room, int scene, Common::String &
 					continue;
 				}
 				pl.name = sc.getObject(anim).name;
+				if (t.tag == 8)
+					pl.clicks = u16At(p, 6); // its click labels, from 2 (0x431CF0)
+				else
+					pl.cursor = (uint32)s32At(p, 10);
 				pl.player->setSilent(_silent);
+				// It starts at its first frame, as an avatar at its rest
+				// label (Inferred, WP-158: a clickable's label 1 is its rest).
+				if (!pl.player->getAnimation().getLabels().empty())
+					pl.player->gotoLabel(pl.player->getAnimation().getLabels()[0]);
 				(t.tag == 8 ? _clickables : _animations).push_back(pl);
 			}
 			break;
@@ -772,6 +961,8 @@ bool MmfwRoom::load(const MmfwScripts &sc, int room, int scene, Common::String &
 			for (uint k = 0; k < sc.getObject(list).records; k++) {
 				const byte *p = sc.getRecord(list, k);
 				Still s;
+				s.id = s32At(p, 0);
+				s.cursor = (uint32)s32At(p, 18);
 				s.layer = u16At(p, 8);
 				s.at = Common::Point(s16At(p, 10), s16At(p, 12));
 				const Common::String bad = decodeScenePicture(_engine, MmfwScripts::Resource{ (uint32)s32At(p, 4) }, s.surface, s.blend);
@@ -786,8 +977,11 @@ bool MmfwRoom::load(const MmfwScripts &sc, int room, int scene, Common::String &
 		case 4: case 6: case 19: case 20: case 21: case 23:
 			// The arrival's: read by arrive().
 			break;
+		case 5: case 7: case 14: case 15: case 16: case 17: case 18: case 22:
+			// The clicks' and the idle timer's (WP-158): read when they run.
+			break;
 		default:
-			// The clicks packet's and the toolbar's: logged.
+			// The toolbar's and the inventory's (9, 12): logged.
 			outOfScope += Common::String::format("%s%u", outOfScope.empty() ? "" : ", ", t.tag);
 			break;
 		}
@@ -914,6 +1108,14 @@ Common::String MmfwRoom::arrive(int previous, uint32 now) {
 		}
 	}
 	debugC(1, kDebugScript, "room %s: %s", _name.c_str(), chose.c_str());
+	// The arrival's sequence plays through the sequence state, which then
+	// sets the normal state; with none, the normal state now (WP-158).
+	if (_sequence.isRunning() || _fullScreen) {
+		_mode = kModeSequence;
+		_exitSequence = false;
+	} else {
+		enterNormal(now);
+	}
 	return chose;
 }
 
@@ -961,8 +1163,9 @@ bool MmfwRoom::say(int32 id, MmfwScripts::Resource sound, uint32 now) {
 	debugC(1, kDebugAudio, "room %s: %s says %s, %u ms, %u lip-sync bytes%s", _name.c_str(), a.name.c_str(),
 	       _engine.describeResource(sound.value, false).c_str(), a.lengthMs, a.lip.size(), _silent ? ", silently" : "");
 	// 0x4416C0: the talking label, then the lips every tick (tag 4).
-	a.player->gotoLabel(kTalkLabel);
+	goLabel(a, kTalkLabel);
 	a.talking = true;
+	a.fromSequence = _sequence.isRunning();
 	a.startedAt = now;
 	a.ticks = 0;
 	a.mouth = 0;
@@ -993,8 +1196,12 @@ void MmfwRoom::lineEnded(Avatar &a, uint32 now) {
 	_said.push_back(said);
 	// Back to rest when the line ends (Inferred: 0x440320 counts the line
 	// done; the avatar's talking label loops until it's sent elsewhere).
-	a.player->gotoLabel(a.restLabel);
-	_sequence.lineEnded();
+	goLabel(a, a.restLabel);
+	// A sequence's line ends its wait (0x440320); a click's or the idle
+	// timer's (0x42FF20) only the room's talking.
+	if (a.fromSequence)
+		_sequence.lineEnded();
+	a.fromSequence = false;
 }
 
 void MmfwRoom::playLabel(int32 id, int32 label, uint32 now) {
@@ -1006,8 +1213,8 @@ void MmfwRoom::playLabel(int32 id, int32 label, uint32 now) {
 	}
 	// 0x441A10: back to the rest label, then to this one.
 	Avatar &a = *_avatars[k];
-	a.player->gotoLabel(a.restLabel);
-	a.player->gotoLabel((int16)label);
+	goLabel(a, a.restLabel);
+	goLabel(a, (int16)label);
 }
 
 void MmfwRoom::playFilm(MmfwScripts::Resource film) {
@@ -1050,8 +1257,23 @@ void MmfwRoom::setMusic(bool on) {
 
 bool MmfwRoom::update(uint32 now) {
 	bool changed = false;
-	for (const Common::SharedPtr<Avatar> &a : _avatars)
-		changed |= a->player->update(now);
+	for (const Common::SharedPtr<Avatar> &ap : _avatars) {
+		Avatar &a = *ap;
+		if (a.keyHeld)
+			continue;
+		changed |= a.player->update(now);
+		// Its keys (WP-158).
+		for (int32 key = a.player->takeFiredKey(); key >= 0; key = a.player->takeFiredKey()) {
+			if (key == 0) {
+				goLabel(a, a.restLabel); // 0x4418A0: 0x4064C0 with its rest label
+			} else if (key == 2) {
+				a.keyHeld = true; // 0x441820: 0x406530, its time the hold
+				break;
+			} else if (key == 1 && a.keyedClass) {
+				a.keyedBusy = false; // 0x42F810, with no label queued (+0x40)
+			}
+		}
+	}
 	for (const Placed &p : _animations)
 		changed |= p.player->update(now);
 	for (const Placed &p : _clickables)
@@ -1092,6 +1314,22 @@ bool MmfwRoom::update(uint32 now) {
 		const uint before = _sequence.getStep();
 		_sequence.run(*this, now);
 		changed |= _sequence.getStep() != before;
+	}
+	// The sequence state's end (0x43F060) sets the state it holds: the
+	// normal state, or for an exit's the leave state (WP-158).
+	if (_mode == kModeSequence && !_sequence.isRunning() && !_fullScreen) {
+		if (_exitSequence) {
+			_mode = kModeLeave;
+			_leaveScene = _exitScene;
+			debugC(1, kDebugScript, "room %s: the exit's sequence ended; the room leaves for scene %d", _name.c_str(), _leaveScene);
+		} else {
+			enterNormal(now);
+		}
+	}
+	// The idle timer, while the normal state holds (0x42FF30).
+	if (_mode == kModeNormal && _idleRunning && now >= _idleAt) {
+		idleTick(now);
+		changed = true;
 	}
 	if (changed)
 		buildRegions();
@@ -1142,6 +1380,31 @@ bool MmfwRoom::spritesBounds(const MmfwAnimPlayer &player, const Common::Point &
 
 void MmfwRoom::buildRegions() {
 	_regions.clear();
+	// The still pictures and animations (tags 10, 11) that show (WP-158).
+	for (uint k = 0; k < _stills.size(); k++) {
+		const Still &s = _stills[k];
+		if (!s.shown || !s.surface)
+			continue;
+		Region r;
+		r.kind = Region::kPicture;
+		r.index = k;
+		r.layer = s.layer;
+		r.cursor = s.cursor;
+		r.rect = Common::Rect(s.at.x, s.at.y, s.at.x + s.surface->w, s.at.y + s.surface->h);
+		_regions.push_back(r);
+	}
+	for (uint k = 0; k < _animations.size(); k++) {
+		if (!_animations[k].shown)
+			continue;
+		Region r;
+		r.kind = Region::kAnimation;
+		r.index = k;
+		r.cursor = _animations[k].cursor;
+		if (spritesBounds(*_animations[k].player, Common::Point(0, 0), r.rect)) {
+			r.layer = _animations[k].player->getSprite(0).layer;
+			_regions.push_back(r);
+		}
+	}
 	for (uint k = 0; k < _avatars.size(); k++) {
 		Region r;
 		r.kind = Region::kAvatar;
@@ -1182,10 +1445,52 @@ int MmfwRoom::hitTest(const Common::Point &p) const {
 	if (_fullScreen)
 		return -1;
 	for (uint k = 0; k < _regions.size(); k++) {
-		if (_regions[k].rect.contains(p))
+		if (_regions[k].rect.contains(p) && regionHit(_regions[k], p))
 			return (int)k;
 	}
 	return -1;
+}
+
+namespace {
+
+/** Whether @p p is on an opaque pixel of @p surface, drawn at @p at */
+bool opaqueAt(const Graphics::ManagedSurface &surface, bool blend, const Common::Point &at, const Common::Point &p) {
+	if (!Common::Rect(at.x, at.y, at.x + surface.w, at.y + surface.h).contains(p))
+		return false;
+	if (!blend)
+		return true;
+	uint8 a, r, g, b;
+	surface.format.colorToARGB(surface.getPixel(p.x - at.x, p.y - at.y), a, r, g, b);
+	return a != 0;
+}
+
+} // End of anonymous namespace
+
+bool MmfwRoom::spriteHit(const MmfwAnimPlayer &player, const Common::Point &origin, const Common::Point &p) const {
+	for (uint s = 0; s < player.getSpriteCount(); s++) {
+		const MmfwAnimPlayer::Sprite &sp = player.getSprite(s);
+		if (sp.visible && sp.surface && opaqueAt(*sp.surface, sp.blend, origin + sp.at, p))
+			return true;
+	}
+	return false;
+}
+
+bool MmfwRoom::regionHit(const Region &r, const Common::Point &p) const {
+	// A click lands on a shown sprite's opaque pixels, not its box's empty
+	// corners (Inferred, WP-158: else a gang member's box hides the
+	// clickables before it); an exit is its rectangle.
+	switch (r.kind) {
+	case Region::kAvatar:
+		return spriteHit(*_avatars[r.index]->player, _avatars[r.index]->origin, p);
+	case Region::kClickable:
+		return spriteHit(*_clickables[r.index].player, Common::Point(0, 0), p);
+	case Region::kAnimation:
+		return spriteHit(*_animations[r.index].player, Common::Point(0, 0), p);
+	case Region::kPicture:
+		return opaqueAt(*_stills[r.index].surface, _stills[r.index].blend, _stills[r.index].at, p);
+	default:
+		return true;
+	}
 }
 
 bool MmfwRoom::findPoint(uint index, Common::Point &p) const {
@@ -1200,7 +1505,36 @@ bool MmfwRoom::findPoint(uint index, Common::Point &p) const {
 			}
 		}
 	}
+	// Then the whole of it (WP-158), for a region another covers there.
+	for (int y = r.top; y < r.bottom; y++) {
+		for (int x = r.left; x < r.right; x++) {
+			if (hitTest(Common::Point(x, y)) == (int)index) {
+				p = Common::Point(x, y);
+				return true;
+			}
+		}
+	}
 	return false;
+}
+
+Common::String MmfwRoom::describeUnquiet() const {
+	Common::String out;
+	const auto add = [&out](const Common::String &s) { out += (out.empty() ? "" : ", ") + s; };
+	if (_mode == kModeSequence)
+		add("a sequence");
+	if (_fullScreen)
+		add("a film");
+	for (const Common::SharedPtr<Avatar> &a : _avatars) {
+		if (a->talking)
+			add(a->name + " talking");
+		else if (isBusy(*a))
+			add(Common::String::format("%s at label %d, busy", a->name.c_str(), a->player->getLabel()));
+	}
+	for (const Placed &c : _clickables) {
+		if (!c.player->isHeld())
+			add(Common::String::format("%s at label %d, not held", c.name.c_str(), c.player->getLabel()));
+	}
+	return out.empty() ? "nothing" : out;
 }
 
 uint32 MmfwRoom::getCursorAt(const Common::Point &p) const {
@@ -1213,16 +1547,18 @@ Common::String MmfwRoom::describeClick(const Common::Point &p) const {
 	if (k < 0)
 		return _fullScreen || _sequence.isRunning() ? "nothing, a sequence is playing" : "nothing, the background";
 	const Region &r = _regions[k];
-	if (r.kind == Region::kAvatar) {
-		const Avatar &a = *_avatars[r.index];
-		Common::String d;
-		for (int32 v : a.dialog)
-			d += Common::String::format("%s%d", d.empty() ? "" : ", ", v);
-		return Common::String::format("avatar %d %s, its dialog %s: the clicks packet's", a.id, a.name.c_str(), d.empty() ? "none" : d.c_str());
+	switch (r.kind) {
+	case Region::kAvatar:
+		return Common::String::format("avatar %d %s", _avatars[r.index]->id, _avatars[r.index]->name.c_str());
+	case Region::kClickable:
+		return Common::String::format("clickable %d %s", _clickables[r.index].id, _clickables[r.index].name.c_str());
+	case Region::kPicture:
+		return Common::String::format("picture %d", _stills[r.index].id);
+	case Region::kAnimation:
+		return Common::String::format("animation %d %s", _animations[r.index].id, _animations[r.index].name.c_str());
+	default:
+		return Common::String::format("the exit to scene %d", _exits[r.index].scene);
 	}
-	if (r.kind == Region::kClickable)
-		return Common::String::format("clickable %d %s: the clicks packet's", _clickables[r.index].id, _clickables[r.index].name.c_str());
-	return Common::String::format("the exit to scene %d: the clicks packet's", _exits[r.index].scene);
 }
 
 void MmfwRoom::compose(Graphics::ManagedSurface &frame) const {
@@ -1241,8 +1577,10 @@ void MmfwRoom::compose(Graphics::ManagedSurface &frame) const {
 	};
 	// The background at layer 100 (0x431890).
 	add(100, Common::Point(0, 0), _background.get(), _backgroundBlend);
-	for (const Still &s : _stills)
-		add(s.layer, s.at, s.surface.get(), s.blend);
+	for (const Still &s : _stills) {
+		if (s.shown)
+			add(s.layer, s.at, s.surface.get(), s.blend);
+	}
 	const auto addPlayer = [&](const MmfwAnimPlayer &p, const Common::Point &origin, int base, const Avatar *a) {
 		for (uint k = 0; k < p.getSpriteCount(); k++) {
 			const MmfwAnimPlayer::Sprite &sp = p.getSprite(k);
@@ -1258,8 +1596,10 @@ void MmfwRoom::compose(Graphics::ManagedSurface &frame) const {
 			add(base + sp.layer, Common::Point(origin.x + sp.at.x, origin.y + sp.at.y), s, blend);
 		}
 	};
-	for (const Placed &p : _animations)
-		addPlayer(*p.player, Common::Point(0, 0), 0, nullptr);
+	for (const Placed &p : _animations) {
+		if (p.shown)
+			addPlayer(*p.player, Common::Point(0, 0), 0, nullptr);
+	}
 	for (const Placed &p : _clickables)
 		addPlayer(*p.player, Common::Point(0, 0), 0, nullptr);
 	for (const Common::SharedPtr<Avatar> &a : _avatars)
@@ -1273,6 +1613,516 @@ void MmfwRoom::compose(Graphics::ManagedSurface &frame) const {
 	frame.clear(frame.format.RGBToColor(0, 0, 0));
 	for (const Item &i : items)
 		drawLayer(frame, *i.surface, i.at, i.blend);
+}
+
+// WP-158: the states, the clicks and the idle timer.
+
+bool MmfwRoom::hasTag(uint16 tag) const {
+	for (const MmfwTagged &t : _records) {
+		if (t.tag == tag)
+			return true;
+	}
+	return false;
+}
+
+void MmfwRoom::seedRandom(int32 seed) {
+	_random.reset(new MmfwGenerator(seed));
+}
+
+int32 MmfwRoom::draw(int32 lo, int32 hi) {
+	// The room's generator (+0x140), seeded by seedRandom(); 1 if it wasn't.
+	if (!_random)
+		_random.reset(new MmfwGenerator(1));
+	return _random->draw(lo, hi);
+}
+
+Common::String MmfwRoom::describeSound(int32 value) const {
+	MmfwScripts::Resource r;
+	r.value = (uint32)value;
+	const MmfwArchive *a = MmfwScripts::findResource(_engine.getResourceArchives(), r, false);
+	if (!a)
+		return Common::String::format("0x%08x", r.value);
+	return Common::String::format("%s %u", a->getFileName().c_str(), r.getMember());
+}
+
+int32 MmfwRoom::queryPool(const int32 context[6], Common::String &statement) const {
+	// 0x437510: the logic pool's (tag 19) first statement that holds.
+	const byte mark = _scene >= 0 && _scene < (int)MmfwGameState::kMarks ? _state.marks[_scene] : 1;
+	for (const MmfwTagged &t : _records) {
+		const int pool = t.tag == 19 ? _scripts->resolveObject(t.value) : -1;
+		for (uint k = 0; pool >= 0 && k < _scripts->getObject(pool).records; k++) {
+			const int st = _scripts->resolveObject(s32At(_scripts->getRecord(pool, k), 0));
+			Common::Array<MmfwTagged> conditions;
+			if (st < 0 || !readTagged(*_scripts, st, conditions))
+				continue;
+			const int32 id = evaluateStatement(conditions, context, _state, mark);
+			if (id >= 0) {
+				statement = _scripts->getObject(st).name;
+				return id;
+			}
+		}
+	}
+	return -1;
+}
+
+bool MmfwRoom::startSequence(int32 id, uint32 now, bool exit, int scene) {
+	const int object = findSequence(id);
+	if (object < 0 || !_sequence.start(*_scripts, object, false)) {
+		warning("MMFW: %s's sequence sets have no sequence %d; it isn't played", _name.c_str(), id);
+		if (exit) {
+			leaveNormal();
+			_mode = kModeLeave;
+			_leaveScene = scene;
+		}
+		return false;
+	}
+	leaveNormal();
+	_mode = kModeSequence;
+	_exitSequence = exit;
+	_exitScene = scene;
+	_started.push_back(Common::String::format("%d %s", id, _scripts->getObject(object).name.c_str()));
+	_sequence.run(*this, now);
+	return true;
+}
+
+void MmfwRoom::enterNormal(uint32 now) {
+	// The normal state's slot 1 (0x43E370): the idle timer starts (0x42FE50).
+	_mode = kModeNormal;
+	_idleRunning = true;
+	_fidgetCount = 0;
+	_idleAt = now + kIdleInterval;
+}
+
+void MmfwRoom::leaveNormal() {
+	// Its slot 2 (0x43E3C0): the idle timer stops (0x42FEA0).
+	_idleRunning = false;
+}
+
+void MmfwRoom::resetIdle(uint32 now) {
+	// 0x42FEC0, only while the timer runs.
+	if (!_idleRunning)
+		return;
+	_fidgetCount = 0;
+	_idleAt = now + kIdleInterval;
+}
+
+bool MmfwRoom::isBusy(const Avatar &a) const {
+	// The avatar's vtable +0xC (0x42EF60): its animation isn't held (0x406550:
+	// its rest label's hold frame, or key 2's hold). Scooby's class tests its
+	// busy byte instead (0x42FB30, +0x50), cleared by its rest label's key 1.
+	if (a.talking)
+		return true;
+	if (a.keyedClass)
+		return a.keyedBusy; // 0x42FB30
+	return !a.player->isHeld() && !a.keyHeld;
+}
+
+void MmfwRoom::goLabel(Avatar &a, int16 label) {
+	a.keyHeld = false;
+	// Scooby's class sets its busy byte as it plays a label (Inferred: it is
+	// cleared only by its rest label's key 1, 0x42F810).
+	if (label != a.restLabel)
+		a.keyedBusy = true;
+	a.player->gotoLabel(label);
+}
+
+bool MmfwRoom::isQuiet() const {
+	if (_mode == kModeSequence || _fullScreen || anyTalking())
+		return false;
+	for (const Common::SharedPtr<Avatar> &a : _avatars) {
+		if (isBusy(*a))
+			return false;
+	}
+	for (const Placed &c : _clickables) {
+		if (!c.player->isHeld())
+			return false;
+	}
+	return true;
+}
+
+bool MmfwRoom::anyTalking() const {
+	// The room's talk count (+0x138).
+	for (const Common::SharedPtr<Avatar> &a : _avatars) {
+		if (a->talking)
+			return true;
+	}
+	return false;
+}
+
+Common::String MmfwRoom::fidget(Avatar &a, uint32 now) {
+	// 0x42F190: the label it holds, after the rest label (the vtable's +8);
+	// then the next, if it is under 6 and the animation has it, else 3.
+	const int16 label = a.fidget;
+	goLabel(a, a.restLabel);
+	goLabel(a, label);
+	const Common::Array<int16> &labels = a.player->getAnimation().getLabels();
+	const int16 next = label + 1;
+	a.fidget = next < 6 && Common::find(labels.begin(), labels.end(), next) != labels.end() ? next : 3;
+	return Common::String::format("%s fidgets, label %d", a.name.c_str(), label);
+}
+
+Common::String MmfwRoom::sayLine(Avatar &a, int32 sound, uint32 now) {
+	MmfwScripts::Resource r;
+	r.value = (uint32)sound;
+	if (!say(a.id, r, now))
+		return Common::String::format("%s can't say %s", a.name.c_str(), describeSound(sound).c_str());
+	return Common::String::format("%s says %s", a.name.c_str(), describeSound(sound).c_str());
+}
+
+Common::String MmfwRoom::click(const Common::Point &p, uint32 now) {
+	Common::String did;
+	if (_mode == kModeSequence) {
+		// The sequence state's click slots are RET 4 (0x4043F0).
+		did = "nothing, a sequence is playing";
+	} else if (_mode == kModeLeave) {
+		did = Common::String::format("nothing, the room is leaving for scene %d", _leaveScene);
+	} else {
+		const int k = hitTest(p);
+		if (k < 0) {
+			did = "the background: nothing";
+		} else {
+			const Region r = _regions[k];
+			switch (r.kind) {
+			case Region::kExit:
+				did = clickExit(_exits[r.index], now);
+				break;
+			case Region::kAvatar:
+				did = clickAvatar(*_avatars[r.index], now);
+				break;
+			case Region::kClickable:
+				did = clickClickable(r.index, now);
+				break;
+			case Region::kPicture:
+				did = Common::String::format("picture %d: ", _stills[r.index].id) + clickObject(_stills[r.index].id, now);
+				break;
+			case Region::kAnimation:
+				did = Common::String::format("animation %d %s: ", _animations[r.index].id, _animations[r.index].name.c_str()) +
+				      clickObject(_animations[r.index].id, now);
+				break;
+			}
+		}
+	}
+	debugC(1, kDebugScript, "room %s: a click at (%d, %d): %s", _name.c_str(), p.x, p.y, did.c_str());
+	return did;
+}
+
+int32 MmfwRoom::chooseExit(int scene, Common::String &chose) {
+	// 0x437AC0: the exit set (tag 5) by the scene, chosen as the entrances
+	// are: the first-time exit set (tag 22, 0x437AF0), then 0x437BB0, its
+	// draws from the room's generator.
+	Common::Array<int32> ids;
+	for (const MmfwTagged &t : _records) {
+		const int set = t.tag == 5 ? _scripts->resolveObject(t.value) : -1;
+		if (set < 0 || _scripts->getTypeSize(_scripts->getObject(set).type) != 8)
+			continue;
+		for (uint r = 0; r < _scripts->getObject(set).records; r++) {
+			const byte *p = _scripts->getRecord(set, r);
+			if (s32At(p, 0) == scene)
+				ids.push_back(s32At(p, 4));
+		}
+	}
+	if (ids.empty()) {
+		chose = Common::String::format("no exit sequence to scene %d", scene);
+		return -1;
+	}
+	int mode = 2;
+	int32 flag = -1;
+	for (const MmfwTagged &t : _records) {
+		const int set = t.tag == 22 ? _scripts->resolveObject(t.value) : -1;
+		if (set < 0 || _scripts->getTypeSize(_scripts->getObject(set).type) != 8 || flag >= 0)
+			continue;
+		for (uint r = 0; r < _scripts->getObject(set).records && flag < 0; r++) {
+			const byte *p = _scripts->getRecord(set, r);
+			if (s32At(p, 0) == scene && s32At(p, 4) >= 0 && s32At(p, 4) < (int32)MmfwGameState::kFlags)
+				flag = s32At(p, 4);
+		}
+	}
+	if (flag >= 0) {
+		mode = _state.flags[flag] ? 1 : 0;
+		_state.flags[flag] = 1;
+	}
+	int32 pick;
+	if (mode == 0) {
+		pick = 0;
+	} else if (mode == 1) {
+		if (ids.size() < 2) {
+			chose = Common::String::format("to scene %d, flag %d set, and its one exit sequence is the first time's: none", scene, flag);
+			return -1;
+		}
+		pick = draw(1, (int32)ids.size() - 1);
+	} else {
+		pick = draw(0, (int32)ids.size() - 1);
+	}
+	chose = Common::String::format("exit to scene %d, %s, %d of %u: sequence %d", scene,
+	                               mode == 0 ? Common::String::format("the first time (flag %d)", flag).c_str() :
+	                               mode == 1 ? Common::String::format("again (flag %d set), one at random after the first", flag).c_str() :
+	                                           "not in the first-time set, any at random",
+	                               pick, ids.size(), ids[pick]);
+	return ids[pick];
+}
+
+Common::String MmfwRoom::clickExit(const Exit &x, uint32 now) {
+	// The Game Center's (0x44DCB0): to any scene but 21 while flag 5 is 0, a
+	// Scooby Snack line by slot 25 (0x43E280), and the room stays.
+	if (_scene == kGameCenterScene && x.scene != 21 && _state.flags[5] == 0) {
+		const uint32 slot = _state.slots[25];
+		const int32 id = slot == 0 ? 75 : slot == 1 ? 76 : 77;
+		startSequence(id, now, false, -1);
+		return Common::String::format("the exit to scene %d (0x44DCB0): flag 5 is 0, so a Scooby Snack line, slot 25 is %u: sequence %d; the room stays", x.scene, slot, id);
+	}
+	// 0x43E3F0: the timer reset, then the pool, its context (0, 0, -, -, -,
+	// the scene); a statement that holds plays and the room stays.
+	resetIdle(now);
+	const int32 context[6] = { 0, 0, 0, 0, 0, x.scene };
+	Common::String statement;
+	const int32 id = queryPool(context, statement);
+	if (id >= 0) {
+		startSequence(id, now, false, -1);
+		return Common::String::format("the exit to scene %d (0x43E3F0): pool (0, 0, -, -, -, %d): logic statement %s: sequence %d; the room stays", x.scene, x.scene, statement.c_str(), id);
+	}
+	Common::String chose;
+	const int32 seq = chooseExit(x.scene, chose);
+	if (seq < 0) {
+		// No sequence: the leave state at once.
+		leaveNormal();
+		_mode = kModeLeave;
+		_leaveScene = x.scene;
+		return Common::String::format("the exit to scene %d (0x43E3F0): pool (0, 0, -, -, -, %d): none; %s; the room leaves at once", x.scene, x.scene, chose.c_str());
+	}
+	startSequence(seq, now, true, x.scene);
+	return Common::String::format("the exit to scene %d (0x43E3F0): pool (0, 0, -, -, -, %d): none; %s, then the room leaves", x.scene, x.scene, chose.c_str());
+}
+
+Common::String MmfwRoom::clickAvatar(Avatar &a, uint32 now) {
+	// 0x43E5B0: the timer reset, then the pool, its context (0, 2, -, the
+	// avatar's ID, -, -).
+	resetIdle(now);
+	const int32 context[6] = { 0, 2, 0, a.id, 0, 0 };
+	Common::String statement;
+	const int32 id = queryPool(context, statement);
+	if (id >= 0) {
+		startSequence(id, now, false, -1);
+		return Common::String::format("avatar %d %s (0x43E5B0): pool (0, 2, -, %d, -, -): logic statement %s: sequence %d", a.id, a.name.c_str(), a.id, statement.c_str(), id);
+	}
+	// Its answer (0x42FBF0).
+	const Common::String who = Common::String::format("avatar %d %s (0x43E5B0): pool (0, 2, -, %d, -, -): none; 0x42FBF0: ", a.id, a.name.c_str(), a.id);
+	if (isBusy(a))
+		return who + "busy, nothing";
+	const bool lines = !a.dialog.empty();
+	if (!a.fidgets && lines) {
+		if (anyTalking())
+			return who + "someone is talking, nothing";
+	} else if (a.fidgets && !lines) {
+		return who + fidget(a, now);
+	}
+	if (!(!a.fidgets && lines)) {
+		// Both, or neither: a fidget while someone talks; else a raw draw's
+		// parity, even a line and odd a fidget (0x42B8D0).
+		if (anyTalking())
+			return who + "someone is talking; " + fidget(a, now);
+		const int32 raw = draw(0, 0x7FFFFFFF);
+		if (raw % 2 != 0)
+			return who + Common::String::format("draw %d, odd; ", raw) + fidget(a, now);
+		if (!lines)
+			return who + Common::String::format("draw %d, even; no lines, nothing", raw);
+		const uint line = a.nextLine;
+		const int32 sound = a.dialog[line];
+		a.nextLine = (a.nextLine + 1) % a.dialog.size();
+		return who + Common::String::format("draw %d, even; line %u: ", raw, line) + sayLine(a, sound, now);
+	}
+	const uint line = a.nextLine;
+	const int32 sound = a.dialog[line];
+	a.nextLine = (a.nextLine + 1) % a.dialog.size();
+	return who + Common::String::format("line %u: ", line) + sayLine(a, sound, now);
+}
+
+Common::String MmfwRoom::clickClickable(uint index, uint32 now) {
+	// 0x43E6B0: a draw of 0 to 100, always; tag 7's sequence by the stage's
+	// chance (0x43CFE0), else the clickable's next click label (0x431CF0).
+	Placed &c = _clickables[index];
+	const Common::String who = Common::String::format("clickable %d %s (0x43E6B0): ", c.id, c.name.c_str());
+	const int32 r = draw(0, 100);
+	if (hasTag(7))
+		warning("MMFW: %s has tag 7, sequence %d, but the stage's chance (0x43CFE0) isn't read; the clickable plays", _name.c_str(), findTagged(7));
+	resetIdle(now);
+	if (!c.player->isHeld())
+		return who + Common::String::format("draw %d; not at rest, nothing", r);
+	if (c.clicks == 0)
+		return who + Common::String::format("draw %d; no click labels, nothing", r);
+	const int16 label = (int16)(c.nextClick + 2);
+	c.player->gotoLabel(label);
+	c.nextClick = (c.nextClick + 1) % c.clicks;
+	return who + Common::String::format("draw %d; label %d", r, label);
+}
+
+Common::String MmfwRoom::clickObject(int32 id, uint32 now) {
+	// 0x43ECB0: the pool, its context (0, 1, -, -, the ID, -); else one of
+	// tag 18's sequences for the ID (0x437C40). The timer isn't reset.
+	const int32 context[6] = { 0, 1, 0, 0, id, 0 };
+	Common::String statement;
+	const int32 seq = queryPool(context, statement);
+	if (seq >= 0) {
+		startSequence(seq, now, false, -1);
+		return Common::String::format("(0x43ECB0) pool (0, 1, -, -, %d, -): logic statement %s: sequence %d", id, statement.c_str(), seq);
+	}
+	if (hasTag(18)) {
+		warning("MMFW: %s has tag 18, which no room on hand has; it isn't read", _name.c_str());
+		return Common::String::format("(0x43ECB0) pool (0, 1, -, -, %d, -): none; tag 18 isn't read, nothing", id);
+	}
+	return Common::String::format("(0x43ECB0) pool (0, 1, -, -, %d, -): none; no tag 18, nothing", id);
+}
+
+Common::String MmfwRoom::giveItem(int32 item) {
+	// 0x401EC0: nothing if it is held (0x430EF0).
+	Common::Array<uint32> &items = _state.set;
+	const auto held = [&items](int32 i) { return Common::find(items.begin(), items.end(), (uint32)i) != items.end(); };
+	if (held(item))
+		return "held already, nothing";
+	// Items 1, 2 and 5 pair with 0, 5 and 2 when those are held (vtable
+	// +0x3C): the inventory packet's.
+	const int32 partner = item == 1 ? 0 : item == 2 ? 5 : item == 5 ? 2 : -1;
+	if (partner >= 0 && held(partner))
+		warning("MMFW: %s: op 7's item %d pairs with item %d, which is held; the pairing is the inventory packet's, so %d is added as it is",
+		        _name.c_str(), item, partner, item);
+	if (items.size() >= MmfwGameState::kMaxSet) {
+		warning("MMFW: %s: op 7's item %d doesn't fit; the items are full (%u)", _name.c_str(), item, MmfwGameState::kMaxSet);
+		return "the items are full, nothing";
+	}
+	items.push_back((uint32)item);
+	Common::String now;
+	for (uint32 i : items)
+		now += Common::String::format("%s%u", now.empty() ? "" : ", ", i);
+	return "into the items (" + now + "); the toolbar's animation is the toolbar packet's, skipped";
+}
+
+bool MmfwRoom::showObject(int32 id, bool show) {
+	// 0x437F30: the still pictures (+0xE0), then the animations (+0xEC);
+	// 0x4117D0 sets it if it differs.
+	for (Still &s : _stills) {
+		if (s.id == id) {
+			s.shown = show;
+			buildRegions();
+			return true;
+		}
+	}
+	for (Placed &p : _animations) {
+		if (p.id == id) {
+			p.shown = show;
+			buildRegions();
+			return true;
+		}
+	}
+	return false;
+}
+
+bool MmfwRoom::isObjectShown(int32 id) const {
+	for (const Still &s : _stills) {
+		if (s.id == id)
+			return s.shown;
+	}
+	for (const Placed &p : _animations) {
+		if (p.id == id)
+			return p.shown;
+	}
+	return false;
+}
+
+int16 MmfwRoom::getNextClickLabel(uint index) const {
+	return index < _clickables.size() ? (int16)(_clickables[index].nextClick + 2) : -1;
+}
+
+void MmfwRoom::idleTick(uint32 now) {
+	// 0x42FF30: with avatars placed, four fidgets, then a timeout.
+	_idleTick++;
+	Common::String what;
+	Common::String busy;
+	if (_avatars.empty()) {
+		what = "no avatars";
+	} else if (_fidgetCount < 4) {
+		Avatar &a = *_avatars[draw(0, (int32)_avatars.size() - 1)];
+		if (!a.fidgets) {
+			what = a.name + " has no fidgets";
+		} else {
+			what = "fidget " + a.name;
+			if (isBusy(a))
+				busy = a.name + " is busy, nothing";
+			else
+				fidget(a, now);
+		}
+		_fidgetCount++;
+	} else {
+		// Tags 16 and 14's lines and 17 and 15's sequences, each in order.
+		Common::Array<int32> lineAvatars, lineSounds, sequences;
+		const auto addLines = [&](uint16 tag) {
+			for (const MmfwTagged &t : _records) {
+				const int s = t.tag == tag ? _scripts->resolveObject(t.value) : -1;
+				if (s < 0 || _scripts->getTypeSize(_scripts->getObject(s).type) != 8)
+					continue;
+				for (uint r = 0; r < _scripts->getObject(s).records; r++) {
+					lineAvatars.push_back(s32At(_scripts->getRecord(s, r), 0));
+					lineSounds.push_back(s32At(_scripts->getRecord(s, r), 4));
+				}
+			}
+		};
+		const auto addSequences = [&](uint16 tag) {
+			for (const MmfwTagged &t : _records) {
+				const int s = t.tag == tag ? _scripts->resolveObject(t.value) : -1;
+				if (s < 0 || _scripts->getTypeSize(_scripts->getObject(s).type) != 4)
+					continue;
+				for (uint r = 0; r < _scripts->getObject(s).records; r++)
+					sequences.push_back(s32At(_scripts->getRecord(s, r), 0));
+			}
+		};
+		addLines(16);
+		const uint n16 = lineAvatars.size();
+		addLines(14);
+		addSequences(17);
+		addSequences(15);
+		int line = -1;
+		if (_timeouts == 0 && n16 > 0) {
+			line = 0;
+		} else if (draw(0, 1) == 0) {
+			if (lineAvatars.empty())
+				what = "no lines";
+			else
+				line = draw(0, (int32)lineAvatars.size() - 1);
+		} else if (sequences.empty()) {
+			what = "no sequences";
+		} else {
+			const int32 id = sequences[draw(0, (int32)sequences.size() - 1)];
+			what = Common::String::format("sequence %d", id);
+			startSequence(id, now, false, -1);
+		}
+		if (line >= 0) {
+			const int k = findAvatar(lineAvatars[line]);
+			what = Common::String::format("%s says %s", k >= 0 ? _avatars[k]->name.c_str() : Common::String::format("avatar %d", lineAvatars[line]).c_str(),
+			                              describeSound(lineSounds[line]).c_str());
+			if (k < 0)
+				busy = "the avatar isn't placed, nothing";
+			else if (isBusy(*_avatars[k]))
+				busy = _avatars[k]->name + " is busy, nothing";
+			else
+				sayLine(*_avatars[k], lineSounds[line], now);
+		}
+		_fidgetCount = 0;
+		_timeouts++;
+	}
+	_idleAt = now + kIdleInterval;
+	const Common::String tick = Common::String::format("idle tick %u: %s", _idleTick, what.c_str());
+	_idleTicks.push_back(tick);
+	debugC(1, kDebugScript, "room %s: %s at %u ms%s%s", _name.c_str(), tick.c_str(), now, busy.empty() ? "" : "; ", busy.c_str());
+}
+
+Common::Array<Common::String> MmfwRoom::takeIdleTicks() {
+	Common::Array<Common::String> out;
+	out.swap(_idleTicks);
+	return out;
+}
+
+Common::Array<Common::String> MmfwRoom::takeStarted() {
+	Common::Array<Common::String> out;
+	out.swap(_started);
+	return out;
 }
 
 } // End of namespace Terraglyph

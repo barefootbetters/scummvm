@@ -117,8 +117,8 @@ int32 evaluateStatement(const Common::Array<MmfwTagged> &st, const int32 c[6], c
 
 const char *MmfwSequencePlayer::getOpName(uint16 op) {
 	static const char *const kNames[] = {
-		"say", "the sound", "label", "the label", "film", "animation", "animation object", "scene +0x38", "scene +0x3C", "scene change",
-		"scene +0x44", "0x438230", "scene +0x40", "0x437F30 on", "0x437F30 off", "music on", "music off", "0x438320", "0x438420", "0x438490",
+		"say", "the sound", "label", "the label", "film", "animation", "animation object", "give an item", "scene +0x3C", "scene change",
+		"the toolbar", "0x438230", "scene +0x40", "show", "hide", "music on", "music off", "0x438320", "0x438420", "0x438490",
 		"op 20", "0x404410", "op 22", "0x404410", "a list", "0x404410", "a list", "0x404410", "pictures", "slot", "the slot's value", "flag",
 		"the flag's value", "wait for the talking", "wait"
 	};
@@ -237,6 +237,28 @@ void MmfwSequencePlayer::run(MmfwSequenceHost &host, uint32 now) {
 			}
 			break;
 		}
+		case 7:
+			// 0x401EC0, the room's vtable +0x38 (WP-158).
+			log(Common::String::format("op 7, item %d: %s", v, host.giveItem(v).c_str()));
+			_step++;
+			break;
+		case 10:
+			// The room's vtable +0x44 (0x402270): the toolbar packet's.
+			log("op 10, the toolbar: the toolbar packet's; skipped");
+			_step++;
+			break;
+		case 13:
+		case 14: {
+			// 0x437F30, silently too: the startup pool's sequences hide what
+			// an earlier visit took.
+			const bool found = host.showObject(v, op == 13);
+			log(Common::String::format("op %u, %s ID %d%s", op, getOpName(op), v, found ? "" : ": the room has no picture or animation with it"));
+			if (!found)
+				warning("MMFW: sequence %s, step %u: op %u names ID %d, which the room has no still picture or animation of; nothing %s", _name.c_str(),
+				        _step, op, v, op == 13 ? "shown" : "hidden");
+			_step++;
+			break;
+		}
 		case 15:
 		case 16:
 			log(Common::String::format("op %u, %s", op, getOpName(op)));
@@ -295,7 +317,7 @@ void MmfwSequencePlayer::run(MmfwSequenceHost &host, uint32 now) {
 			if (op > 34) {
 				warning("MMFW: sequence %s, step %u: op %u isn't one the player has; skipped", _name.c_str(), _step, op);
 			} else {
-				warning("MMFW: sequence %s, step %u: op %u (%s) is the room's clicks packet's; skipped", _name.c_str(), _step, op, getOpName(op));
+				warning("MMFW: sequence %s, step %u: op %u (%s) isn't built; skipped", _name.c_str(), _step, op, getOpName(op));
 			}
 			log(Common::String::format("op %u (%s) skipped", op, getOpName(op)));
 			_step++;

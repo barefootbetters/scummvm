@@ -1597,6 +1597,12 @@ Common::Error TerraglyphEngine::runGen2() {
 			checkRoomObjects(*_scripts, *this);
 		if (debugChannelSet(3, kDebugGraphics))
 			runGameCenterCheck();
+		// The clicks' objects and pass (WP-158), after WP-157's lines so they
+		// stay as they were.
+		if (debugChannelSet(3, kDebugResource) && _scripts)
+			checkClickObjects(*_scripts, *this);
+		if (debugChannelSet(3, kDebugGraphics))
+			runGameCenterClicksCheck();
 		debugC(3, kDebugScript, "self-test done");
 		// The self-test ends here, before the window's loop. An error return
 		// would open a dialog, which hangs a headless run, so stop cleanly.
@@ -1615,7 +1621,7 @@ Common::Error TerraglyphEngine::runGen2() {
 		if (!menu.load(*_scripts, *this, summary))
 			return Common::Error(Common::kNoGameDataFoundError, "the main menu, from the scripts");
 	}
-	warning("%s: the Gen 2 game is not playable yet; its main menu, Sign In, Level, Quit and Sound scenes and the Game Center's arrival are shown, and the menu's other buttons go nowhere",
+	warning("%s: the Gen 2 game is not playable yet; its main menu, Sign In, Level, Quit and Sound scenes and the Game Center are shown, and the menu's other buttons go nowhere",
 	        getGameId().c_str());
 	CursorMan.showMouse(true);
 	changeScene(kSceneMainMenu);
@@ -2197,9 +2203,11 @@ int TerraglyphEngine::findGameCenterRoom() const {
 
 void TerraglyphEngine::runGameCenterScene() {
 	// SceneGameCenter (WP-157): theGenterCommonInfo as scene 12, its music
-	// and gang, and its arrival. The room's clicks are a later packet's, so
-	// after the arrival the room stays and a click is logged naming what it
-	// would run (D2). Closing it sets its mark, and the player is saved.
+	// and gang, and its arrival. WP-158: its clicks and the idle timer. An
+	// exit's sequence ends in the leave state; scenes 21, 14 and 34 aren't
+	// built, so the room closes, the player is saved, a warning names the
+	// scene and the main menu comes back, signed in (D1). Closing the room
+	// sets its mark.
 	MmfwRoom room(*this, _gameState);
 	Common::String summary;
 	if (!room.load(*_scripts, findGameCenterRoom(), kSceneGameCenter, summary)) {
@@ -2211,6 +2219,9 @@ void TerraglyphEngine::runGameCenterScene() {
 	playGen2Music(room.getMusic().value, false);
 	const Common::String chose = room.arrive(_previousScene, _system->getMillis());
 	debugC(1, kDebugScript, "game center: after scene %d, %s", _previousScene, chose.c_str());
+	// The room's generator, which Jinx seeds from its clock: here from the
+	// engine's random source, as WP-156 D1 seeds the mystery's.
+	room.seedRandom((int32)(1 + getRandomNumber(0x7FFFFFFD)));
 	_gen2Room = &room;
 
 	Graphics::ManagedSurface frame;
@@ -2230,25 +2241,34 @@ void TerraglyphEngine::runGameCenterScene() {
 				mouse = e.mouse;
 				showGameCursor(room.getCursorAt(mouse));
 			} else if (e.type == Common::EVENT_LBUTTONUP) {
-				debugC(1, kDebugScript, "game center: a click at (%d, %d): %s", e.mouse.x, e.mouse.y, room.describeClick(e.mouse).c_str());
+				room.click(e.mouse, _system->getMillis());
+				show();
+				showGameCursor(room.getCursorAt(mouse));
 			}
 		}
 		if (room.update(_system->getMillis()))
 			show();
-		if (busy && !room.isBusy()) {
-			debugC(1, kDebugScript, "game center: the arrival is done; the room stays, its clicks logged (D2)");
+		if (busy != room.isBusy())
 			showGameCursor(room.getCursorAt(mouse));
-		}
 		busy = room.isBusy();
+		if (room.getLeaveScene() >= 0)
+			break;
 		animateGameCursor();
 		limiter.delayBeforeSwap();
 		_system->updateScreen();
 		limiter.startFrame();
 	}
+	const int leave = room.getLeaveScene();
 	_gen2Room = nullptr;
 	room.close();
 	if (_playerSlot >= 0)
 		saveGen2Player();
+	if (leave >= 0) {
+		// D1: the scene isn't built, so back to the main menu, signed in.
+		warning("%s: the Game Center's exit leads to scene %d, which isn't built yet, so the main menu comes back with %s signed in",
+		        getGameId().c_str(), leave, _playerName.empty() ? "nobody" : _playerName.c_str());
+		changeScene(kSceneMainMenu);
+	}
 }
 
 void TerraglyphEngine::runGameCenterCheck() {
@@ -2435,6 +2455,288 @@ void TerraglyphEngine::runGameCenterCheck() {
 	       "the second entrance from scene 21 isn't one of the others");
 	expect(saidRight(next21), "an entrance's line didn't show the rule's mouths");
 	expect(readBack("from scene 21", 9), "the visits' flags aren't in the save");
+	finish();
+}
+
+void TerraglyphEngine::runGameCenterClicksCheck() {
+	// The Game Center's clicks with no window (WP-158), after WP-157's pass,
+	// on a clock of its own, 10 ms a tick, the room's generator seeded with
+	// kSeed. A new player, its Game Center mark set, so the room opens at
+	// rest. Each avatar and clickable clicked twice; the ushabti, then where
+	// it was; the exits to 34, 14 and 34 with flag 5 at 0; the exit to 21,
+	// then D1's save read back; the room opened again; the exit to 21 again.
+	// The idle timer's ticks run in a room of their own, from kSeed, so
+	// tools/Get-MmfwScript.ps1 -Idle <kSeed>,<kTicks> prints the same picks.
+	// Each player made is deleted; the save folder must start empty.
+	const int32 kSeed = 147;
+	const uint kTicks = 10;
+	uint failed = 0, clicks = 0;
+	const auto expect = [&failed](bool ok, const Common::String &what) {
+		if (!ok) {
+			debugC(3, kDebugGraphics, "game center clicks: FAIL, %s", what.c_str());
+			failed++;
+		}
+	};
+	if (!_scripts) {
+		debugC(3, kDebugGraphics, "game center clicks: FAIL, no scripts");
+		return;
+	}
+	Common::Array<Gen2Player> players;
+	listGen2Players(players);
+	if (!players.empty()) {
+		debugC(3, kDebugGraphics, "game center clicks: FAIL, the save folder already holds %u players; the pass needs an empty one", players.size());
+		return;
+	}
+	const bool wasFirst = _firstSignIn;
+	const auto finish = [&]() {
+		listGen2Players(players);
+		for (const Gen2Player &p : players) {
+			debugC(3, kDebugGraphics, "game center clicks: delete %s, slot %d", p.name.c_str(), p.slot);
+			deletePlayer(p.slot);
+		}
+		_firstSignIn = wasFirst;
+		_gameState.reset();
+		debugC(3, kDebugGraphics, "game center clicks: closed, %u clicks, %u failed", clicks, failed);
+	};
+
+	// 1. A new player, made as Sign In's Play makes one, its mark for the
+	// Game Center set.
+	_scene = _previousScene = 0;
+	changeScene(kSceneMainMenu);
+	changeScene(kSceneSignIn);
+	MmfwSignInScene signIn;
+	Common::String sum;
+	bool made = signIn.load(*_scripts, *this, sum);
+	if (made) {
+		signIn.setPlayers(playerNames(players));
+		_firstSignIn = false;
+		for (const char *c = "clicker"; *c; c++) {
+			uint32 id;
+			if (signIn.mapCharacter(*c, id))
+				signIn.edit(id);
+		}
+		made = playSignIn(signIn, players, false).created;
+	}
+	expect(made && _playerSlot >= 0, "no new player");
+	if (!made || _playerSlot < 0) {
+		finish();
+		return;
+	}
+	const int slot = _playerSlot;
+	_gameState.marks[kSceneGameCenter] = 1;
+	_scene = kSceneGameCenter;
+	_previousScene = kSceneLevel;
+	const int roomObject = findGameCenterRoom();
+
+	uint32 now = 0;
+	Graphics::ManagedSurface frame;
+	// Open a room after @p previous, silent, at rest once its arrival ends.
+	const auto open = [&](MmfwRoom &room, int previous, const char *what) {
+		room.setSilent(true);
+		Common::String summary;
+		if (!room.load(*_scripts, roomObject, kSceneGameCenter, summary)) {
+			debugC(3, kDebugGraphics, "game center clicks: %s: FAIL, not built", what);
+			return false;
+		}
+		const Common::String chose = room.arrive(previous, now);
+		room.seedRandom(kSeed);
+		room.compose(frame);
+		debugC(3, kDebugGraphics, "game center clicks: %s at %u ms: %s; after scene %d, %s; screen md5 %s", what, now, summary.c_str(), previous,
+		       chose.c_str(), hashRgba(frame.rawSurface()).c_str());
+		return true;
+	};
+	// Run the clock until the room is quiet: each sequence's waits with the
+	// screen's MD5, each line's mouths against the rule's.
+	bool mouthsRight = true;
+	const auto settle = [&](MmfwRoom &room, const char *what) {
+		const uint32 kLimit = now + 120 * 1000;
+		uint lastStep = 0xFFFFFFFF;
+		Common::String lastWait;
+		do {
+			now += 10;
+			room.update(now);
+			for (const Common::String &s : room.takeStarted())
+				debugC(3, kDebugGraphics, "game center clicks: %s: sequence %s started at %u ms", what, s.c_str(), now);
+			const MmfwSequencePlayer &s = room.getSequence();
+			const Common::String wait = s.isRunning() ? s.getWait() : Common::String();
+			if (!wait.empty() && (s.getStep() != lastStep || wait != lastWait)) {
+				room.compose(frame);
+				debugC(3, kDebugGraphics, "game center clicks: %s: %s, step %u of %u waits for the %s at %u ms, screen md5 %s", what, s.getName().c_str(),
+				       s.getStep(), s.getStepCount(), wait.c_str(), now, hashRgba(frame.rawSurface()).c_str());
+			}
+			lastStep = s.getStep();
+			lastWait = wait;
+			for (const MmfwRoom::SaidLine &l : room.takeSaidLines()) {
+				const bool same = !l.shown.empty() && l.probe.hasSuffix(" " + l.shown);
+				mouthsRight = mouthsRight && same;
+				debugC(3, kDebugGraphics, "game center clicks: %s: %s; shown %s, %s", what, l.probe.c_str(), l.shown.c_str(), same ? "the same" : "different");
+			}
+			for (const Common::String &t : room.takeIdleTicks())
+				debugC(3, kDebugGraphics, "game center clicks: %s: %s at %u ms", what, t.c_str(), now);
+		} while (!room.isQuiet() && room.getMode() != MmfwRoom::kModeLeave && now < kLimit);
+		room.compose(frame);
+		debugC(3, kDebugGraphics, "game center clicks: %s: %s at %u ms, screen md5 %s", what,
+		       room.getMode() == MmfwRoom::kModeLeave ? Common::String::format("leaving for scene %d", room.getLeaveScene()).c_str() :
+		       room.isQuiet() ? "at rest" : ("FAIL, still playing: " + room.describeUnquiet()).c_str(),
+		       now, hashRgba(frame.rawSurface()).c_str());
+		return room.isQuiet() || room.getMode() == MmfwRoom::kModeLeave;
+	};
+	// Click the region of @p kind whose index (or exit scene, or ID) is @p which.
+	const auto clickOn = [&](MmfwRoom &room, MmfwRoom::Region::Kind kind, int which, const char *what, Common::Point *at) {
+		const Common::Array<MmfwRoom::Region> &regions = room.getRegions();
+		for (uint k = 0; k < regions.size(); k++) {
+			if (regions[k].kind != kind || regions[k].index != which)
+				continue;
+			Common::Point p;
+			if (!room.findPoint(k, p))
+				break;
+			if (at)
+				*at = p;
+			clicks++;
+			const Common::String did = room.click(p, now);
+			debugC(3, kDebugGraphics, "game center clicks: click %u, %s, at (%d, %d), %u ms: %s", clicks, what, p.x, p.y, now, did.c_str());
+			return did;
+		}
+		debugC(3, kDebugGraphics, "game center clicks: FAIL, %s: no region to click", what);
+		failed++;
+		return Common::String();
+	};
+	const auto findExit = [&](MmfwRoom &room, int scene) {
+		const Common::Array<MmfwRoom::Region> &regions = room.getRegions();
+		for (uint k = 0; k < regions.size(); k++) {
+			if (regions[k].kind == MmfwRoom::Region::kExit && room.getRegionTarget(regions[k]) == scene)
+				return regions[k].index;
+		}
+		return -1;
+	};
+
+	MmfwRoom room(*this, _gameState);
+	if (!open(room, kSceneLevel, "the room")) {
+		failed++;
+		finish();
+		return;
+	}
+	expect(room.getMode() == MmfwRoom::kModeNormal && room.getArrivalSequence() < 0, "the room didn't open at rest");
+	expect(settle(room, "the room"), "the room didn't come to rest");
+
+	// 2. Each avatar twice: its answer (0x42FBF0).
+	for (uint a = 0; a < room.getAvatarCount(); a++) {
+		for (uint n = 0; n < 2; n++) {
+			const Common::String did = clickOn(room, MmfwRoom::Region::kAvatar, a, room.getAvatar(a).name.c_str(), nullptr);
+			expect(did.contains("fidgets, label") || did.contains(" says "), room.getAvatar(a).name + " didn't answer");
+			expect(settle(room, room.getAvatar(a).name.c_str()), room.getAvatar(a).name + "'s answer didn't end");
+		}
+	}
+	expect(mouthsRight, "an avatar's line didn't show the rule's mouths");
+
+	// 3. Each clickable twice: its labels from 2, in turn (0x431CF0).
+	for (uint c = 0; c < room.getClickableCount(); c++) {
+		for (uint n = 0; n < 2; n++) {
+			const int16 label = room.getNextClickLabel(c);
+			const Common::String did = clickOn(room, MmfwRoom::Region::kClickable, c, "a clickable", nullptr);
+			expect(label == (int16)(2 + n) && did.hasSuffix(Common::String::format("; label %d", 2 + n)), Common::String::format("clickable %u didn't play label %d", c, 2 + n));
+			expect(settle(room, "a clickable"), "a clickable's label didn't end");
+			expect(room.getClickableLabel(c) == 1, Common::String::format("clickable %u didn't go back to its rest label 1", c));
+		}
+	}
+
+	// 4. The ushabti (picture 5): sequence 64, item 7, 5 and 35 hidden, flag
+	// 87; then a click where it was.
+	int picture = -1;
+	for (uint k = 0; k < room.getRegions().size(); k++) {
+		const MmfwRoom::Region &r = room.getRegions()[k];
+		if (r.kind == MmfwRoom::Region::kPicture && room.getRegionTarget(r) == 5)
+			picture = r.index;
+	}
+	Common::Point where;
+	const Common::String grab = clickOn(room, MmfwRoom::Region::kPicture, picture, "the ushabti", &where);
+	expect(grab.contains("sequence 64"), "the ushabti didn't play sequence 64");
+	settle(room, "the ushabti");
+	const bool hasItem = Common::find(_gameState.set.begin(), _gameState.set.end(), 7u) != _gameState.set.end();
+	debugC(3, kDebugGraphics, "game center clicks: the ushabti: item 7 %s, picture 5 %s, animation 35 %s, flag 87 is %u", hasItem ? "held" : "not held",
+	       room.isObjectShown(5) ? "shown" : "hidden", room.isObjectShown(35) ? "shown" : "hidden", _gameState.flags[87]);
+	expect(hasItem && !room.isObjectShown(5) && !room.isObjectShown(35) && _gameState.flags[87] == 1, "the ushabti isn't taken");
+	clicks++;
+	const Common::String after = room.click(where, now);
+	debugC(3, kDebugGraphics, "game center clicks: click %u, where the ushabti was, at (%d, %d), %u ms: %s", clicks, where.x, where.y, now, after.c_str());
+	expect(!after.contains("picture 5") && !after.contains("animation 35"), "a click where the ushabti was still reaches it");
+	settle(room, "where the ushabti was");
+
+	// 5. The exits to 34, 14 and 34, flag 5 at 0: 75, 76, 77, the room stays.
+	static const int kSnackExits[] = { 34, 14, 34 };
+	static const int32 kSnacks[] = { 75, 76, 77 };
+	for (uint k = 0; k < ARRAYSIZE(kSnackExits); k++) {
+		const Common::String did = clickOn(room, MmfwRoom::Region::kExit, findExit(room, kSnackExits[k]), "an exit", nullptr);
+		expect(did.contains(Common::String::format("sequence %d; the room stays", kSnacks[k])),
+		       Common::String::format("the exit to %d didn't play %d", kSnackExits[k], kSnacks[k]));
+		settle(room, "a Scooby Snack line");
+		expect(room.getMode() == MmfwRoom::kModeNormal, "the room didn't stay after a Scooby Snack line");
+	}
+
+	// 6. The idle timer in a room of its own, from kSeed: its ticks are what
+	// -Idle prints.
+	{
+		MmfwRoom idle(*this, _gameState);
+		if (open(idle, kSceneLevel, "the idle room")) {
+			uint ticks = 0;
+			const uint32 kLimit = now + 10 * 60 * 1000;
+			while (ticks < kTicks && now < kLimit) {
+				now += 10;
+				idle.update(now);
+				for (const Common::String &t : idle.takeIdleTicks()) {
+					ticks++;
+					idle.compose(frame);
+					debugC(3, kDebugGraphics, "game center clicks: %s at %u ms, screen md5 %s", t.c_str(), now, hashRgba(frame.rawSurface()).c_str());
+				}
+				for (const Common::String &s : idle.takeStarted())
+					debugC(3, kDebugGraphics, "game center clicks: the idle room: sequence %s started at %u ms", s.c_str(), now);
+				for (const MmfwRoom::SaidLine &l : idle.takeSaidLines()) {
+					const bool same = !l.shown.empty() && l.probe.hasSuffix(" " + l.shown);
+					mouthsRight = mouthsRight && same;
+					debugC(3, kDebugGraphics, "game center clicks: the idle room: %s; shown %s, %s", l.probe.c_str(), l.shown.c_str(), same ? "the same" : "different");
+				}
+			}
+			expect(ticks == kTicks, Common::String::format("%u idle ticks, not %u", ticks, kTicks));
+			expect(mouthsRight, "an idle line didn't show the rule's mouths");
+			idle.close();
+		} else {
+			failed++;
+		}
+	}
+
+	// 7. The exit to 21: sequence 65 the first time (flag 7), then D1.
+	const Common::String to21 = clickOn(room, MmfwRoom::Region::kExit, findExit(room, 21), "the exit to 21", nullptr);
+	expect(to21.contains("the first time (flag 7)") && to21.contains("sequence 65"), "the first exit to 21 isn't sequence 65");
+	settle(room, "the exit to 21");
+	expect(room.getLeaveScene() == 21 && _gameState.flags[7] == 1, "the exit to 21 didn't leave for scene 21");
+	room.close();
+	saveGen2Player();
+	debugC(3, kDebugGraphics, "game center clicks: D1: scene 21 isn't built, so the main menu would come back, %s signed in", _playerName.c_str());
+
+	// 8. The save read back: the mark, item 7, flags 7 and 87.
+	MmfwGameState back;
+	const Common::String err = readGen2Save(slot, back);
+	const bool item = err.empty() && Common::find(back.set.begin(), back.set.end(), 7u) != back.set.end();
+	debugC(3, kDebugGraphics, "game center clicks: the save read back from slot %d: %s; mark %u, items %u, item 7 %s, flag 7 is %u, flag 87 is %u", slot,
+	       err.empty() ? "read" : err.c_str(), err.empty() ? back.marks[kSceneGameCenter] : 0, err.empty() ? back.set.size() : 0,
+	       item ? "held" : "not held", err.empty() ? back.flags[7] : 0, err.empty() ? back.flags[87] : 0);
+	expect(err.empty() && back.marks[kSceneGameCenter] == 1 && item && back.flags[7] == 1 && back.flags[87] == 1, "the save lacks the mark, item 7 or flag 7 or 87");
+
+	// 9. The room again, from Sign In, as Play brings the player back: the
+	// startup pool hides the ushabti.
+	MmfwRoom again(*this, _gameState);
+	if (open(again, kSceneSignIn, "the room again")) {
+		expect(!again.isObjectShown(5) && !again.isObjectShown(35), "the startup pool didn't hide the ushabti");
+		// 10. The exit to 21 again: one of the others, 66 to 68.
+		const Common::String to21b = clickOn(again, MmfwRoom::Region::kExit, findExit(again, 21), "the exit to 21 again", nullptr);
+		expect(to21b.contains("again (flag 7 set)") && (to21b.contains("sequence 66") || to21b.contains("sequence 67") || to21b.contains("sequence 68")),
+		       "the second exit to 21 isn't one of 66 to 68");
+		settle(again, "the exit to 21 again");
+		expect(again.getLeaveScene() == 21, "the second exit to 21 didn't leave");
+		again.close();
+	} else {
+		failed++;
+	}
 	finish();
 }
 
