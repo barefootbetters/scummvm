@@ -144,6 +144,21 @@ Common::KeymapArray SkyMetaEngine::initKeymaps(const char *target) const {
 	keymaps[0] = mainKeymap;
 	keymaps[1] = shortcutsKeymap;
 
+	// A TV remote has no key to spare for Pause, so holding BACK, which
+	// arrives as MENU, pauses. Held again while paused, it opens the menu.
+	if (ConfMan.getBool("gui_dpad_focus")) {
+		Keymap *remoteKeymap = new Keymap(Keymap::kKeymapTypeGame, SkyEngine::remoteKeymapId, "Beneath a Steel Sky - Remote");
+		// Only while playing: the intro and the control panel leave MENU to the menu
+		remoteKeymap->setEnabled(false);
+
+		act = new Action("RPAUSE", _("Pause, then open the menu"));
+		act->setCustomEngineActionEvent(kSkyActionRemotePause);
+		act->addDefaultInputMapping("MENU");
+		remoteKeymap->addAction(act);
+
+		keymaps.push_back(remoteKeymap);
+	}
+
 	return keymaps;
 }
 

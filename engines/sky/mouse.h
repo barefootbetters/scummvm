@@ -113,6 +113,7 @@ public:
 	uint16 giveMouseY() { return _mouseY; }
 	uint16 giveCurrentMouseType() { return _currentCursor; }
 	bool wasClicked();
+	bool isButtonPending() const { return _mouseB != 0; }
 	void logicClick() { _logicClick = true; }
 	void resetCursor();
 	void setInvDims(uint16 x, uint16 y, uint16 w, uint16 h) {
