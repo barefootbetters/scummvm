@@ -27,6 +27,7 @@
 #include "common/file.h"
 #include "common/fs.h"
 #include "common/md5.h"
+#include "common/translation.h"
 
 #include "sky/control.h"
 #include "sky/debug.h"
@@ -75,6 +76,7 @@ SystemVars *SkyEngine::_systemVars = nullptr;
 bool SkyEngine::_isHd = false;
 int SkyEngine::_hdHeight = 960;
 const char *SkyEngine::shortcutsKeymapId = "sky-shortcuts";
+const char *SkyEngine::remoteKeymapId = "sky-remote";
 
 SkyEngine::SkyEngine(OSystem *syst)
 	: Engine(syst), _fastMode(0), _debugger(0), _big5Font(nullptr) {
@@ -159,11 +161,32 @@ void SkyEngine::initVirgin() {
 	_skyScreen->showScreen(60110);
 }
 
+void SkyEngine::pauseGame() {
+	_skyScreen->halvePalette();
+	_skySound->fnPauseFx();
+	_systemVars->paused = true;
+}
+
+void SkyEngine::enableRemoteKeymap(bool enable) {
+	Common::Keymap *remoteKeymap = _eventMan->getKeymapper()->getKeymap(remoteKeymapId);
+	if (remoteKeymap)
+		remoteKeymap->setEnabled(enable);
+}
+
 void SkyEngine::handleKey() {
-	if ((_action != kSkyActionNone || _keyPressed.keycode) && _systemVars->paused) {
+	const bool remote = ConfMan.getBool("gui_dpad_focus");
+	const bool clicked = remote && _skyMouse->isButtonPending();
+
+	if ((_action != kSkyActionNone || _keyPressed.keycode || clicked) && _systemVars->paused) {
 		_skySound->fnUnPauseFx();
 		_systemVars->paused = false;
 		_skyScreen->setPaletteEndian((uint8 *)_skyCompact->fetchCpt(SkyEngine::_systemVars->currentPalette));
+
+		// On a remote, the press that ends the pause acts where the pointer is
+		if (_action == kSkyActionRemotePause)
+			openMainMenuDialog();
+		else if (_action == kSkyActionSkip && remote)
+			_skyMouse->buttonPressed(1);
 	} else {
 		switch (_action) {
 		case kSkyActionToggleFastMode:
@@ -179,13 +202,15 @@ void SkyEngine::handleKey() {
 				_skyControl->doControlPanel();
 				break;
 			}
+			enableRemoteKeymap(false);
 			_skyControl->doControlPanel();
+			enableRemoteKeymap(true);
 			break;
 
 		case kSkyActionSkip:
 			if (!_systemVars->pastIntro) {
 				_skyControl->restartGame();
-			} else if (ConfMan.getBool("gui_dpad_focus")) {
+			} else if (remote) {
 				// A TV remote has no right button. Past the intro Skip has
 				// nothing to skip, so BACK does Use where the pointer is.
 				_skyMouse->buttonPressed(1);
@@ -197,9 +222,12 @@ void SkyEngine::handleKey() {
 			break;
 
 		case kSkyActionPause:
-			_skyScreen->halvePalette();
-			_skySound->fnPauseFx();
-			_systemVars->paused = true;
+			pauseGame();
+			break;
+
+		case kSkyActionRemotePause:
+			pauseGame();
+			_system->displayMessageOnOSD(_("Paused. OK or BACK carries on. Hold BACK for the menu"));
 			break;
 
 		default:
@@ -249,6 +277,8 @@ Common::Error SkyEngine::go() {
 			}
 		}
 	}
+
+	enableRemoteKeymap(true);
 
 	uint32 delayCount = _system->getMillis();
 	while (!shouldQuit()) {

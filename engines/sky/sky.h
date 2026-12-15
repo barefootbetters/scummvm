@@ -79,7 +79,8 @@ enum SkyAction {
 	kSkyActionConfirm,
 	kSkyActionSkip,
 	kSkyActionSkipLine,
-	kSkyActionPause
+	kSkyActionPause,
+	kSkyActionRemotePause
 };
 
 class SkyEngine : public Engine {
@@ -134,6 +135,7 @@ public:
 	static void *_itemList[300];
 	static SystemVars *_systemVars;
 	static const char *shortcutsKeymapId;
+	static const char *remoteKeymapId;
 	uint32 _chineseTraditionalOffsets[8];
 	char *_chineseTraditionalBlock;
 	Graphics::Big5Font *_big5Font;
@@ -171,6 +173,8 @@ protected:
 
 	void delay(int32 amount);
 	void handleKey();
+	void pauseGame();
+	void enableRemoteKeymap(bool enable);
 
 	void initItemList();
 
