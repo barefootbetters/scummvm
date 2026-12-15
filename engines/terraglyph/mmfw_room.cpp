@@ -1446,6 +1446,18 @@ bool MmfwRoom::update(uint32 now) {
 	if (_toolbar.built) {
 		changed |= _toolbar.van->update(now);
 		changed |= _toolbar.snackBox->update(now);
+		for (int32 key = _toolbar.snackBox->takeFiredKey(); key >= 0; key = _toolbar.snackBox->takeFiredKey()) {
+			// 0x4428E0: label 231, the box at rest, and both digits shown
+			// with the pictures they last held.
+			_toolbar.snackBox->gotoLabel(231);
+			if (_toolbar.digitsSet) {
+				_toolbar.tens.shown = _toolbar.units.shown = true;
+				_toolbar.digitsShown = true;
+			}
+			debugC(2, kDebugScript, "room %s: the snack box's key %d: label 231, the count %s", _name.c_str(), key,
+			       _toolbar.digitsSet ? "shown again" : "has no digits");
+			changed = true;
+		}
 		if (_toolbar.sliding && _toolbar.nextAt == 0)
 			_toolbar.nextAt = now + _toolbar.interval;
 		while (_toolbar.sliding && now >= _toolbar.nextAt) {
@@ -2651,6 +2663,9 @@ bool MmfwRoom::loadToolbar(int32 value, Common::String &wrong) {
 			} else {
 				tb.snackBox = player;
 				tb.snackAt = at;
+				// 0x442490 registers 0x4428E0 under key 0: the end of
+				// label 232's shake brings the box back (WP-159).
+				tb.snackBox->registerKey(0);
 			}
 			break;
 		}
@@ -2782,7 +2797,7 @@ void MmfwRoom::showDigits() {
 	Toolbar &tb = _toolbar;
 	tb.count = _state.slots[0];
 	tb.snackBox->gotoLabel(231);
-	tb.digitsShown = false;
+	tb.digitsShown = tb.digitsSet = false;
 	tb.tens.shown = tb.units.shown = false;
 	if (tb.digits.size() < 10)
 		return;
@@ -2800,7 +2815,14 @@ void MmfwRoom::showDigits() {
 	// Over the snack box (Inferred: its children, one layer up).
 	tb.tens.layer = tb.units.layer = 202;
 	tb.tens.shown = tb.units.shown = true;
-	tb.digitsShown = true;
+	tb.digitsShown = tb.digitsSet = true;
+}
+
+bool MmfwRoom::isSnackBoxShown() const {
+	if (!_toolbar.built || _toolbar.snackBox->getSpriteCount() < 2)
+		return false;
+	const MmfwAnimPlayer::Sprite &s = _toolbar.snackBox->getSprite(1);
+	return s.visible && s.surface;
 }
 
 void MmfwRoom::hideDigits() {

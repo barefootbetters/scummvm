@@ -250,6 +250,8 @@ public:
 	/** The item in slot @p k, or kNoItem */
 	int32 getSlotItem(uint k) const { return k < 4 ? _toolbar.slots[k].item : kNoItem; }
 	bool isSnackCountShown() const { return _toolbar.digitsShown; }
+	/** The snack box shows a picture: its sprite 1, at rest at label 231 */
+	bool isSnackBoxShown() const;
 	uint32 getSnackCount() const { return _toolbar.count; }
 	bool isDiaryShown() const { return _toolbar.diary.shown; }
 	/** The item held as the cursor, or -1 */
@@ -383,6 +385,7 @@ private:
 		Common::Array<BarPicture> digits;
 		Common::Point digitsAt;     // tag 7, from the snack box's place
 		bool digitsShown = false;
+		bool digitsSet = false;     // the digits hold the count's pictures
 		uint32 count = 0;
 		BarPicture tens, units;
 		Common::SharedPtr<Avatar> scrappy;

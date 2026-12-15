@@ -3041,6 +3041,20 @@ void TerraglyphEngine::runToolbarCheck() {
 	expect(toScooby.contains("label 199") && _gameState.flags[5] == 1 && _gameState.slots[0] == 1, "Scooby didn't eat the snack");
 	settle(room, "a snack on Scooby");
 	expect(!room.isToolbarOpen(), "the toolbar didn't shut after the snack");
+	// Op 10 (0x402270) with the toolbar open, as the Scooby Snack lines end:
+	// the count hidden and the shake (label 232), which no refresh follows.
+	// Its key 0 (0x4428E0) brings the box back at label 231 with its count.
+	// Two seconds is past the shake's ten frames.
+	open1(room, "the toolbar opening");
+	const Common::String op10 = room.showSnackBox();
+	expect(!room.isSnackCountShown(), "op 10 didn't hide the snack count");
+	for (uint32 until = now + 2000; now < until;) {
+		now += 10;
+		room.update(now);
+	}
+	debugC(3, kDebugGraphics, "toolbar pass: op 10's handler: %s; 2 s later the snack box is %s, the count %s %u, screen md5 %s", op10.c_str(),
+	       room.isSnackBoxShown() ? "shown" : "hidden", room.isSnackCountShown() ? "shown," : "hidden,", room.getSnackCount(), screen(room).c_str());
+	expect(room.isSnackBoxShown() && room.isSnackCountShown() && room.getSnackCount() == 1, "the snack box didn't come back showing 1 after op 10's shake");
 
 	// 9. The exit to 34 leaves now, flag 5 set (WP-158 D1).
 	const Common::String to34 = clickOn(room, MmfwRoom::Region::kExit, findExit(room, 34), "the exit to 34");
