@@ -1603,6 +1603,12 @@ Common::Error TerraglyphEngine::runGen2() {
 			checkClickObjects(*_scripts, *this);
 		if (debugChannelSet(3, kDebugGraphics))
 			runGameCenterClicksCheck();
+		// The toolbar's objects and pass (WP-159), after WP-158's lines so
+		// they stay as they were.
+		if (debugChannelSet(3, kDebugResource) && _scripts)
+			checkToolbarObjects(*_scripts, *this);
+		if (debugChannelSet(3, kDebugGraphics))
+			runToolbarCheck();
 		debugC(3, kDebugScript, "self-test done");
 		// The self-test ends here, before the window's loop. An error return
 		// would open a dialog, which hangs a headless run, so stop cleanly.
@@ -2234,23 +2240,24 @@ void TerraglyphEngine::runGameCenterScene() {
 	showGameCursor(room.getCursorAt(mouse));
 	Common::Event e;
 	Graphics::FrameLimiter limiter(_system, 60);
-	bool busy = room.isBusy();
+	// The cursor follows the room's mode and what is under it (WP-159: an
+	// item's, a snack's, help's), so it is set whenever it changes.
+	uint32 cursor = room.getCursorAt(mouse);
 	while (!shouldQuit() && !_sceneChanged) {
 		while (_system->getEventManager()->pollEvent(e)) {
 			if (e.type == Common::EVENT_MOUSEMOVE) {
 				mouse = e.mouse;
-				showGameCursor(room.getCursorAt(mouse));
 			} else if (e.type == Common::EVENT_LBUTTONUP) {
 				room.click(e.mouse, _system->getMillis());
 				show();
-				showGameCursor(room.getCursorAt(mouse));
 			}
 		}
 		if (room.update(_system->getMillis()))
 			show();
-		if (busy != room.isBusy())
-			showGameCursor(room.getCursorAt(mouse));
-		busy = room.isBusy();
+		if (cursor != room.getCursorAt(mouse)) {
+			cursor = room.getCursorAt(mouse);
+			showGameCursor(cursor);
+		}
 		if (room.getLeaveScene() >= 0)
 			break;
 		animateGameCursor();
@@ -2263,7 +2270,11 @@ void TerraglyphEngine::runGameCenterScene() {
 	room.close();
 	if (_playerSlot >= 0)
 		saveGen2Player();
-	if (leave >= 0) {
+	if (leave == kSceneMainMenu) {
+		// The toolbar's main menu button (WP-159): scene 8, built.
+		debugC(1, kDebugScript, "game center: the main menu button: scene %d, %s signed in", leave, _playerName.empty() ? "nobody" : _playerName.c_str());
+		changeScene(kSceneMainMenu);
+	} else if (leave >= 0) {
 		// D1: the scene isn't built, so back to the main menu, signed in.
 		warning("%s: the Game Center's exit leads to scene %d, which isn't built yet, so the main menu comes back with %s signed in",
 		        getGameId().c_str(), leave, _playerName.empty() ? "nobody" : _playerName.c_str());
@@ -2737,6 +2748,365 @@ void TerraglyphEngine::runGameCenterClicksCheck() {
 	} else {
 		failed++;
 	}
+	finish();
+}
+
+void TerraglyphEngine::runToolbarCheck() {
+	// The Game Center's toolbar with no window (WP-159), after WP-158's pass,
+	// on a clock of its own, 10 ms a tick, the room's generator seeded with
+	// kSeed. A new player, its Game Center mark set, so the room opens at
+	// rest. The Mystery Machine; the ushabti into the first slot, then used
+	// on Fred, the beetle, the exit to 34 and the toolbar; the snack box with
+	// none, twice; help on each exit and gang member; Suspects and Clues, and
+	// the Diary (D1); two snacks, to Fred and to Scooby; the exit to 34; the
+	// room again, its main menu button, and the save read back. Each player
+	// made is deleted; the save folder must start empty.
+	const int32 kSeed = 159;
+	uint failed = 0, clicks = 0;
+	const auto expect = [&failed](bool ok, const Common::String &what) {
+		if (!ok) {
+			debugC(3, kDebugGraphics, "toolbar pass: FAIL, %s", what.c_str());
+			failed++;
+		}
+	};
+	if (!_scripts) {
+		debugC(3, kDebugGraphics, "toolbar pass: FAIL, no scripts");
+		return;
+	}
+	Common::Array<Gen2Player> players;
+	listGen2Players(players);
+	if (!players.empty()) {
+		debugC(3, kDebugGraphics, "toolbar pass: FAIL, the save folder already holds %u players; the pass needs an empty one", players.size());
+		return;
+	}
+	const bool wasFirst = _firstSignIn;
+	const auto finish = [&]() {
+		listGen2Players(players);
+		for (const Gen2Player &p : players) {
+			debugC(3, kDebugGraphics, "toolbar pass: delete %s, slot %d", p.name.c_str(), p.slot);
+			deletePlayer(p.slot);
+		}
+		_firstSignIn = wasFirst;
+		_gameState.reset();
+		debugC(3, kDebugGraphics, "toolbar pass: closed, %u clicks, %u failed", clicks, failed);
+	};
+
+	// 1. A new player, made as Sign In's Play makes one, its mark for the
+	// Game Center set.
+	_scene = _previousScene = 0;
+	changeScene(kSceneMainMenu);
+	changeScene(kSceneSignIn);
+	MmfwSignInScene signIn;
+	Common::String sum;
+	bool made = signIn.load(*_scripts, *this, sum);
+	if (made) {
+		signIn.setPlayers(playerNames(players));
+		_firstSignIn = false;
+		for (const char *c = "toolbar"; *c; c++) {
+			uint32 id;
+			if (signIn.mapCharacter(*c, id))
+				signIn.edit(id);
+		}
+		made = playSignIn(signIn, players, false).created;
+	}
+	expect(made && _playerSlot >= 0, "no new player");
+	if (!made || _playerSlot < 0) {
+		finish();
+		return;
+	}
+	const int slot = _playerSlot;
+	_gameState.marks[kSceneGameCenter] = 1;
+	_scene = kSceneGameCenter;
+	_previousScene = kSceneLevel;
+	const int roomObject = findGameCenterRoom();
+
+	uint32 now = 0;
+	Graphics::ManagedSurface frame;
+	const auto screen = [&](MmfwRoom &room) {
+		room.compose(frame);
+		return hashRgba(frame.rawSurface());
+	};
+	const auto open = [&](MmfwRoom &room, int previous, const char *what) {
+		room.setSilent(true);
+		Common::String summary;
+		if (!room.load(*_scripts, roomObject, kSceneGameCenter, summary)) {
+			debugC(3, kDebugGraphics, "toolbar pass: %s: FAIL, not built", what);
+			return false;
+		}
+		const Common::String chose = room.arrive(previous, now);
+		room.seedRandom(kSeed);
+		debugC(3, kDebugGraphics, "toolbar pass: %s at %u ms: %s; after scene %d, %s; screen md5 %s", what, now, summary.c_str(), previous, chose.c_str(),
+		       screen(room).c_str());
+		return true;
+	};
+	// Run the clock until the room is quiet and the toolbar still: each
+	// sequence's waits with the screen's MD5, each line's mouths against the
+	// rule's.
+	bool mouthsRight = true;
+	const auto settle = [&](MmfwRoom &room, const char *what) {
+		const uint32 kLimit = now + 120 * 1000;
+		uint lastStep = 0xFFFFFFFF;
+		Common::String lastWait;
+		do {
+			now += 10;
+			room.update(now);
+			for (const Common::String &s : room.takeStarted())
+				debugC(3, kDebugGraphics, "toolbar pass: %s: sequence %s started at %u ms", what, s.c_str(), now);
+			const MmfwSequencePlayer &s = room.getSequence();
+			const Common::String wait = s.isRunning() ? s.getWait() : Common::String();
+			if (!wait.empty() && (s.getStep() != lastStep || wait != lastWait))
+				debugC(3, kDebugGraphics, "toolbar pass: %s: %s, step %u of %u waits for the %s at %u ms, screen md5 %s", what, s.getName().c_str(),
+				       s.getStep(), s.getStepCount(), wait.c_str(), now, screen(room).c_str());
+			lastStep = s.getStep();
+			lastWait = wait;
+			for (const MmfwRoom::SaidLine &l : room.takeSaidLines()) {
+				const bool same = !l.shown.empty() && l.probe.hasSuffix(" " + l.shown);
+				mouthsRight = mouthsRight && same;
+				debugC(3, kDebugGraphics, "toolbar pass: %s: %s; shown %s, %s", what, l.probe.c_str(), l.shown.c_str(), same ? "the same" : "different");
+			}
+			room.takeIdleTicks();
+		} while ((!room.isQuiet() || room.isToolbarMoving()) && room.getMode() != MmfwRoom::kModeLeave && now < kLimit);
+		const bool rest = (room.isQuiet() && !room.isToolbarMoving()) || room.getMode() == MmfwRoom::kModeLeave;
+		debugC(3, kDebugGraphics, "toolbar pass: %s: %s at %u ms, the toolbar %s at x %d, screen md5 %s", what,
+		       room.getMode() == MmfwRoom::kModeLeave ? Common::String::format("leaving for scene %d", room.getLeaveScene()).c_str() :
+		       rest ? "at rest" : ("FAIL, still playing: " + room.describeUnquiet()).c_str(),
+		       now, room.isToolbarOpen() ? "open" : "shut", room.getToolbarX(), screen(room).c_str());
+		return rest;
+	};
+	// Click the region of @p kind whose index (or ID) is @p which.
+	const auto clickOn = [&](MmfwRoom &room, MmfwRoom::Region::Kind kind, int which, const Common::String &what) {
+		const Common::Array<MmfwRoom::Region> &regions = room.getRegions();
+		for (uint k = 0; k < regions.size(); k++) {
+			if (regions[k].kind != kind || regions[k].index != which)
+				continue;
+			Common::Point p;
+			if (!room.findPoint(k, p))
+				break;
+			clicks++;
+			const uint32 cursor = room.getCursorAt(p);
+			const Common::String did = room.click(p, now);
+			debugC(3, kDebugGraphics, "toolbar pass: click %u, %s, at (%d, %d), cursor %u, %u ms: %s", clicks, what.c_str(), p.x, p.y, cursor, now, did.c_str());
+			return did;
+		}
+		debugC(3, kDebugGraphics, "toolbar pass: FAIL, %s: no region to click", what.c_str());
+		failed++;
+		return Common::String();
+	};
+	const auto button = [&](MmfwRoom &room, int32 id, const char *what) {
+		return clickOn(room, MmfwRoom::Region::kToolbar, id, what);
+	};
+	const auto findExit = [&](MmfwRoom &room, int scene) {
+		for (const MmfwRoom::Region &r : room.getRegions()) {
+			if (r.kind == MmfwRoom::Region::kExit && room.getRegionTarget(r) == scene)
+				return r.index;
+		}
+		return -1;
+	};
+	const auto findAvatar = [&](MmfwRoom &room, const char *name) {
+		for (uint a = 0; a < room.getAvatarCount(); a++) {
+			if (room.getAvatar(a).name.hasPrefix(name))
+				return (int)a;
+		}
+		return -1;
+	};
+	const auto findClickable = [&](MmfwRoom &room, const char *name) {
+		const Common::Array<MmfwRoom::Region> &regions = room.getRegions();
+		for (uint k = 0; k < regions.size(); k++) {
+			Common::Point p;
+			if (regions[k].kind == MmfwRoom::Region::kClickable && room.findPoint(k, p) && room.describeClick(p).contains(name))
+				return regions[k].index;
+		}
+		return -1;
+	};
+	const auto open1 = [&](MmfwRoom &room, const char *what) {
+		if (room.isToolbarOpen())
+			return;
+		button(room, MmfwRoom::kIdMysteryMachine, what);
+		settle(room, what);
+	};
+
+	MmfwRoom room(*this, _gameState);
+	if (!open(room, kSceneLevel, "the room")) {
+		failed++;
+		finish();
+		return;
+	}
+	expect(room.hasToolbar() && !room.isToolbarOpen() && room.getToolbarX() == -520, "the room has no toolbar shut at -520");
+	expect(room.getScrappy() != nullptr, "the toolbar has no Scrappy");
+	expect(settle(room, "the room"), "the room didn't come to rest");
+
+	// 2. The Mystery Machine opens the toolbar, then shuts it.
+	const Common::String opens = button(room, MmfwRoom::kIdMysteryMachine, "the Mystery Machine");
+	expect(opens.contains("so it opens"), "the Mystery Machine didn't open the toolbar");
+	settle(room, "the toolbar opening");
+	expect(room.isToolbarOpen(), "the toolbar isn't open");
+	const Common::String shuts = button(room, MmfwRoom::kIdMysteryMachine, "the Mystery Machine");
+	expect(shuts.contains("so it shuts"), "the Mystery Machine didn't shut the toolbar");
+	settle(room, "the toolbar shutting");
+	expect(!room.isToolbarOpen() && room.getToolbarX() == -520, "the toolbar isn't shut at -520");
+
+	// 3. The ushabti: op 7's item 7 opens the toolbar into the first slot.
+	int picture = -1;
+	for (const MmfwRoom::Region &r : room.getRegions()) {
+		if (r.kind == MmfwRoom::Region::kPicture && room.getRegionTarget(r) == 5)
+			picture = r.index;
+	}
+	const Common::String grab = clickOn(room, MmfwRoom::Region::kPicture, picture, "the ushabti");
+	expect(grab.contains("sequence 64"), "the ushabti didn't play sequence 64");
+	settle(room, "the ushabti");
+	debugC(3, kDebugGraphics, "toolbar pass: the ushabti: slots %d %d %d %d, the toolbar %s", room.getSlotItem(0), room.getSlotItem(1), room.getSlotItem(2),
+	       room.getSlotItem(3), room.isToolbarOpen() ? "open" : "shut");
+	expect(room.getSlotItem(0) == 7 && room.isToolbarOpen(), "item 7 isn't in the first slot of an open toolbar");
+
+	// 4. Item 7 on Fred, the beetle, the exit to 34 and the toolbar: tag
+	// 12's four lines in turn, the item back each time.
+	const int fred = findAvatar(room, "fred"), scooby = findAvatar(room, "scooby");
+	const int beetle = findClickable(room, "GCclickBeetle");
+	struct Use {
+		MmfwRoom::Region::Kind kind;
+		int which;
+		const char *what;
+	};
+	const Use uses[] = { { MmfwRoom::Region::kAvatar, fred, "item 7 on Fred" },
+	                     { MmfwRoom::Region::kClickable, beetle, "item 7 on the beetle" },
+	                     { MmfwRoom::Region::kExit, findExit(room, 34), "item 7 on the exit to 34" },
+	                     { MmfwRoom::Region::kToolbar, MmfwRoom::kIdSnackBox, "item 7 on the toolbar's snack box" } };
+	for (uint u = 0; u < ARRAYSIZE(uses); u++) {
+		const Common::String up = button(room, MmfwRoom::kIdSlot0, "the first slot");
+		expect(up.contains("item 7 picked up") && room.getHeldItem() == 7 && room.getSlotItem(0) == MmfwRoom::kNoItem &&
+		       room.getCursorAt(Common::Point(320, 240)) == 145, "item 7 isn't held as cursor 145 with its slot empty");
+		const Common::String used = clickOn(room, uses[u].kind, uses[u].which, uses[u].what);
+		expect(used.contains(Common::String::format("tag 12's line %u: ", u)), Common::String::format("%s didn't say tag 12's line %u", uses[u].what, u));
+		settle(room, uses[u].what);
+		expect(room.getMode() == MmfwRoom::kModeNormal && room.getSlotItem(0) == 7, Common::String(uses[u].what) + ": item 7 didn't go back");
+	}
+	expect(mouthsRight, "a wrong item's line didn't show the rule's mouths");
+
+	// 5. The snack box with no snacks, twice: Scrappy's two lines in turn. A
+	// new player has one (0x401130), so slot 0 is emptied first.
+	debugC(3, kDebugGraphics, "toolbar pass: slot 0 is %u, a new player's; set to 0", _gameState.slots[0]);
+	expect(_gameState.slots[0] == 1, "a new player's slot 0 isn't 1");
+	_gameState.slots[0] = 0;
+	room.refreshToolbar();
+	for (uint n = 0; n < 2; n++) {
+		const Common::String none = button(room, MmfwRoom::kIdSnackBox, "the snack box");
+		expect(none.contains(Common::String::format("slot 0 is 0: line %u: ", n)) && none.contains(" says "),
+		       Common::String::format("the snack box didn't say Scrappy's no-snack line %u", n));
+		settle(room, "the no-snack line");
+	}
+
+	// 6. Help on each exit and each gang member.
+	const Common::Array<MmfwRoom::Region> regions = room.getRegions();
+	for (const MmfwRoom::Region &r : regions) {
+		if (r.kind != MmfwRoom::Region::kExit && r.kind != MmfwRoom::Region::kAvatar)
+			continue;
+		const Common::String help = button(room, MmfwRoom::kIdScrappy, "Scrappy");
+		expect(help.contains("the help state") && room.getMode() == MmfwRoom::kModeHelp, "Scrappy didn't start help");
+		const bool hint = room.getRegionHint(r) != -1;
+		const Common::String what = r.kind == MmfwRoom::Region::kExit ? Common::String::format("help on the exit to %d", room.getRegionTarget(r)) :
+		                            "help on " + room.getAvatar(r.index).name;
+		const Common::String said = clickOn(room, r.kind, r.index, what);
+		expect(!hint || said.contains(" says "), what + ": Scrappy didn't say its hint");
+		settle(room, what.c_str());
+		expect(room.getMode() == MmfwRoom::kModeNormal, what + ": not back in the normal state");
+	}
+	expect(mouthsRight, "Scrappy's line didn't show the rule's mouths");
+
+	// 7. Suspects and Clues, and the Diary (op 12 shows it): D1, the room stays.
+	const Common::String suspects = button(room, MmfwRoom::kIdSuspects, "Suspects and Clues");
+	expect(suspects.contains("scene 10 isn't built") && room.takeUnbuiltScene() == 10 && room.getMode() == MmfwRoom::kModeNormal,
+	       "Suspects and Clues didn't warn of scene 10 and stay");
+	const Common::String diary = room.showDiary();
+	debugC(3, kDebugGraphics, "toolbar pass: op 12's handler: %s", diary.c_str());
+	settle(room, "the Diary shown");
+	expect(room.isDiaryShown() && _gameState.flags[4] == 1, "the Diary isn't shown with flag 4");
+	button(room, MmfwRoom::kIdDiary, "the Diary");
+	expect(room.takeUnbuiltScene() == 11 && room.getMode() == MmfwRoom::kModeNormal, "the Diary didn't warn of scene 11 and stay");
+
+	// 8. Two snacks: one to Fred, the wrong item's line; one to Scooby.
+	_gameState.slots[0] = 2;
+	room.refreshToolbar();
+	debugC(3, kDebugGraphics, "toolbar pass: slot 0 set to 2: the count %s %u, screen md5 %s", room.isSnackCountShown() ? "shown," : "hidden,",
+	       room.getSnackCount(), screen(room).c_str());
+	expect(room.isSnackCountShown() && room.getSnackCount() == 2, "the snack box doesn't show 2");
+	// The count on the screen, not only its flag: another count, with nothing
+	// else moved, has to change the picture.
+	const Common::String with2 = screen(room);
+	_gameState.slots[0] = 1;
+	room.refreshToolbar();
+	const Common::String with1 = screen(room);
+	expect(with1 != with2, "the snack count isn't drawn: 1 and 2 give the same screen");
+	_gameState.slots[0] = 2;
+	room.refreshToolbar();
+	expect(screen(room) == with2, "the snack count 2 doesn't draw as before");
+	const Common::String snack1 = button(room, MmfwRoom::kIdSnackBox, "the snack box");
+	expect(snack1.contains("the snack state") && room.getCursorAt(Common::Point(320, 240)) == 150, "the snack box didn't start the snack state, cursor 150");
+	const Common::String toFred = clickOn(room, MmfwRoom::Region::kAvatar, fred, "a snack on Fred");
+	expect(toFred.contains("slot 17") && _gameState.slots[0] == 2 && _gameState.flags[5] == 0, "the snack to Fred wasn't the wrong item's line");
+	settle(room, "a snack on Fred");
+	open1(room, "the toolbar opening");
+	const Common::String snack2 = button(room, MmfwRoom::kIdSnackBox, "the snack box");
+	expect(snack2.contains("the snack state"), "the snack box didn't start the snack state again");
+	const Common::String toScooby = clickOn(room, MmfwRoom::Region::kAvatar, scooby, "a snack on Scooby");
+	expect(toScooby.contains("label 199") && _gameState.flags[5] == 1 && _gameState.slots[0] == 1, "Scooby didn't eat the snack");
+	// His eating on the screen: label 199 still runs 600 ms on, of its 1245.
+	for (uint32 until = now + 600; now < until;) {
+		now += 10;
+		room.update(now);
+	}
+	const int16 eating = room.getAvatar(scooby).player->getLabel();
+	debugC(3, kDebugGraphics, "toolbar pass: 600 ms after the snack Scooby runs label %d, screen md5 %s", eating, screen(room).c_str());
+	expect(eating == 199, "Scooby doesn't run label 199 600 ms after the snack");
+	settle(room, "a snack on Scooby");
+	expect(!room.isToolbarOpen(), "the toolbar didn't shut after the snack");
+	// Op 10 (0x402270) with the toolbar open, as the Scooby Snack lines end:
+	// the count hidden and the shake (label 232), which no refresh follows.
+	// Its key 0 (0x4428E0) brings the box back at label 231 with its count.
+	// Two seconds is past the shake's ten frames.
+	open1(room, "the toolbar opening");
+	const Common::String op10 = room.showSnackBox();
+	expect(!room.isSnackCountShown(), "op 10 didn't hide the snack count");
+	for (uint32 until = now + 2000; now < until;) {
+		now += 10;
+		room.update(now);
+	}
+	debugC(3, kDebugGraphics, "toolbar pass: op 10's handler: %s; 2 s later the snack box is %s, the count %s %u, screen md5 %s", op10.c_str(),
+	       room.isSnackBoxShown() ? "shown" : "hidden", room.isSnackCountShown() ? "shown," : "hidden,", room.getSnackCount(), screen(room).c_str());
+	expect(room.isSnackBoxShown() && room.isSnackCountShown() && room.getSnackCount() == 1, "the snack box didn't come back showing 1 after op 10's shake");
+
+	// 9. The exit to 34 leaves now, flag 5 set (WP-158 D1).
+	const Common::String to34 = clickOn(room, MmfwRoom::Region::kExit, findExit(room, 34), "the exit to 34");
+	expect(!to34.contains("Scooby Snack line"), "the exit to 34 still plays a Scooby Snack line");
+	settle(room, "the exit to 34");
+	expect(room.getLeaveScene() == 34, "the exit to 34 didn't leave");
+	room.close();
+	saveGen2Player();
+
+	// 10. The room again, from Sign In: its main menu button, the main menu
+	// signed in, and the save read back.
+	MmfwRoom again(*this, _gameState);
+	if (open(again, kSceneSignIn, "the room again")) {
+		settle(again, "the room again");
+		expect(again.getSlotItem(0) == 7, "item 7 isn't in the first slot again");
+		open1(again, "the toolbar opening");
+		const Common::String menu = button(again, MmfwRoom::kIdMainMenu, "the main menu");
+		expect(menu.contains("Mummy.MMA 961") || menu.contains("Mummy.MMA 0x"), "the main menu button didn't play Mummy.MMA 961");
+		settle(again, "the main menu");
+		expect(again.getLeaveScene() == kSceneMainMenu, "the main menu button didn't leave for scene 8");
+		again.close();
+		saveGen2Player();
+		debugC(3, kDebugGraphics, "toolbar pass: the main menu comes back with %s signed in", _playerName.c_str());
+		expect(!_playerName.empty(), "nobody is signed in");
+	} else {
+		failed++;
+	}
+	MmfwGameState back;
+	const Common::String err = readGen2Save(slot, back);
+	const bool item = err.empty() && Common::find(back.set.begin(), back.set.end(), 7u) != back.set.end();
+	debugC(3, kDebugGraphics, "toolbar pass: the save read back from slot %d: %s; items %u, item 7 %s, slot 0 is %u, flag 4 is %u, flag 5 is %u", slot,
+	       err.empty() ? "read" : err.c_str(), err.empty() ? back.set.size() : 0, item ? "held" : "not held", err.empty() ? back.slots[0] : 0,
+	       err.empty() ? back.flags[4] : 0, err.empty() ? back.flags[5] : 0);
+	expect(err.empty() && item && back.slots[0] == 1 && back.flags[5] == 1, "the save lacks item 7, slot 0 = 1 or flag 5");
 	finish();
 }
 

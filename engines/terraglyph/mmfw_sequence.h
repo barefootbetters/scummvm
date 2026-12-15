@@ -66,6 +66,12 @@ public:
 	virtual MmfwGameState &getGameState() = 0;
 	/** Op 7 (0x401EC0): @p item into the game state's items. Returns what it did, as the log gives it. */
 	virtual Common::String giveItem(int32 item) = 0;
+	/** Op 8 (0x4020C0): @p item out of the items, if held (WP-159) */
+	virtual Common::String takeItem(int32 item) = 0;
+	/** Op 10 (0x402270): the toolbar open and its snack box showing (WP-159) */
+	virtual Common::String showSnackBox() = 0;
+	/** Op 12 (0x402140): flag 4, and the Diary in the toolbar (WP-159) */
+	virtual Common::String showDiary() = 0;
 	/** Ops 13 and 14 (0x437F30): the still picture, else the animation, with ID @p id shown or hidden. False if the room has neither. */
 	virtual bool showObject(int32 id, bool show) = 0;
 };
@@ -73,9 +79,9 @@ public:
 /**
  * A Sequence run as Jinx's player runs it (0x440490, WP-157): its steps
  * until one has to wait. Silent (0x440120's third argument), it skips ops 0,
- * 2, 4, 5, 33 and 34. Ops 7, 13 and 14 run (WP-158); op 10, the toolbar, is
- * the toolbar packet's and is logged by name and skipped. Ops 6, 8, 9, 11,
- * 12, 17-19 and 21-28 aren't built: each is warned of, by name, and skipped.
+ * 2, 4, 5, 33 and 34. Ops 7, 13 and 14 run (WP-158); 8, 10 and 12, the
+ * items and the toolbar, run (WP-159). Ops 6, 9, 11, 17-19 and 21-28 aren't
+ * built: each is warned of, by name, and skipped.
  */
 class MmfwSequencePlayer {
 public:

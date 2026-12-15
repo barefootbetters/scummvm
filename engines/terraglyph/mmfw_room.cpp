@@ -71,12 +71,15 @@ namespace {
  * Draw @p src at @p at, over what is there if it @p blend s: source over
  * destination, the frame staying opaque, as the other Gen 2 scenes draw.
  */
-void drawLayer(Graphics::ManagedSurface &dst, const Graphics::ManagedSurface &src, const Common::Point &at, bool blend) {
+void drawLayer(Graphics::ManagedSurface &dst, const Graphics::ManagedSurface &src, const Common::Point &at, bool blend,
+               const Common::Rect &clip = Common::Rect(0x7FFF, 0x7FFF)) {
+	const Common::Rect area = Common::Rect(at.x, at.y, at.x + src.w, at.y + src.h).findIntersectingRect(Common::Rect(dst.w, dst.h)).findIntersectingRect(clip);
+	if (area.isEmpty())
+		return;
 	if (!blend) {
-		dst.blitFrom(src, at);
+		dst.blitFrom(src, Common::Rect(area.left - at.x, area.top - at.y, area.right - at.x, area.bottom - at.y), Common::Point(area.left, area.top));
 		return;
 	}
-	const Common::Rect area = Common::Rect(at.x, at.y, at.x + src.w, at.y + src.h).findIntersectingRect(Common::Rect(dst.w, dst.h));
 	for (int y = area.top; y < area.bottom; y++) {
 		for (int x = area.left; x < area.right; x++) {
 			uint8 a, r, g, b;
@@ -123,7 +126,8 @@ const char *roomTagKind(uint16 tag) {
 }
 
 const char *avatarTagKind(uint16 tag) {
-	static const char *const kKinds[] = { "num", "obj:Animation", "num", "num", "num", "num", "obj:LipsPicture", "pict" };
+	// Tag 7 is Scrappy's hint, a sound (0x43FF90, WP-159).
+	static const char *const kKinds[] = { "num", "obj:Animation", "num", "num", "num", "num", "obj:LipsPicture", "snd" };
 	return tag < ARRAYSIZE(kKinds) ? kKinds[tag] : nullptr;
 }
 
@@ -156,6 +160,8 @@ public:
 	bool roomLine(uint i, uint r, Common::String &out, Common::String &fault) const;
 	/** Record r of a CharacterWithSound as text (WP-158) */
 	bool clickLine(uint i, uint r, Common::String &out, Common::String &fault) const;
+	/** Throws by returning false with @p fault set */
+	bool named(int32 v, const char *kind, Common::String &out, Common::String &fault) const;
 
 private:
 	struct State {
@@ -176,8 +182,6 @@ private:
 	const Common::String &typeOf(uint i) const { return _sc.getTypeName(_sc.getObject(i).type); }
 	int32 field(uint i, uint r, uint off) const { return s32At(_sc.getRecord(i, r), off); }
 	uint16 tag(uint i, uint r) const { return u16At(_sc.getRecord(i, r), 0); }
-	/** Throws by returning false with @p fault set */
-	bool named(int32 v, const char *kind, Common::String &out, Common::String &fault) const;
 	Common::String roomFault(uint i) const;
 	Common::String roomCheck(uint i);
 	int32 avatarValue(uint i, uint16 t) const;
@@ -302,7 +306,8 @@ bool RoomChecker::roomLine(uint i, uint r, Common::String &out, Common::String &
 			return false;
 		out = Common::String::format("id %d layer %u %s cursor %d", s32At(p, 0), u16At(p, 4), a.c_str(), s32At(p, 10));
 	} else if (type == "PictureObject") {
-		if (!named(s32At(p, 4), "pict", a, fault) || !named(s32At(p, 14), "pict", b, fault))
+		// Its second value is Scrappy's hint, a sound (0x453E40, WP-159).
+		if (!named(s32At(p, 4), "pict", a, fault) || !named(s32At(p, 14), "snd", b, fault))
 			return false;
 		out = Common::String::format("id %d %s layer %u at (%d, %d) %s cursor %d", s32At(p, 0), a.c_str(), u16At(p, 8), s16At(p, 10), s16At(p, 12),
 		                             b.c_str(), s32At(p, 18));
@@ -311,7 +316,8 @@ bool RoomChecker::roomLine(uint i, uint r, Common::String &out, Common::String &
 			return false;
 		out = Common::String::format("id %d layer %u %u %s", s32At(p, 0), u16At(p, 4), u16At(p, 6), a.c_str());
 	} else if (type == "ExitMolecule") {
-		if (!named(s32At(p, 14), "pict", a, fault))
+		// Its fifth field is Scrappy's hint, a sound (0x43FF70, WP-159).
+		if (!named(s32At(p, 14), "snd", a, fault))
 			return false;
 		out = Common::String::format("scene %d (%d, %d)-(%d, %d) layer %u %s cursor %d", s32At(p, 0), s16At(p, 4), s16At(p, 6), s16At(p, 8),
 		                             s16At(p, 10), u16At(p, 12), a.c_str(), s32At(p, 18));
@@ -692,7 +698,196 @@ uint RoomChecker::logClicks() const {
 	return failed;
 }
 
+// The toolbar's types (WP-159), as tools/Get-MmfwScript.ps1's ToolbarRows()
+// gives them: their sizes, and what each ToolbarScene tag names (the child
+// scene's switch at 0x444AAC; tag 0 the molecule's, 0x444EF0).
+const char *const kToolbarTypes[] = {
+	"ToolbarScene", "ToolbarData", "InventorySlots", "InventoryData", "AnimationInstance", "Picture", "PictureWithoutLayer", "RawPictureList"
+};
+const uint16 kToolbarSizes[] = { 10, 20, 28, 8, 10, 10, 8, 10 };
+
+const char *toolbarTagKind(uint16 tag) {
+	static const char *const kKinds[] = {
+		"obj:ToolbarData", "obj:Picture", "obj:Picture", "obj:InventorySlots", "obj:AnimationInstance", "obj:AnimationInstance",
+		"obj:RawPictureList", "point", "obj:AvatarInstance", "obj:PictureWithoutLayer", "obj:InventoryData"
+	};
+	return tag < ARRAYSIZE(kKinds) ? kKinds[tag] : nullptr;
+}
+
+class ToolbarChecker {
+public:
+	ToolbarChecker(const MmfwScripts &sc, const TerraglyphEngine &engine) : _sc(sc), _room(sc, engine) {}
+	uint run();
+
+private:
+	bool line(uint i, uint r, Common::String &out, Common::String &fault) const;
+	Common::String wholeFault(uint i) const;
+	const Common::String &typeOf(uint i) const { return _sc.getTypeName(_sc.getObject(i).type); }
+
+	const MmfwScripts &_sc;
+	RoomChecker _room;
+	Common::Array<uint32> _cursorIds;
+	bool _cursors = false;
+};
+
+bool ToolbarChecker::line(uint i, uint r, Common::String &out, Common::String &fault) const {
+	const Common::String &type = typeOf(i);
+	const byte *p = _sc.getRecord(i, r);
+	Common::String a, b;
+	if (type == "ToolbarScene") {
+		const uint16 t = u16At(p, 0);
+		const char *kind = toolbarTagKind(t);
+		if (!kind) {
+			fault = Common::String::format("tag %u, which Jinx's reader doesn't have", t);
+			return false;
+		}
+		if (Common::String(kind) == "point") {
+			out = Common::String::format("%u (%d, %d)", t, s16At(p, 2), s16At(p, 4));
+			return true;
+		}
+		if (!_room.named(s32At(p, 2), kind, a, fault))
+			return false;
+		out = Common::String::format("%u %s", t, a.c_str());
+	} else if (type == "ToolbarData") {
+		out = Common::String::format("(%d, %d)-(%d, %d) shut at %d, a step every %d ms of %d px", s16At(p, 0), s16At(p, 2), s16At(p, 4), s16At(p, 6),
+		                             s32At(p, 8), s32At(p, 12), s32At(p, 16));
+	} else if (type == "InventorySlots") {
+		if (!_room.named(s32At(p, 0), "pict", a, fault) || !_room.named(s32At(p, 4), "pict", b, fault))
+			return false;
+		out = Common::String::format("empty %s full %s at (%d, %d) (%d, %d) (%d, %d) (%d, %d) layers %u %u", a.c_str(), b.c_str(), s16At(p, 8),
+		                             s16At(p, 10), s16At(p, 12), s16At(p, 14), s16At(p, 16), s16At(p, 18), s16At(p, 20), s16At(p, 22), u16At(p, 24),
+		                             u16At(p, 26));
+	} else if (type == "InventoryData") {
+		if (!_room.named(s32At(p, 4), "pict", a, fault))
+			return false;
+		out = Common::String::format("item %d %s cursor %d", s32At(p, 0), a.c_str(), s32At(p, 0) + (int32)MmfwRoom::kItemCursorBase);
+	} else if (type == "AnimationInstance") {
+		if (!_room.named(s32At(p, 0), "obj:Animation", a, fault))
+			return false;
+		out = Common::String::format("%s at (%d, %d) layer %u", a.c_str(), s16At(p, 4), s16At(p, 6), u16At(p, 8));
+	} else if (type == "Picture") {
+		if (!_room.named(s32At(p, 0), "pict", a, fault))
+			return false;
+		out = Common::String::format("%s at (%d, %d) layer %u", a.c_str(), s16At(p, 4), s16At(p, 6), u16At(p, 8));
+	} else if (type == "PictureWithoutLayer") {
+		if (!_room.named(s32At(p, 0), "pict", a, fault))
+			return false;
+		out = Common::String::format("%s at (%d, %d)", a.c_str(), s16At(p, 4), s16At(p, 6));
+	} else if (type == "RawPictureList") {
+		if (!_room.named(s32At(p, 2), "pict", a, fault))
+			return false;
+		out = Common::String::format("%u %s %d", u16At(p, 0), a.c_str(), s32At(p, 6));
+	} else {
+		fault = "not a toolbar type";
+		return false;
+	}
+	return true;
+}
+
+Common::String ToolbarChecker::wholeFault(uint i) const {
+	const MmfwScripts::Object &o = _sc.getObject(i);
+	const Common::String &type = typeOf(i);
+	if (o.records == 0)
+		return "no records";
+	if (type == "ToolbarScene") {
+		// Tag 0 once (0x444EF0); 1 to 9 at most once each; 10 any number.
+		uint seen[11] = { 0 };
+		for (uint r = 0; r < o.records; r++)
+			seen[u16At(_sc.getRecord(i, r), 0)]++;
+		if (seen[0] != 1)
+			return Common::String::format("tag 0 %u times, not once", seen[0]);
+		for (uint t = 1; t < 10; t++) {
+			if (seen[t] > 1)
+				return Common::String::format("tag %u %u times", t, seen[t]);
+		}
+	} else if (type == "ToolbarData") {
+		const byte *p = _sc.getRecord(i, 0);
+		if (o.records != 1)
+			return Common::String::format("%u records, not 1", o.records);
+		if (s32At(p, 12) <= 0 || s32At(p, 16) <= 0)
+			return Common::String::format("a step every %d ms of %d px", s32At(p, 12), s32At(p, 16));
+	} else if (type == "InventoryData") {
+		// Its cursor, 0x8A + its number (0x43EE20), in the application's set.
+		for (uint r = 0; r < o.records; r++) {
+			const int32 item = s32At(_sc.getRecord(i, r), 0);
+			if (item < 0 || item == MmfwRoom::kNoItem)
+				return Common::String::format("record %u: item %d, which 0x443E50 takes as no item", r, item);
+			const uint32 cursor = (uint32)item + MmfwRoom::kItemCursorBase;
+			if (_cursors && Common::find(_cursorIds.begin(), _cursorIds.end(), cursor) == _cursorIds.end())
+				return Common::String::format("record %u: item %d's cursor %u isn't in the application's cursor set", r, item, cursor);
+		}
+	}
+	return Common::String();
+}
+
+uint ToolbarChecker::run() {
+	const char *fn = _sc.getArchive().getFileName().c_str();
+	// The application's cursors (MummyApplication +0xBC), for the items'.
+	const int root = _sc.getRoot();
+	Common::Array<int> set;
+	if (root >= 0 && _sc.getTypeName(_sc.getObject(root).type) == "MummyApplication") {
+		const int si = _sc.resolveObject((int32)READ_LE_UINT32(_sc.getRecord(root, 0) + MmfwScripts::kApplicationCursors));
+		if (si >= 0 && _sc.getCursorSet(si, set)) {
+			_cursors = true;
+			for (int c : set) {
+				MmfwScripts::Cursor cur;
+				if (c >= 0 && _sc.getCursor(c, cur))
+					_cursorIds.push_back(cur.id);
+			}
+		}
+	}
+	uint objects = 0, failed = 0;
+	for (uint i = 0; i < _sc.getCount(); i++) {
+		const Common::String &type = typeOf(i);
+		int k = -1;
+		for (uint t = 0; t < ARRAYSIZE(kToolbarTypes); t++) {
+			if (type == kToolbarTypes[t])
+				k = (int)t;
+		}
+		if (k < 0)
+			continue;
+		objects++;
+		const MmfwScripts::Object &o = _sc.getObject(i);
+		Common::String fault, lines;
+		if (_sc.getTypeSize(o.type) != kToolbarSizes[k])
+			fault = Common::String::format("a %s of %u bytes, not %u", type.c_str(), _sc.getTypeSize(o.type), kToolbarSizes[k]);
+		for (uint r = 0; fault.empty() && r < o.records; r++) {
+			Common::String l, f;
+			if (!line(i, r, l, f))
+				fault = Common::String::format("record %u: %s", r, f.c_str());
+			lines += (r ? "\n" : "") + l;
+		}
+		if (fault.empty())
+			fault = wholeFault(i);
+		if (!fault.empty()) {
+			debugC(3, kDebugResource, "toolbar %s %u %s %s FAIL: %s", fn, i, o.name.c_str(), type.c_str(), fault.c_str());
+			failed++;
+		} else {
+			debugC(3, kDebugResource, "toolbar %s %u %s %s %u records, md5 %s", fn, i, o.name.c_str(), type.c_str(), o.records, md5Text(lines).c_str());
+		}
+	}
+	bool items = false;
+	for (uint i = 0; i < _sc.getCount(); i++)
+		items = items || typeOf(i) == "InventoryData";
+	if (!_cursors && items)
+		debugC(3, kDebugResource, "toolbar note %s: its application isn't a MummyApplication with a cursor set (+0xBC), so the items' cursors aren't checked", fn);
+	debugC(3, kDebugResource, "toolbar check %s: %u objects, %u failed", fn, objects, failed);
+	return failed;
+}
+
 } // End of anonymous namespace
+
+uint checkToolbarObjects(const MmfwScripts &sc, const TerraglyphEngine &engine) {
+	bool gen2 = false;
+	for (uint t = 0; t < sc.getTypeCount(); t++)
+		gen2 = gen2 || sc.getTypeName(t) == "MummyApplication" || sc.getTypeName(t) == "BonusApplication";
+	if (!gen2) {
+		debugC(3, kDebugResource, "toolbar check %s: not a Gen 2 application, not checked", sc.getArchive().getFileName().c_str());
+		return 0;
+	}
+	ToolbarChecker checker(sc, engine);
+	return checker.run();
+}
 
 uint checkRoomObjects(const MmfwScripts &sc, const TerraglyphEngine &engine) {
 	// Jinx's and Activity Challenge's layouts only: Case File #1 (Gen 3) has
@@ -823,6 +1018,7 @@ bool MmfwRoom::load(const MmfwScripts &sc, int room, int scene, Common::String &
 				x.scene = s32At(p, 0);
 				x.rect = Common::Rect(s16At(p, 4), s16At(p, 6), MAX(s16At(p, 4), s16At(p, 8)), MAX(s16At(p, 6), s16At(p, 10)));
 				x.layer = u16At(p, 12);
+				x.hint = s32At(p, 14);
 				x.cursor = (uint32)s32At(p, 18);
 				_exits.push_back(x);
 			}
@@ -835,88 +1031,35 @@ bool MmfwRoom::load(const MmfwScripts &sc, int room, int scene, Common::String &
 				break;
 			}
 			for (uint k = 0; k < sc.getObject(list).records; k++) {
-				const byte *p = sc.getRecord(list, k);
-				Common::SharedPtr<Avatar> a(new Avatar());
-				a->object = objectOfType(s32At(p, 0), "Avatar");
-				a->origin = Common::Point(s16At(p, 4), s16At(p, 6));
-				a->layer = (int16)u16At(p, 8);
-				Common::Array<MmfwTagged> tags;
-				if (a->object < 0 || !readTagged(sc, a->object, tags)) {
-					warning("MMFW: %s, avatar %u of %s isn't an Avatar; left out", _name.c_str(), k, sc.getObject(list).name.c_str());
-					continue;
-				}
-				a->name = sc.getObject(a->object).name;
-				int anim = -1;
 				Common::String wrong;
-				for (const MmfwTagged &at : tags) {
-					switch (at.tag) {
-					case 0: a->id = at.value; break;
-					case 1: anim = objectOfType(at.value, "Animation"); break;
-					case 2: a->restLabel = (int16)at.value; break;
-					case 3: a->mouthSprite = at.value; break;
-					case 4: a->tick = at.value > 0 ? (uint32)at.value : 80; break;
-					case 6: {
-						const int lp = objectOfType(at.value, "LipsPicture");
-						if (lp < 0 || sc.getTypeSize(sc.getObject(lp).type) != 6 || sc.getObject(lp).records < 1) {
-							wrong = "a mouth isn't a LipsPicture";
-							break;
-						}
-						const byte *q = sc.getRecord(lp, 0);
-						Common::SharedPtr<Graphics::ManagedSurface> s;
-						bool blend = false;
-						const Common::String bad = decodeScenePicture(_engine, MmfwScripts::Resource{ READ_LE_UINT32(q) }, s, blend);
-						if (!bad.empty()) {
-							wrong = "a mouth, " + bad;
-							break;
-						}
-						a->thresholds.push_back(q[4]);
-						a->mouths.push_back(s);
-						a->mouthBlend.push_back(blend);
-						break;
-					}
-					default:
-						// 5, its extra channels: the animation's own play its sounds
-						// here. 7: Unknown.
-						break;
-					}
-				}
-				a->player.reset(new MmfwAnimPlayer());
-				if (wrong.empty() && (anim < 0 || !a->player->load(sc, anim, _engine, a->layer)))
-					wrong = "its animation can't run";
-				if (wrong.empty() && a->mouths.empty())
-					wrong = "it has no mouths";
-				if (!wrong.empty()) {
-					warning("MMFW: %s, avatar %s: %s; left out", _name.c_str(), a->name.c_str(), wrong.c_str());
+				Common::SharedPtr<Avatar> a = loadAvatar(sc.getRecord(list, k), wrong);
+				if (!a) {
+					warning("MMFW: %s, avatar %u of %s: %s; left out", _name.c_str(), k, sc.getObject(list).name.c_str(), wrong.c_str());
 					continue;
-				}
-				a->player->setSilent(_silent);
-				a->player->gotoLabel(a->restLabel);
-				// Its keys (WP-158); Scooby's class by its rest label's key 1.
-				a->player->registerKey(0);
-				a->player->registerKey(1);
-				a->player->registerKey(2);
-				const MmfwAnimation &steps = a->player->getAnimation();
-				for (uint s = steps.findLabel(a->restLabel); s < steps.getStepCount(); s++) {
-					const MmfwScripts::AnimationStep &st = steps.getStep(s);
-					if (st.op == MmfwAnimation::kOpFrame && st.v[0] != 0 && st.v[0] != a->restLabel)
-						break;
-					if (st.op == MmfwAnimation::kOpKey && st.v[0] == 1)
-						a->keyedClass = true;
-				}
-				// Its fidgets: labels 3, 4 or 5 (0x42EF70); the first is 3 if it
-				// has it, else 0 (0x42E980).
-				const Common::Array<int16> &labels = a->player->getAnimation().getLabels();
-				const auto has = [&labels](int16 l) { return Common::find(labels.begin(), labels.end(), l) != labels.end(); };
-				a->fidgets = has(3) || has(4) || has(5);
-				a->fidget = has(3) ? 3 : 0;
-				// Its Dialog: each record's second value, unless -1 (0x42E980).
-				const int dialog = objectOfType(s32At(p, 10), "Dialog");
-				for (uint d = 0; dialog >= 0 && d < sc.getObject(dialog).records; d++) {
-					const int32 v = s32At(sc.getRecord(dialog, d), 4);
-					if (v != -1)
-						a->dialog.push_back(v);
 				}
 				_avatars.push_back(a);
+			}
+			break;
+		}
+		case 9: {
+			// The toolbar (WP-159): the ToolbarMolecule (0x444EF0) at +0xF0.
+			Common::String wrong;
+			if (!loadToolbar(t.value, wrong)) {
+				fail(r, "its toolbar, " + wrong);
+				_toolbar = Toolbar();
+			}
+			break;
+		}
+		case 12: {
+			// The wrong item's lines (+0xF4, +0xFC), said in turn (0x437FD0).
+			const int s = objectOfType(t.value, "CharacterWithSound");
+			if (s < 0 || sc.getTypeSize(sc.getObject(s).type) != 8) {
+				fail(r, "its wrong item's lines aren't a CharacterWithSound");
+				break;
+			}
+			for (uint k = 0; k < sc.getObject(s).records; k++) {
+				_wrongAvatars.push_back(s32At(sc.getRecord(s, k), 0));
+				_wrongSounds.push_back(s32At(sc.getRecord(s, k), 4));
 			}
 			break;
 		}
@@ -962,6 +1105,7 @@ bool MmfwRoom::load(const MmfwScripts &sc, int room, int scene, Common::String &
 				const byte *p = sc.getRecord(list, k);
 				Still s;
 				s.id = s32At(p, 0);
+				s.hint = s32At(p, 14);
 				s.cursor = (uint32)s32At(p, 18);
 				s.layer = u16At(p, 8);
 				s.at = Common::Point(s16At(p, 10), s16At(p, 12));
@@ -981,7 +1125,7 @@ bool MmfwRoom::load(const MmfwScripts &sc, int room, int scene, Common::String &
 			// The clicks' and the idle timer's (WP-158): read when they run.
 			break;
 		default:
-			// The toolbar's and the inventory's (9, 12): logged.
+			// A tag the reader (0x436CE0) doesn't have: logged.
 			outOfScope += Common::String::format("%s%u", outOfScope.empty() ? "" : ", ", t.tag);
 			break;
 		}
@@ -990,12 +1134,20 @@ bool MmfwRoom::load(const MmfwScripts &sc, int room, int scene, Common::String &
 		warning("MMFW: %s has no background it can draw; scene %d can't be built", _name.c_str(), scene);
 		return false;
 	}
+	readApplicationData();
+	// The room's constructor runs the refresh once (0x401CB0).
+	refreshToolbar();
 	buildRegions();
+	Common::String toolbar = "no toolbar";
+	if (_toolbar.built)
+		toolbar = Common::String::format("the toolbar %s, shut at x %d, %u item pictures, Scrappy %s", _toolbar.name.c_str(), _toolbar.x,
+		                                 _toolbar.items.size(), _toolbar.scrappy ? "placed" : "left out");
 	summary = Common::String::format("%s (object %d) as scene %d: background %s, music %s, %u avatars, %u pictures, %u animations, %u clickables, "
-	                                 "%u exits; tags %s read for later packets",
+	                                 "%u exits; %s; %u wrong item lines%s%s",
 	                                 _name.c_str(), room, scene, _engine.describeResource(findTagged(0), true).c_str(),
 	                                 _engine.describeResource(_music.value, false).c_str(), _avatars.size(), _stills.size(), _animations.size(),
-	                                 _clickables.size(), _exits.size(), outOfScope.empty() ? "none" : outOfScope.c_str());
+	                                 _clickables.size(), _exits.size(), toolbar.c_str(), _wrongSounds.size(),
+	                                 outOfScope.empty() ? "" : "; tags not read: ", outOfScope.c_str());
 	return true;
 }
 
@@ -1142,12 +1294,14 @@ bool MmfwRoom::say(int32 id, MmfwScripts::Resource sound, uint32 now) {
 		        _engine.describeResource(sound.value, false).c_str());
 		return false;
 	}
-	Avatar &a = *_avatars[k];
+	return sayAs(*_avatars[k], sound, now, _sequence.isRunning(), "sequence " + _sequence.getName());
+}
+
+bool MmfwRoom::sayAs(Avatar &a, MmfwScripts::Resource sound, uint32 now, bool fromSequence, const Common::String &who) {
 	const MmfwArchive *archive = MmfwScripts::findResource(_engine.getResourceArchives(), sound, false);
 	const MmfwSounds *sounds = archive ? _engine.getSounds(archive) : nullptr;
 	if (!sounds || sound.getMember() >= sounds->getCount()) {
-		warning("MMFW: %s, sequence %s: %s's line 0x%08x is in no open sounds archive", _name.c_str(), _sequence.getName().c_str(), a.name.c_str(),
-		        sound.value);
+		warning("MMFW: %s, %s: %s's line 0x%08x is in no open sounds archive", _name.c_str(), who.c_str(), a.name.c_str(), sound.value);
 		return false;
 	}
 	if (a.talking)
@@ -1165,7 +1319,7 @@ bool MmfwRoom::say(int32 id, MmfwScripts::Resource sound, uint32 now) {
 	// 0x4416C0: the talking label, then the lips every tick (tag 4).
 	goLabel(a, kTalkLabel);
 	a.talking = true;
-	a.fromSequence = _sequence.isRunning();
+	a.fromSequence = fromSequence;
 	a.startedAt = now;
 	a.ticks = 0;
 	a.mouth = 0;
@@ -1257,7 +1411,7 @@ void MmfwRoom::setMusic(bool on) {
 
 bool MmfwRoom::update(uint32 now) {
 	bool changed = false;
-	for (const Common::SharedPtr<Avatar> &ap : _avatars) {
+	for (Avatar *ap : allAvatars()) {
 		Avatar &a = *ap;
 		if (a.keyHeld)
 			continue;
@@ -1288,8 +1442,32 @@ bool MmfwRoom::update(uint32 now) {
 			changed = true;
 		}
 	}
+	// The toolbar's animations and its slide (WP-159).
+	if (_toolbar.built) {
+		changed |= _toolbar.van->update(now);
+		changed |= _toolbar.snackBox->update(now);
+		for (int32 key = _toolbar.snackBox->takeFiredKey(); key >= 0; key = _toolbar.snackBox->takeFiredKey()) {
+			// 0x4428E0: label 231, the box at rest, and both digits shown
+			// with the pictures they last held.
+			_toolbar.snackBox->gotoLabel(231);
+			if (_toolbar.digitsSet) {
+				_toolbar.tens.shown = _toolbar.units.shown = true;
+				_toolbar.digitsShown = true;
+			}
+			debugC(2, kDebugScript, "room %s: the snack box's key %d: label 231, the count %s", _name.c_str(), key,
+			       _toolbar.digitsSet ? "shown again" : "has no digits");
+			changed = true;
+		}
+		if (_toolbar.sliding && _toolbar.nextAt == 0)
+			_toolbar.nextAt = now + _toolbar.interval;
+		while (_toolbar.sliding && now >= _toolbar.nextAt) {
+			_toolbar.nextAt += _toolbar.interval;
+			slideTick();
+			changed = true;
+		}
+	}
 	Audio::Mixer *mixer = g_system->getMixer();
-	for (const Common::SharedPtr<Avatar> &ap : _avatars) {
+	for (Avatar *ap : allAvatars()) {
 		Avatar &a = *ap;
 		if (!a.talking)
 			continue;
@@ -1326,6 +1504,20 @@ bool MmfwRoom::update(uint32 now) {
 			enterNormal(now);
 		}
 	}
+	// The wrong item's line, once no one talks (+0x1F0, WP-159).
+	if (_mode == kModeInvalidWait && !anyTalking()) {
+		const Common::String said = sayWrongLine(now);
+		debugC(1, kDebugScript, "room %s: the talking ended: %s", _name.c_str(), said.c_str());
+		enterNormal(now);
+		changed = true;
+	}
+	// The main menu's sound, then the leave state for scene 8 (0x435140).
+	if (_mode == kModeSound && now >= _soundUntil) {
+		_mode = kModeLeave;
+		_leaveScene = kSceneMainMenu;
+		debugC(1, kDebugScript, "room %s: the main menu's sound ended; the room leaves for scene %d", _name.c_str(), _leaveScene);
+		changed = true;
+	}
 	// The idle timer, while the normal state holds (0x42FF30).
 	if (_mode == kModeNormal && _idleRunning && now >= _idleAt) {
 		idleTick(now);
@@ -1343,9 +1535,14 @@ void MmfwRoom::close() {
 	// 0x436D60: the mark for the room's scene, 1 (0x430F30).
 	if (_scene >= 0 && _scene < (int)MmfwGameState::kMarks)
 		_state.marks[_scene] = 1;
-	for (const Common::SharedPtr<Avatar> &a : _avatars) {
+	for (Avatar *a : allAvatars()) {
 		g_system->getMixer()->stopHandle(a->voice);
 		a->player->stopSounds();
+	}
+	g_system->getMixer()->stopHandle(_effect);
+	if (_toolbar.built) {
+		_toolbar.van->stopSounds();
+		_toolbar.snackBox->stopSounds();
 	}
 	for (const Placed &p : _animations)
 		p.player->stopSounds();
@@ -1435,6 +1632,18 @@ void MmfwRoom::buildRegions() {
 		if (!r.rect.isEmpty())
 			_regions.push_back(r);
 	}
+	// The toolbar's buttons (WP-159), over the room, within its viewport.
+	static const int32 kIds[] = { kIdScrappy, kIdMysteryMachine, kIdSnackBox, kIdSlot0, kIdSlot0 + 1, kIdSlot0 + 2, kIdSlot0 + 3, kIdMainMenu,
+	                              kIdSuspects, kIdDiary };
+	for (int32 id : kIds) {
+		Region r;
+		r.kind = Region::kToolbar;
+		r.index = id;
+		r.layer = 0x8000 + (id >= kIdSlot0 && id < kIdSlot0 + 4 ? 301 : 201);
+		r.cursor = kButtonCursor;
+		if (toolbarBounds(id, r.rect))
+			_regions.push_back(r);
+	}
 	// Topmost first.
 	Common::sort(_regions.begin(), _regions.end(), [](const Region &a, const Region &b) {
 		return a.layer > b.layer;
@@ -1488,6 +1697,8 @@ bool MmfwRoom::regionHit(const Region &r, const Common::Point &p) const {
 		return spriteHit(*_animations[r.index].player, Common::Point(0, 0), p);
 	case Region::kPicture:
 		return opaqueAt(*_stills[r.index].surface, _stills[r.index].blend, _stills[r.index].at, p);
+	case Region::kToolbar:
+		return toolbarHit(r.index, p);
 	default:
 		return true;
 	}
@@ -1522,8 +1733,14 @@ Common::String MmfwRoom::describeUnquiet() const {
 	const auto add = [&out](const Common::String &s) { out += (out.empty() ? "" : ", ") + s; };
 	if (_mode == kModeSequence)
 		add("a sequence");
+	if (_mode == kModeInvalidWait)
+		add("a wrong item's line waiting");
+	if (_mode == kModeSound)
+		add("the main menu's sound");
 	if (_fullScreen)
 		add("a film");
+	if (_toolbar.scrappy && _toolbar.scrappy->talking)
+		add(_toolbar.scrappy->name + " talking");
 	for (const Common::SharedPtr<Avatar> &a : _avatars) {
 		if (a->talking)
 			add(a->name + " talking");
@@ -1538,7 +1755,16 @@ Common::String MmfwRoom::describeUnquiet() const {
 }
 
 uint32 MmfwRoom::getCursorAt(const Common::Point &p) const {
+	// The stage's cursor mode (0x434370, WP-159): an item's or a snack's
+	// everywhere; help's over what has a hint (Inferred: the region's +0x18),
+	// else its other; the region's own otherwise.
+	if (_mode == kModeInventory)
+		return kItemCursorBase + (uint32)_held;
+	if (_mode == kModeSnack)
+		return kSnackCursor;
 	const int k = hitTest(p);
+	if (_mode == kModeHelp)
+		return k >= 0 && getRegionHint(_regions[k]) != -1 ? kHelpCursor : kHelpCursorNone;
 	return k >= 0 ? _regions[k].cursor : kBackgroundCursor;
 }
 
@@ -1556,6 +1782,11 @@ Common::String MmfwRoom::describeClick(const Common::Point &p) const {
 		return Common::String::format("picture %d", _stills[r.index].id);
 	case Region::kAnimation:
 		return Common::String::format("animation %d %s", _animations[r.index].id, _animations[r.index].name.c_str());
+	case Region::kToolbar: {
+		static const char *const kButtons[] = { "the main menu", "Scrappy", "the snack box", "Suspects and Clues", "slot 0", "slot 1", "slot 2",
+		                                        "slot 3", "the Diary", "the Mystery Machine" };
+		return Common::String::format("the toolbar's %s (ID %d)", r.index >= 0 && r.index < (int)ARRAYSIZE(kButtons) ? kButtons[r.index] : "button", r.index);
+	}
 	default:
 		return Common::String::format("the exit to scene %d", _exits[r.index].scene);
 	}
@@ -1568,12 +1799,14 @@ void MmfwRoom::compose(Graphics::ManagedSurface &frame) const {
 		Common::Point at;
 		const Graphics::ManagedSurface *surface;
 		bool blend;
+		Common::Rect clip;
 	};
 	Common::Array<Item> items;
 	uint order = 0;
+	const Common::Rect all(0x7FFF, 0x7FFF);
 	const auto add = [&](int layer, const Common::Point &at, const Graphics::ManagedSurface *s, bool blend) {
 		if (s)
-			items.push_back(Item{ layer, order++, at, s, blend });
+			items.push_back(Item{ layer, order++, at, s, blend, all });
 	};
 	// The background at layer 100 (0x431890).
 	add(100, Common::Point(0, 0), _background.get(), _backgroundBlend);
@@ -1604,6 +1837,31 @@ void MmfwRoom::compose(Graphics::ManagedSurface &frame) const {
 		addPlayer(*p.player, Common::Point(0, 0), 0, nullptr);
 	for (const Common::SharedPtr<Avatar> &a : _avatars)
 		addPlayer(*a->player, a->origin, 0, a.get());
+	// The toolbar (WP-159): its viewport over the room (Inferred: its layer,
+	// 0x4B2, above the room's), each piece by its own layer, clipped there.
+	if (_toolbar.built) {
+		const uint first = items.size();
+		const Common::Point o = barOrigin();
+		const auto addBar = [&](const BarPicture &b) {
+			if (b.shown && b.surface)
+				add(0x8000 + b.layer, o + b.at, b.surface.get(), b.blend);
+		};
+		addBar(_toolbar.mainMenu);
+		addBar(_toolbar.suspects);
+		addBar(_toolbar.diary);
+		for (const Slot &s : _toolbar.slots) {
+			addBar(s.print);
+			addBar(s.picture);
+		}
+		addPlayer(*_toolbar.van, o + _toolbar.vanAt, 0x8000, nullptr);
+		addPlayer(*_toolbar.snackBox, o + _toolbar.snackAt, 0x8000, nullptr);
+		addBar(_toolbar.tens);
+		addBar(_toolbar.units);
+		if (_toolbar.scrappy)
+			addPlayer(*_toolbar.scrappy->player, o + _toolbar.scrappy->origin, 0x8000, _toolbar.scrappy.get());
+		for (uint k = first; k < items.size(); k++)
+			items[k].clip = barClip();
+	}
 	if (_fullScreen)
 		addPlayer(*_fullScreenPlayer, Common::Point(0, 0), 0x10000, nullptr);
 	Common::sort(items.begin(), items.end(), [](const Item &a, const Item &b) {
@@ -1612,7 +1870,7 @@ void MmfwRoom::compose(Graphics::ManagedSurface &frame) const {
 	frame.create(640, 480, Graphics::PixelFormat::createFormatRGBA32());
 	frame.clear(frame.format.RGBToColor(0, 0, 0));
 	for (const Item &i : items)
-		drawLayer(frame, *i.surface, i.at, i.blend);
+		drawLayer(frame, *i.surface, i.at, i.blend, i.clip);
 }
 
 // WP-158: the states, the clicks and the idle timer.
@@ -1727,7 +1985,7 @@ void MmfwRoom::goLabel(Avatar &a, int16 label) {
 }
 
 bool MmfwRoom::isQuiet() const {
-	if (_mode == kModeSequence || _fullScreen || anyTalking())
+	if (_mode == kModeSequence || _mode == kModeInvalidWait || _mode == kModeSound || _fullScreen || anyTalking())
 		return false;
 	for (const Common::SharedPtr<Avatar> &a : _avatars) {
 		if (isBusy(*a))
@@ -1741,8 +1999,8 @@ bool MmfwRoom::isQuiet() const {
 }
 
 bool MmfwRoom::anyTalking() const {
-	// The room's talk count (+0x138).
-	for (const Common::SharedPtr<Avatar> &a : _avatars) {
+	// The room's talk count (+0x138), Scrappy's lines too (0x43FFA0).
+	for (const Avatar *a : allAvatars()) {
 		if (a->talking)
 			return true;
 	}
@@ -1776,6 +2034,16 @@ Common::String MmfwRoom::click(const Common::Point &p, uint32 now) {
 		did = "nothing, a sequence is playing";
 	} else if (_mode == kModeLeave) {
 		did = Common::String::format("nothing, the room is leaving for scene %d", _leaveScene);
+	} else if (_mode == kModeSound) {
+		did = "nothing, the main menu's sound is playing";
+	} else if (_mode == kModeInvalidWait) {
+		did = "nothing, a wrong item's line is waiting";
+	} else if (_mode == kModeInventory) {
+		did = useItem(hitTest(p), now);
+	} else if (_mode == kModeSnack) {
+		did = clickSnack(hitTest(p), now);
+	} else if (_mode == kModeHelp) {
+		did = clickHelp(hitTest(p), now);
 	} else {
 		const int k = hitTest(p);
 		if (k < 0) {
@@ -1783,6 +2051,9 @@ Common::String MmfwRoom::click(const Common::Point &p, uint32 now) {
 		} else {
 			const Region r = _regions[k];
 			switch (r.kind) {
+			case Region::kToolbar:
+				did = clickToolbar(r.index, now);
+				break;
 			case Region::kExit:
 				did = clickExit(_exits[r.index], now);
 				break;
@@ -1975,24 +2246,75 @@ Common::String MmfwRoom::clickObject(int32 id, uint32 now) {
 Common::String MmfwRoom::giveItem(int32 item) {
 	// 0x401EC0: nothing if it is held (0x430EF0).
 	Common::Array<uint32> &items = _state.set;
-	const auto held = [&items](int32 i) { return Common::find(items.begin(), items.end(), (uint32)i) != items.end(); };
-	if (held(item))
+	if (isHeld(item))
 		return "held already, nothing";
-	// Items 1, 2 and 5 pair with 0, 5 and 2 when those are held (vtable
-	// +0x3C): the inventory packet's.
+	// Items 1, 2 and 5 join 0, 5 and 2 when those are held: the other is
+	// taken (vtable +0x3C), and 2 or 5 becomes 6 (WP-159).
+	Common::String joined;
 	const int32 partner = item == 1 ? 0 : item == 2 ? 5 : item == 5 ? 2 : -1;
-	if (partner >= 0 && held(partner))
-		warning("MMFW: %s: op 7's item %d pairs with item %d, which is held; the pairing is the inventory packet's, so %d is added as it is",
-		        _name.c_str(), item, partner, item);
+	if (partner >= 0 && isHeld(partner)) {
+		takeItem(partner);
+		const int32 was = item;
+		if (item != 1)
+			item = 6;
+		joined = Common::String::format("item %d joins item %d, which is taken%s; ", was, partner,
+		                                item != was ? Common::String::format(", and becomes item %d", item).c_str() : "");
+	}
 	if (items.size() >= MmfwGameState::kMaxSet) {
 		warning("MMFW: %s: op 7's item %d doesn't fit; the items are full (%u)", _name.c_str(), item, MmfwGameState::kMaxSet);
-		return "the items are full, nothing";
+		return joined + "the items are full, nothing";
 	}
 	items.push_back((uint32)item);
 	Common::String now;
 	for (uint32 i : items)
 		now += Common::String::format("%s%u", now.empty() ? "" : ", ", i);
-	return "into the items (" + now + "); the toolbar's animation is the toolbar packet's, skipped";
+	// Then the toolbar: open, the refresh at the end; or the refresh.
+	Common::String bar = "; no toolbar";
+	if (_toolbar.built) {
+		if (!isToolbarOpen())
+			bar = openToolbar(1) ? "; the toolbar opens, the refresh at its end" : "; the toolbar is moving, so nothing";
+		else {
+			refreshToolbar();
+			bar = "; the refresh";
+		}
+	}
+	return joined + "into the items (" + now + ")" + bar;
+}
+
+Common::String MmfwRoom::takeItem(int32 item) {
+	// 0x4020C0: out of the items if held (0x430EC0), then the refresh.
+	Common::Array<uint32> &items = _state.set;
+	if (!isHeld(item))
+		return "not held, nothing";
+	items.remove_at(Common::find(items.begin(), items.end(), (uint32)item) - items.begin());
+	refreshToolbar();
+	return Common::String::format("out of the items (%u left); the refresh", items.size());
+}
+
+Common::String MmfwRoom::showSnackBox() {
+	// 0x402270: open, its digits hidden (0x442910); shut, open with that at the end.
+	if (!_toolbar.built)
+		return "no toolbar, nothing";
+	if (isToolbarOpen()) {
+		hideDigits();
+		return "open; the snack box's count hidden, label 232";
+	}
+	return openToolbar(2) ? "the toolbar opens, the snack box's count hidden at its end" : "the toolbar is moving, so nothing";
+}
+
+Common::String MmfwRoom::showDiary() {
+	// 0x402140: only while flag 4 is 0: flag 4 set; open, the refresh; shut,
+	// open with the refresh at the end.
+	if (_state.flags[4] != 0)
+		return "flag 4 is set already, nothing";
+	_state.flags[4] = 1;
+	if (!_toolbar.built)
+		return "flag 4 set; no toolbar";
+	if (isToolbarOpen()) {
+		refreshToolbar();
+		return "flag 4 set; open, the refresh";
+	}
+	return openToolbar(1) ? "flag 4 set; the toolbar opens, the refresh at its end" : "flag 4 set; the toolbar is moving, so nothing";
 }
 
 bool MmfwRoom::showObject(int32 id, bool show) {
@@ -2123,6 +2445,807 @@ Common::Array<Common::String> MmfwRoom::takeStarted() {
 	Common::Array<Common::String> out;
 	out.swap(_started);
 	return out;
+}
+
+// WP-159: the toolbar, its buttons, and the inventory, snack and help states.
+
+Common::Array<MmfwRoom::Avatar *> MmfwRoom::allAvatars() const {
+	Common::Array<Avatar *> out;
+	for (const Common::SharedPtr<Avatar> &a : _avatars)
+		out.push_back(a.get());
+	if (_toolbar.scrappy)
+		out.push_back(_toolbar.scrappy.get());
+	return out;
+}
+
+Common::SharedPtr<MmfwRoom::Avatar> MmfwRoom::loadAvatar(const byte *p, Common::String &wrong) {
+	const MmfwScripts &sc = *_scripts;
+	const auto objectOfType = [&sc](int32 v, const char *type) {
+		const int i = sc.resolveObject(v);
+		return i >= 0 && sc.getTypeName(sc.getObject(i).type) == type ? i : -1;
+	};
+	Common::SharedPtr<Avatar> a(new Avatar());
+	a->object = objectOfType(s32At(p, 0), "Avatar");
+	a->origin = Common::Point(s16At(p, 4), s16At(p, 6));
+	a->layer = (int16)u16At(p, 8);
+	Common::Array<MmfwTagged> tags;
+	if (a->object < 0 || !readTagged(sc, a->object, tags)) {
+		wrong = "it isn't an Avatar";
+		return Common::SharedPtr<Avatar>();
+	}
+	a->name = sc.getObject(a->object).name;
+	int anim = -1;
+	for (const MmfwTagged &at : tags) {
+		switch (at.tag) {
+		case 0: a->id = at.value; break;
+		case 1: anim = objectOfType(at.value, "Animation"); break;
+		case 2: a->restLabel = (int16)at.value; break;
+		case 3: a->mouthSprite = at.value; break;
+		case 4: a->tick = at.value > 0 ? (uint32)at.value : 80; break;
+		case 6: {
+			const int lp = objectOfType(at.value, "LipsPicture");
+			if (lp < 0 || sc.getTypeSize(sc.getObject(lp).type) != 6 || sc.getObject(lp).records < 1) {
+				wrong = "a mouth isn't a LipsPicture";
+				break;
+			}
+			const byte *q = sc.getRecord(lp, 0);
+			Common::SharedPtr<Graphics::ManagedSurface> s;
+			bool blend = false;
+			const Common::String bad = decodeScenePicture(_engine, MmfwScripts::Resource{ READ_LE_UINT32(q) }, s, blend);
+			if (!bad.empty()) {
+				wrong = "a mouth, " + bad;
+				break;
+			}
+			a->thresholds.push_back(q[4]);
+			a->mouths.push_back(s);
+			a->mouthBlend.push_back(blend);
+			break;
+		}
+		case 7:
+			// Scrappy's hint for it, a sound (0x43FF90, WP-159).
+			a->hint = at.value;
+			break;
+		default:
+			// 5, its extra channels: the animation's own play its sounds here.
+			break;
+		}
+	}
+	a->player.reset(new MmfwAnimPlayer());
+	if (wrong.empty() && (anim < 0 || !a->player->load(sc, anim, _engine, a->layer)))
+		wrong = "its animation can't run";
+	if (wrong.empty() && a->mouths.empty())
+		wrong = "it has no mouths";
+	if (!wrong.empty()) {
+		wrong = a->name + ": " + wrong;
+		return Common::SharedPtr<Avatar>();
+	}
+	a->player->setSilent(_silent);
+	a->player->gotoLabel(a->restLabel);
+	// Its keys (WP-158); Scooby's class by its rest label's key 1.
+	a->player->registerKey(0);
+	a->player->registerKey(1);
+	a->player->registerKey(2);
+	const MmfwAnimation &steps = a->player->getAnimation();
+	for (uint s = steps.findLabel(a->restLabel); s < steps.getStepCount(); s++) {
+		const MmfwScripts::AnimationStep &st = steps.getStep(s);
+		if (st.op == MmfwAnimation::kOpFrame && st.v[0] != 0 && st.v[0] != a->restLabel)
+			break;
+		if (st.op == MmfwAnimation::kOpKey && st.v[0] == 1)
+			a->keyedClass = true;
+	}
+	// Its fidgets: labels 3, 4 or 5 (0x42EF70); the first is 3 if it has it,
+	// else 0 (0x42E980).
+	const Common::Array<int16> &labels = a->player->getAnimation().getLabels();
+	const auto has = [&labels](int16 l) { return Common::find(labels.begin(), labels.end(), l) != labels.end(); };
+	a->fidgets = has(3) || has(4) || has(5);
+	a->fidget = has(3) ? 3 : 0;
+	// Its Dialog: each record's second value, unless -1 (0x42E980).
+	const int dialog = objectOfType(s32At(p, 10), "Dialog");
+	for (uint d = 0; dialog >= 0 && d < sc.getObject(dialog).records; d++) {
+		const int32 v = s32At(sc.getRecord(dialog, d), 4);
+		if (v != -1)
+			a->dialog.push_back(v);
+	}
+	return a;
+}
+
+bool MmfwRoom::loadBarPicture(uint32 picture, const Common::Point &at, int layer, BarPicture &out, Common::String &wrong) {
+	out.at = at;
+	out.layer = layer;
+	out.shown = true;
+	const Common::String bad = decodeScenePicture(_engine, MmfwScripts::Resource{ picture }, out.surface, out.blend);
+	if (!bad.empty()) {
+		wrong = bad;
+		return false;
+	}
+	return true;
+}
+
+bool MmfwRoom::loadToolbar(int32 value, Common::String &wrong) {
+	const MmfwScripts &sc = *_scripts;
+	const auto objectOfType = [&sc](int32 v, const char *type, uint16 size) {
+		const int i = sc.resolveObject(v);
+		return i >= 0 && sc.getTypeName(sc.getObject(i).type) == type && sc.getTypeSize(sc.getObject(i).type) == size && sc.getObject(i).records > 0 ? i : -1;
+	};
+	const int scene = objectOfType(value, "ToolbarScene", 10);
+	Common::Array<MmfwTagged> tags;
+	if (scene < 0 || !readTagged(sc, scene, tags)) {
+		wrong = "it isn't a ToolbarScene";
+		return false;
+	}
+	Toolbar &tb = _toolbar;
+	tb = Toolbar();
+	tb.name = sc.getObject(scene).name;
+	bool data = false;
+	Common::String bad;
+	for (const MmfwTagged &t : tags) {
+		const Common::String what = Common::String::format("tag %u: ", t.tag);
+		switch (t.tag) {
+		case 0: {
+			// ToolbarData (0x444EF0): the viewport, shut at +8, the slide's tick and step.
+			const int d = objectOfType(t.value, "ToolbarData", 20);
+			if (d < 0) {
+				wrong = what + "not a ToolbarData";
+				return false;
+			}
+			const byte *p = sc.getRecord(d, 0);
+			tb.rect = Common::Rect(s16At(p, 0), s16At(p, 2), s16At(p, 4), s16At(p, 6));
+			tb.rest = s32At(p, 8);
+			tb.interval = s32At(p, 12) > 0 ? (uint32)s32At(p, 12) : 30;
+			tb.step = s32At(p, 16) > 0 ? s32At(p, 16) : 15;
+			data = true;
+			break;
+		}
+		case 1:
+		case 2:
+		case 9: {
+			// The main menu's and Suspects and Clues' Pictures (0x442F00), the
+			// Diary's PictureWithoutLayer (0x443F60; Inferred: at layer 201).
+			const bool diary = t.tag == 9;
+			const int o = diary ? objectOfType(t.value, "PictureWithoutLayer", 8) : objectOfType(t.value, "Picture", 10);
+			if (o < 0) {
+				wrong = what + (diary ? "not a PictureWithoutLayer" : "not a Picture");
+				return false;
+			}
+			const byte *p = sc.getRecord(o, 0);
+			BarPicture &b = t.tag == 1 ? tb.mainMenu : t.tag == 2 ? tb.suspects : tb.diary;
+			if (!loadBarPicture(READ_LE_UINT32(p), Common::Point(s16At(p, 4), s16At(p, 6)), diary ? 201 : u16At(p, 8), b, bad)) {
+				wrong = what + bad;
+				return false;
+			}
+			break;
+		}
+		case 3: {
+			// InventorySlots (0x443100): the two fingerprints, four places, two layers.
+			const int o = objectOfType(t.value, "InventorySlots", 28);
+			if (o < 0) {
+				wrong = what + "not an InventorySlots";
+				return false;
+			}
+			const byte *p = sc.getRecord(o, 0);
+			bad = decodeScenePicture(_engine, MmfwScripts::Resource{ READ_LE_UINT32(p) }, tb.dim, tb.dimBlend);
+			if (bad.empty())
+				bad = decodeScenePicture(_engine, MmfwScripts::Resource{ READ_LE_UINT32(p + 4) }, tb.thumb, tb.thumbBlend);
+			if (!bad.empty()) {
+				wrong = what + bad;
+				return false;
+			}
+			for (uint k = 0; k < 4; k++) {
+				Slot &s = tb.slots[k];
+				const Common::Point at(s16At(p, 8 + 4 * k), s16At(p, 10 + 4 * k));
+				s.print.at = s.picture.at = at;
+				s.print.layer = u16At(p, 24);
+				s.picture.layer = u16At(p, 26);
+				s.print.surface = tb.dim;
+				s.print.blend = tb.dimBlend;
+				s.picture.shown = false;
+				s.item = kNoItem;
+			}
+			break;
+		}
+		case 4:
+		case 5: {
+			// The Mystery Machine (0x442AD0) and the snack box (0x442490).
+			const int o = objectOfType(t.value, "AnimationInstance", 10);
+			const int anim = o >= 0 ? sc.resolveObject(s32At(sc.getRecord(o, 0), 0)) : -1;
+			Common::SharedPtr<MmfwAnimPlayer> player(new MmfwAnimPlayer());
+			if (anim < 0 || !player->load(sc, anim, _engine, (int16)u16At(sc.getRecord(o, 0), 8))) {
+				wrong = what + "its AnimationInstance can't run";
+				return false;
+			}
+			player->setSilent(_silent);
+			const Common::Point at(s16At(sc.getRecord(o, 0), 4), s16At(sc.getRecord(o, 0), 6));
+			if (t.tag == 4) {
+				tb.van = player;
+				tb.vanAt = at;
+				// At rest at label 226 (0x442D10, its first).
+				tb.van->gotoLabel(226);
+			} else {
+				tb.snackBox = player;
+				tb.snackAt = at;
+				tb.snackLayer = u16At(sc.getRecord(o, 0), 8);
+				// 0x442490 registers 0x4428E0 under key 0: the end of
+				// label 232's shake brings the box back (WP-159).
+				tb.snackBox->registerKey(0);
+			}
+			break;
+		}
+		case 6: {
+			// The digits 0 to 9 (+0x94), a RawPictureList: each picture at 2.
+			const int o = objectOfType(t.value, "RawPictureList", 10);
+			if (o < 0) {
+				wrong = what + "not a RawPictureList";
+				return false;
+			}
+			for (uint r = 0; r < sc.getObject(o).records; r++) {
+				BarPicture b;
+				if (!loadBarPicture(READ_LE_UINT32(sc.getRecord(o, r) + 2), Common::Point(), 0, b, bad)) {
+					wrong = what + bad;
+					return false;
+				}
+				tb.digits.push_back(b);
+			}
+			break;
+		}
+		case 7:
+			// The digits' place from the snack box's (+0x98, +0x9C).
+			tb.digitsAt = Common::Point((int16)(t.value & 0xFFFF), (int16)((uint32)t.value >> 16));
+			break;
+		case 8: {
+			// Scrappy (0x442D20): an AvatarInstance; its dialog and effects volumes are slots 6 and 5.
+			const int o = objectOfType(t.value, "AvatarInstance", 14);
+			if (o < 0) {
+				wrong = what + "not an AvatarInstance";
+				return false;
+			}
+			tb.scrappy = loadAvatar(sc.getRecord(o, 0), bad);
+			if (!tb.scrappy)
+				warning("MMFW: %s, the toolbar's Scrappy: %s; left out", _name.c_str(), bad.c_str());
+			break;
+		}
+		case 10: {
+			// An item's number and its picture in a slot (InventoryData, +0x4C).
+			const int o = objectOfType(t.value, "InventoryData", 8);
+			if (o < 0) {
+				wrong = what + "not an InventoryData";
+				return false;
+			}
+			BarPicture b;
+			if (!loadBarPicture(READ_LE_UINT32(sc.getRecord(o, 0) + 4), Common::Point(), 0, b, bad)) {
+				warning("MMFW: %s, the toolbar's item %s: %s; left out", _name.c_str(), sc.getObject(o).name.c_str(), bad.c_str());
+				break;
+			}
+			tb.items[s32At(sc.getRecord(o, 0), 0)] = b;
+			break;
+		}
+		default:
+			warning("MMFW: %s, the toolbar's tag %u, which the reader (0x444AAC) doesn't have; skipped", _name.c_str(), t.tag);
+			break;
+		}
+	}
+	if (!data || !tb.van || !tb.snackBox) {
+		wrong = !data ? "it has no ToolbarData (tag 0)" : "it lacks the Mystery Machine or the snack box (tags 4, 5)";
+		return false;
+	}
+	tb.x = tb.rest;
+	tb.built = true;
+	return true;
+}
+
+void MmfwRoom::readApplicationData() {
+	// theCommonApplicationData, read by the stage (0x43C650): +0 the no-snack
+	// lines (+0x4DC), +0x10 the main menu's sound (+0x500).
+	_noSnackSounds.clear();
+	_menuSound = -1;
+	for (uint i = 0; i < _scripts->getCount(); i++) {
+		if (_scripts->getTypeName(_scripts->getObject(i).type) != "CommonApplicationData" || _scripts->getTypeSize(_scripts->getObject(i).type) < 20 ||
+		    _scripts->getObject(i).records < 1)
+			continue;
+		const byte *p = _scripts->getRecord(i, 0);
+		Common::Array<MmfwScripts::Resource> sounds;
+		const int pool = _scripts->resolveObject(s32At(p, 0));
+		if (pool >= 0 && _scripts->getSounds(pool, sounds)) {
+			for (const MmfwScripts::Resource &s : sounds)
+				_noSnackSounds.push_back((int32)s.value);
+		}
+		const int32 menu = s32At(p, 16);
+		// The field is a member of Mummy.MMA, the application's own sounds.
+		for (const MmfwArchive *a : _engine.getMmfwArchives()) {
+			if (a->getTag() == "Sounds" && a->getFileName().hasSuffixIgnoreCase("Mummy.MMA"))
+				_menuSound = (int32)(((uint32)a->getArchiveId() << 16) | (uint32)(menu & 0xFFFF));
+		}
+		break;
+	}
+}
+
+Common::Rect MmfwRoom::barClip() const {
+	const Common::Point o = barOrigin();
+	return Common::Rect(o.x, o.y, o.x + _toolbar.rect.width(), o.y + _toolbar.rect.height()).findIntersectingRect(Common::Rect(640, 480));
+}
+
+bool MmfwRoom::isHeld(int32 item) const {
+	return Common::find(_state.set.begin(), _state.set.end(), (uint32)item) != _state.set.end();
+}
+
+void MmfwRoom::setSlot(uint k, int32 item) {
+	// 0x443E50: the thumb's fingerprint under the item's picture; the dim one alone.
+	Slot &s = _toolbar.slots[k];
+	if (s.item == item)
+		return;
+	if (item != kNoItem) {
+		s.print.surface = _toolbar.thumb;
+		s.print.blend = _toolbar.thumbBlend;
+		if (_toolbar.items.contains(item)) {
+			const BarPicture &b = _toolbar.items[item];
+			s.picture.surface = b.surface;
+			s.picture.blend = b.blend;
+			s.picture.shown = true;
+		} else {
+			warning("MMFW: %s: item %d has no picture in the toolbar; its slot shows none", _name.c_str(), item);
+			s.picture.shown = false;
+		}
+	} else {
+		s.print.surface = _toolbar.dim;
+		s.print.blend = _toolbar.dimBlend;
+		s.picture.shown = false;
+	}
+	s.item = item;
+}
+
+void MmfwRoom::showDigits() {
+	// 0x442940: the count's tens and units from the digits, side by side and
+	// centred on the snack box's place plus tag 7; label 231.
+	Toolbar &tb = _toolbar;
+	tb.count = _state.slots[0];
+	tb.snackBox->gotoLabel(231);
+	tb.digitsShown = tb.digitsSet = false;
+	tb.tens.shown = tb.units.shown = false;
+	if (tb.digits.size() < 10)
+		return;
+	const uint32 tens = tb.count / 10, units = tb.count % 10;
+	if (tens >= tb.digits.size()) {
+		warning("MMFW: %s: the snack count %u has no digit for its tens; not shown", _name.c_str(), tb.count);
+		return;
+	}
+	tb.tens = tb.digits[tens];
+	tb.units = tb.digits[units];
+	const int w1 = tb.tens.surface->w, w2 = tb.units.surface->w;
+	const Common::Point centre = tb.snackAt + tb.digitsAt;
+	tb.tens.at = Common::Point(centre.x - (w1 + w2) / 2, centre.y);
+	tb.units.at = Common::Point(tb.tens.at.x + w1, centre.y);
+	// Ten layers above the snack box's own (0x442490: 0x406270 + 10), so over
+	// its picture, which its steps put two above.
+	tb.tens.layer = tb.units.layer = tb.snackLayer + 10;
+	tb.tens.shown = tb.units.shown = true;
+	tb.digitsShown = tb.digitsSet = true;
+}
+
+bool MmfwRoom::isSnackBoxShown() const {
+	if (!_toolbar.built || _toolbar.snackBox->getSpriteCount() < 2)
+		return false;
+	const MmfwAnimPlayer::Sprite &s = _toolbar.snackBox->getSprite(1);
+	return s.visible && s.surface;
+}
+
+void MmfwRoom::hideDigits() {
+	// 0x442910: the digits hidden, label 232.
+	_toolbar.tens.shown = _toolbar.units.shown = false;
+	_toolbar.digitsShown = false;
+	_toolbar.snackBox->gotoLabel(232);
+}
+
+void MmfwRoom::refreshToolbar() {
+	// 0x401D20: the slots emptied, then the items into them in order; the
+	// snack count from slot 0; the Diary while flag 4 is set.
+	if (!_toolbar.built)
+		return;
+	for (uint k = 0; k < 4; k++)
+		setSlot(k, kNoItem);
+	uint k = 0;
+	for (uint32 item : _state.set) {
+		if (k < 4)
+			setSlot(k, (int32)item);
+		else
+			warning("MMFW: %s: item %u is a fifth; the toolbar has four slots", _name.c_str(), item);
+		k++;
+	}
+	showDigits();
+	_toolbar.diary.shown = _toolbar.diary.surface && _state.flags[4] != 0;
+	buildRegions();
+}
+
+bool MmfwRoom::openToolbar(int callback) {
+	// 0x445270: only if it isn't moving; label 227, then the slide.
+	if (!_toolbar.built || _toolbar.sliding)
+		return false;
+	_toolbar.callback = callback;
+	_toolbar.van->gotoLabel(227);
+	_toolbar.sliding = true;
+	_toolbar.fromOpen = isToolbarOpen();
+	_toolbar.wrapped = false;
+	_toolbar.nextAt = 0; // its first tick an interval after the next update
+	return true;
+}
+
+bool MmfwRoom::shutToolbar() {
+	// 0x4452F0: as 0x445270 with nothing at the end.
+	return openToolbar(0);
+}
+
+void MmfwRoom::slideTick() {
+	// 0x444BF0, every +0x24 ms. From shut: +0x28 px a tick to 0, label 229
+	// when its left passes the screen's width less the distance (-120), 226
+	// at 0. From open: on to the right, off the screen; back at -640, label
+	// 229; on to its rest, 226 there.
+	Toolbar &tb = _toolbar;
+	const int32 width = 640;
+	int32 x = tb.x + tb.step;
+	bool done = false;
+	if (!tb.fromOpen) {
+		if (x >= 0) {
+			x = 0;
+			done = true;
+		} else if ((0 - tb.rest) - width <= x && !tb.wrapped) {
+			tb.van->gotoLabel(229);
+			tb.wrapped = true;
+		}
+	} else if (tb.x < tb.rest) {
+		if (x >= tb.rest) {
+			x = tb.rest;
+			done = true;
+		}
+	} else if (x >= width) {
+		if (!tb.wrapped) {
+			tb.van->gotoLabel(229);
+			tb.wrapped = true;
+		}
+		x = -width;
+	}
+	tb.x = x;
+	if (!done)
+		return;
+	tb.sliding = false;
+	tb.van->gotoLabel(226);
+	tb.wrapped = false;
+	const int callback = tb.fromOpen ? 0 : tb.callback;
+	tb.callback = 0;
+	debugC(1, kDebugScript, "room %s: the toolbar is %s", _name.c_str(), tb.fromOpen ? "shut" : "open");
+	if (callback == 1)
+		refreshToolbar();
+	else if (callback == 2)
+		hideDigits();
+	buildRegions();
+}
+
+bool MmfwRoom::toolbarBounds(int32 id, Common::Rect &out) const {
+	if (!_toolbar.built)
+		return false;
+	const Toolbar &tb = _toolbar;
+	const Common::Point o = barOrigin();
+	const auto picture = [&](const BarPicture &b) {
+		if (!b.shown || !b.surface)
+			return false;
+		out = Common::Rect(o.x + b.at.x, o.y + b.at.y, o.x + b.at.x + b.surface->w, o.y + b.at.y + b.surface->h);
+		return true;
+	};
+	bool any = false;
+	switch (id) {
+	case kIdMainMenu: any = picture(tb.mainMenu); break;
+	case kIdSuspects: any = picture(tb.suspects); break;
+	case kIdDiary: any = picture(tb.diary); break;
+	case kIdMysteryMachine: any = spritesBounds(*tb.van, o + tb.vanAt, out); break;
+	case kIdSnackBox: any = spritesBounds(*tb.snackBox, o + tb.snackAt, out); break;
+	case kIdScrappy: any = tb.scrappy && spritesBounds(*tb.scrappy->player, o + tb.scrappy->origin, out); break;
+	default:
+		// A slot: its item's picture, if it has one (Inferred: an empty slot isn't clicked).
+		if (id >= kIdSlot0 && id < kIdSlot0 + 4 && tb.slots[id - kIdSlot0].item != kNoItem)
+			any = picture(tb.slots[id - kIdSlot0].picture);
+		break;
+	}
+	if (!any)
+		return false;
+	out = out.findIntersectingRect(barClip());
+	return !out.isEmpty();
+}
+
+bool MmfwRoom::toolbarHit(int32 id, const Common::Point &p) const {
+	// A button's opaque pixels within the viewport (Inferred, as the room's).
+	const Toolbar &tb = _toolbar;
+	if (!barClip().contains(p))
+		return false;
+	const Common::Point o = barOrigin();
+	switch (id) {
+	case kIdMainMenu: return opaqueAt(*tb.mainMenu.surface, tb.mainMenu.blend, o + tb.mainMenu.at, p);
+	case kIdSuspects: return opaqueAt(*tb.suspects.surface, tb.suspects.blend, o + tb.suspects.at, p);
+	case kIdDiary: return tb.diary.shown && opaqueAt(*tb.diary.surface, tb.diary.blend, o + tb.diary.at, p);
+	case kIdMysteryMachine: return spriteHit(*tb.van, o + tb.vanAt, p);
+	case kIdSnackBox: return spriteHit(*tb.snackBox, o + tb.snackAt, p);
+	case kIdScrappy: return tb.scrappy && spriteHit(*tb.scrappy->player, o + tb.scrappy->origin, p);
+	default: {
+		const Slot &s = tb.slots[id - kIdSlot0];
+		return s.picture.shown && s.picture.surface && opaqueAt(*s.picture.surface, s.picture.blend, o + s.picture.at, p);
+	}
+	}
+}
+
+int32 MmfwRoom::getRegionHint(const Region &r) const {
+	switch (r.kind) {
+	case Region::kExit: return _exits[r.index].hint;
+	case Region::kAvatar: return _avatars[r.index]->hint;
+	case Region::kPicture: return _stills[r.index].hint;
+	default: return -1;
+	}
+}
+
+int MmfwRoom::takeUnbuiltScene() {
+	const int s = _unbuilt;
+	_unbuilt = -1;
+	return s;
+}
+
+Common::String MmfwRoom::describeRegion(int k) const {
+	// What region @p k is, as describeClick() gives it at a point of its own.
+	Common::Point q;
+	return k >= 0 && findPoint((uint)k, q) ? describeClick(q) : Common::String("the background");
+}
+
+Common::String MmfwRoom::scrappySays(int32 sound, uint32 now, const Common::String &what) {
+	// 0x43FFA0 -> 0x440000: his talking label (vtable +4, label 6), the room counted busy.
+	if (!_toolbar.scrappy)
+		return "Scrappy isn't placed, nothing";
+	Avatar &a = *_toolbar.scrappy;
+	MmfwScripts::Resource r;
+	r.value = (uint32)sound;
+	if (!sayAs(a, r, now, false, what))
+		return Common::String::format("%s can't say %s", a.name.c_str(), describeSound(sound).c_str());
+	return Common::String::format("%s says %s", a.name.c_str(), describeSound(sound).c_str());
+}
+
+void MmfwRoom::backToNormal(uint32 now) {
+	refreshToolbar();
+	enterNormal(now);
+}
+
+Common::String MmfwRoom::clickToolbar(int32 id, uint32 now) {
+	// The normal state's slot 13 (0x404020): 3 and 8 straight to the
+	// application (+0x6C, scenes 10 and 11); the rest through 0x43E820, the
+	// idle timer reset first, by the jump table at 0x43EC04.
+	if (id == kIdSuspects || id == kIdDiary) {
+		const int scene = id == kIdSuspects ? kSceneSuspects : kSceneDiary;
+		const char *what = id == kIdSuspects ? "Suspects and Clues" : "the Diary";
+		warning("%s: %s opens scene %d, which isn't built yet; the room stays (WP-159 D1)", _engine.getGameId().c_str(), what, scene);
+		_unbuilt = scene;
+		return Common::String::format("%s (ID %d): the application's +0x6C(%d): scene %d isn't built (D1), so a warning and the room stays", what, id,
+		                              scene, scene);
+	}
+	resetIdle(now);
+	switch (id) {
+	case kIdMainMenu: {
+		// Case 0 (0x43E9E6): the stage's sound (0x435140), then the leave state for scene 8.
+		leaveNormal();
+		const MmfwArchive *archive = nullptr;
+		const MmfwSounds *sounds = nullptr;
+		MmfwScripts::Resource r;
+		r.value = (uint32)_menuSound;
+		if (_menuSound != -1) {
+			archive = MmfwScripts::findResource(_engine.getResourceArchives(), r, false);
+			sounds = archive ? _engine.getSounds(archive) : nullptr;
+		}
+		if (!sounds || r.getMember() >= sounds->getCount()) {
+			_mode = kModeLeave;
+			_leaveScene = kSceneMainMenu;
+			return "the main menu (ID 0, 0x43E9E6): no sound; the leave state for scene 8";
+		}
+		const uint32 length = sounds->getLengthMs(r.getMember());
+		if (!_silent)
+			_engine.playSound(*sounds, r.getMember(), _effect);
+		_mode = kModeSound;
+		_soundUntil = now + length;
+		return Common::String::format("the main menu (ID 0, 0x43E9E6): the stage's sound %s, %u ms%s, then the leave state for scene 8",
+		                              describeSound(_menuSound).c_str(), length, _silent ? ", silently" : "");
+	}
+	case kIdScrappy:
+		// Case 1 (0x43EAD9): the help state (+0x1CC), its cursor mode 2.
+		leaveNormal();
+		_mode = kModeHelp;
+		return "Scrappy (ID 1, 0x43EAD9): the help state";
+	case kIdSnackBox: {
+		// Case 2 (0x43E856): a snack if slot 0 has one; else Scrappy's next no-snack line.
+		const uint32 snacks = _state.slots[0];
+		if (snacks > 0) {
+			leaveNormal();
+			_mode = kModeSnack;
+			hideDigits();
+			return Common::String::format("the snack box (ID 2, 0x43E856): slot 0 is %u: the snack state, the count hidden, label 232", snacks);
+		}
+		const Common::String who = "the snack box (ID 2, 0x43E856): slot 0 is 0: ";
+		if (_noSnackSounds.empty())
+			return who + "no lines, nothing";
+		const uint line = _noSnackNext >= _noSnackSounds.size() ? 0 : _noSnackNext;
+		const int32 sound = _noSnackSounds[line];
+		_noSnackNext = line + 1;
+		if (sound == -1)
+			return who + Common::String::format("line %u is -1, nothing", line);
+		if (anyTalking())
+			return who + Common::String::format("line %u, but someone is talking, nothing", line);
+		return who + Common::String::format("line %u: ", line) + scrappySays(sound, now, Common::String::format("the no-snack line %u", line));
+	}
+	case kIdMysteryMachine:
+		// Case 9 (0x43EB82): open if shut, else shut.
+		if (isToolbarOpen())
+			return shutToolbar() ? "the Mystery Machine (ID 9): open, so it shuts" : "the Mystery Machine (ID 9): moving, nothing";
+		return openToolbar(0) ? "the Mystery Machine (ID 9): shut, so it opens" : "the Mystery Machine (ID 9): moving, nothing";
+	default:
+		if (id >= kIdSlot0 && id < kIdSlot0 + 4)
+			return pickUp(id - kIdSlot0, now);
+		return Common::String::format("the toolbar's ID %d: nothing", id);
+	}
+}
+
+Common::String MmfwRoom::pickUp(uint k, uint32 now) {
+	// Cases 4 to 7 (0x43EE20): the slot's item as the cursor, the slot emptied, the inventory state.
+	const int32 item = _toolbar.slots[k].item;
+	if (item == kNoItem)
+		return Common::String::format("slot %u (ID %d): empty, nothing", k, k + kIdSlot0);
+	setSlot(k, kNoItem);
+	leaveNormal();
+	_mode = kModeInventory;
+	_held = item;
+	buildRegions();
+	return Common::String::format("slot %u (ID %d, 0x43EE20): item %d picked up, the slot emptied, the cursor %u", k, k + kIdSlot0, item,
+	                              kItemCursorBase + (uint32)item);
+}
+
+Common::String MmfwRoom::useItem(int k, uint32 now) {
+	// The inventory state (vtable 0x4793A0): an exit, avatar, picture or
+	// animation through the logic pool, context (1, kind, the item, ...);
+	// anything else, or no statement, slot 17.
+	const Common::String item = Common::String::format("item %d on ", _held);
+	if (k < 0)
+		return item + "the background: slot 17 (0x43F8C0): " + wrongItem(now);
+	const Region r = _regions[k];
+	int32 context[6] = { 1, 0, _held, 0, 0, 0 };
+	Common::String what;
+	switch (r.kind) {
+	case Region::kExit:
+		context[5] = _exits[r.index].scene;
+		what = Common::String::format("the exit to scene %d (0x43F600): pool (1, 0, %d, -, -, %d)", _exits[r.index].scene, _held, context[5]);
+		break;
+	case Region::kAvatar:
+		context[1] = 2;
+		context[3] = _avatars[r.index]->id;
+		what = Common::String::format("avatar %d %s (0x44DD40, 0x43F700): pool (1, 2, %d, %d, -, -)", context[3], _avatars[r.index]->name.c_str(), _held,
+		                              context[3]);
+		break;
+	case Region::kPicture:
+	case Region::kAnimation:
+		context[1] = 1;
+		context[4] = getRegionTarget(r);
+		what = Common::String::format("%s %d (0x43F7E0): pool (1, 1, %d, -, %d, -)", r.kind == Region::kPicture ? "picture" : "animation", context[4], _held,
+		                              context[4]);
+		break;
+	default:
+	{
+		// Named before slot 17 runs: its refresh rebuilds the regions.
+		const Common::String on = describeRegion(k);
+		return item + on + ": slot 17 (0x43F8C0): " + wrongItem(now);
+	}
+	}
+	Common::String statement;
+	const int32 id = queryPool(context, statement);
+	if (id < 0)
+		return item + what + ": none; slot 17 (0x43F8C0): " + wrongItem(now);
+	// The state's leave (slot 2): the refresh, the item back if still held.
+	refreshToolbar();
+	startSequence(id, now, false, -1);
+	return item + what + Common::String::format(": logic statement %s: sequence %d; the refresh", statement.c_str(), id);
+}
+
+Common::String MmfwRoom::wrongItem(uint32 now) {
+	// 0x43F8C0: no one talking, tag 12's next line (0x437FD0) and the normal
+	// state; else the line waits for the talking to end (+0x1F0). Then the
+	// refresh, which puts the item back.
+	refreshToolbar();
+	if (anyTalking()) {
+		_mode = kModeInvalidWait;
+		return "someone is talking, so the line waits (+0x1F0); the refresh";
+	}
+	const Common::String said = sayWrongLine(now);
+	enterNormal(now);
+	return said + "; the normal state, the refresh";
+}
+
+Common::String MmfwRoom::sayWrongLine(uint32 now) {
+	// 0x437FD0: tag 12's line at +0x130, said by the avatar with its ID; +0x130 on, in turn.
+	if (anyTalking() || _wrongSounds.empty())
+		return _wrongSounds.empty() ? "no wrong item lines (tag 12), nothing" : "someone is talking, nothing";
+	const uint line = _wrongNext;
+	_wrongNext = (_wrongNext + 1) % _wrongSounds.size();
+	const int k = findAvatar(_wrongAvatars[line]);
+	if (k < 0) {
+		warning("MMFW: %s: tag 12's line %u is avatar %d's, who isn't in the room; it isn't said", _name.c_str(), line, _wrongAvatars[line]);
+		return Common::String::format("tag 12's line %u: avatar %d isn't in the room, nothing", line, _wrongAvatars[line]);
+	}
+	return Common::String::format("tag 12's line %u: ", line) + sayLine(*_avatars[k], _wrongSounds[line], now);
+}
+
+Common::String MmfwRoom::clickSnack(int k, uint32 now) {
+	// The snack state (vtable 0x4787E8): Scooby (1) or Shaggy (4) eats it
+	// (0x43FA70); anything else is slot 17's wrong line.
+	if (k < 0)
+		return "a snack on the background: slot 17 (0x43F8C0): " + wrongItem(now);
+	const Region r = _regions[k];
+	if (r.kind != Region::kAvatar || (_avatars[r.index]->id != 1 && _avatars[r.index]->id != 4)) {
+		const Common::String on = r.kind == Region::kAvatar ? Common::String::format("avatar %d %s", _avatars[r.index]->id, _avatars[r.index]->name.c_str()) :
+		                          describeRegion(k);
+		return "a snack on " + on + ": slot 17 (0x43F8C0): " + wrongItem(now);
+	}
+	Avatar &a = *_avatars[r.index];
+	const Common::String who = Common::String::format("a snack on avatar %d %s (0x43FA70): ", a.id, a.name.c_str());
+	if (isBusy(a)) {
+		backToNormal(now);
+		return who + "busy, so nothing; the normal state, the refresh";
+	}
+	// 0x438120: label 199 (Inferred: from the rest label, as op 2's).
+	goLabel(a, a.restLabel);
+	goLabel(a, kSnackLabel);
+	// The room's +0x48 (0x44DEC0): flag 5; 0x438260: slot 0 less one, the toolbar shut.
+	_state.flags[5] = 1;
+	_state.slots[0] -= 1;
+	const bool shuts = shutToolbar();
+	// The pool, context (4, 3, ...): the rest of it isn't set (Inferred: 0).
+	const int32 context[6] = { 4, 3, 0, 0, 0, 0 };
+	Common::String statement, pool = "none";
+	const int32 id = queryPool(context, statement);
+	if (id >= 0) {
+		MmfwSequencePlayer silent;
+		const int object = findSequence(id);
+		pool = Common::String::format("logic statement %s: sequence %d, silently", statement.c_str(), id);
+		if (object >= 0 && silent.start(*_scripts, object, true))
+			silent.run(*this, now);
+	}
+	backToNormal(now);
+	return who + Common::String::format("label %d; flag 5 set, slot 0 now %u, the toolbar %s; pool (4, 3, -, -, -, -): %s; the normal state, the refresh",
+	                                    kSnackLabel, _state.slots[0], shuts ? "shuts" : "is moving", pool.c_str());
+}
+
+Common::String MmfwRoom::clickHelp(int k, uint32 now) {
+	// The help state (vtable 0x478740): an exit's, avatar's or still
+	// picture's hint said by Scrappy; then the normal state (+0x44).
+	Common::String did;
+	if (k < 0) {
+		did = "help on the background: nothing";
+	} else {
+		const Region r = _regions[k];
+		switch (r.kind) {
+		case Region::kExit: {
+			// 0x43F120: if no one talks, the hint, unchecked.
+			const int32 hint = _exits[r.index].hint;
+			did = Common::String::format("help on the exit to scene %d (0x43F120): ", _exits[r.index].scene);
+			did += anyTalking() ? Common::String("someone is talking, nothing") : scrappySays(hint, now, Common::String::format("the exit to scene %d's hint", _exits[r.index].scene));
+			break;
+		}
+		case Region::kAvatar: {
+			// 0x43F2A0: its tag 7, unless -1.
+			const Avatar &a = *_avatars[r.index];
+			did = Common::String::format("help on avatar %d %s (0x43F2A0): ", a.id, a.name.c_str());
+			did += a.hint == -1 ? Common::String("no hint, nothing") : scrappySays(a.hint, now, a.name + "'s hint (tag 7)");
+			break;
+		}
+		case Region::kPicture: {
+			// 0x43F440: a still picture's hint (0x437CD0), unless -1.
+			const int32 hint = _stills[r.index].hint;
+			did = Common::String::format("help on picture %d (0x43F440): ", _stills[r.index].id);
+			did += hint == -1 ? Common::String("no hint, nothing") : scrappySays(hint, now, Common::String::format("picture %d's hint", _stills[r.index].id));
+			break;
+		}
+		default:
+			did = "help on " + describeRegion(k) + ": nothing";
+			break;
+		}
+	}
+	enterNormal(now);
+	return did + "; the normal state";
 }
 
 } // End of namespace Terraglyph
