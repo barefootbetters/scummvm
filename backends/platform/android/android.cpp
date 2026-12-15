@@ -428,9 +428,8 @@ void OSystem_Android::initBackend() {
 	//       is the one returned by getDefaultStretchMode() (backends/graphics/opengl-graphics.cpp)
 	//       which currently is STRETCH_FIT
 
-	if (!ConfMan.hasKey("autosave_period")) {
-		ConfMan.setInt("autosave_period", 0);
-	}
+	// autosave_period is left to the defaults above, so that a packaged app's
+	// tvapp.ini can turn autosaves on. Storing the 0 here would hide that.
 
 	// The swap_menu_and_back is a deprecated configuration key
 	// It is no longer relevant, after introducing the keymapper functionality

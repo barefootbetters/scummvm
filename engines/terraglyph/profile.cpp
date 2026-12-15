@@ -155,8 +155,12 @@ bool TerraglyphEngine::canSaveGameStateCurrently(Common::U32String *msg) {
 
 bool TerraglyphEngine::canSaveAutosaveCurrently() {
 	// ScummVM autosaves before every load; from Sign In that would put a
-	// blank new game over the last autosave.
-	return canSaveGameStateCurrently() && !isMenuRoom(_currentRoom->getName());
+	// blank new game over the last autosave. So would the title screen, which
+	// isn't a menu room: a save picked in the launcher loads from there.
+	if (!canSaveGameStateCurrently())
+		return false;
+	const Common::String &room = _currentRoom->getName();
+	return !isMenuRoom(room) && room != "ROOM_Title_Screen";
 }
 
 bool TerraglyphEngine::canLoadGameStateCurrently(Common::U32String *msg) {
