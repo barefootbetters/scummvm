@@ -72,6 +72,14 @@ uint checkRoomObjects(const MmfwScripts &scripts, const TerraglyphEngine &engine
  */
 uint checkClickObjects(const MmfwScripts &scripts, const TerraglyphEngine &engine);
 
+/**
+ * Check the toolbar's objects (WP-159) and log at resource level 3, after
+ * WP-158's lines: one line for each object of the toolbar's types as the
+ * probe's toolbar CSV gives it, and a summary. An item's cursor (0x8A + its
+ * number) must be in the application's cursor set. Returns how many failed.
+ */
+uint checkToolbarObjects(const MmfwScripts &scripts, const TerraglyphEngine &engine);
+
 /** Whether @p type is one of the rooms' 17 types */
 bool isRoomType(const Common::String &type);
 /** A record of a room type as the probe's -Name prints it, or "FAIL: " and what is wrong */
@@ -97,8 +105,32 @@ public:
 	/** The Game Center's scene, whose exits have the Scooby Snack rule (0x44DCB0) */
 	static const int kGameCenterScene = 12;
 
-	/** The room's states (WP-158): at rest, playing a sequence, leaving */
-	enum Mode { kModeNormal, kModeSequence, kModeLeave };
+	/** The toolbar's button IDs (0x442F00 and the other builders, WP-159) */
+	enum ToolbarId {
+		kIdMainMenu = 0, kIdScrappy = 1, kIdSnackBox = 2, kIdSuspects = 3, kIdSlot0 = 4, kIdDiary = 8, kIdMysteryMachine = 9
+	};
+	/** A slot with no item (0x443E50) */
+	static const int32 kNoItem = 12;
+	/** The cursors: an item's is 0x8A + its number (0x43EE20); a snack's (0x43FA10); help's (0x434370) */
+	static const uint32 kItemCursorBase = 0x8A;
+	static const uint32 kSnackCursor = 150;
+	static const uint32 kHelpCursor = 160;
+	static const uint32 kHelpCursorNone = 101;
+	/** The toolbar's buttons' cursor (0x9F, each builder) */
+	static const uint32 kButtonCursor = 159;
+	/** Scenes 10 and 11, Suspects and Clues and the Diary (0x403D30), and 8, the main menu */
+	static const int kSceneSuspects = 10;
+	static const int kSceneDiary = 11;
+	static const int kSceneMainMenu = 8;
+	/** The label a snack is eaten at (0x43FA70) */
+	static const int16 kSnackLabel = 199;
+
+	/**
+	 * The room's states (WP-158): at rest, playing a sequence, leaving.
+	 * WP-159: an item held, a snack held, Scrappy's help, a wrong item's line
+	 * waiting for the talking to end (+0x1F0), and the main menu's sound.
+	 */
+	enum Mode { kModeNormal, kModeSequence, kModeLeave, kModeInventory, kModeSnack, kModeHelp, kModeInvalidWait, kModeSound };
 
 	struct Avatar {
 		int object = -1;
@@ -128,6 +160,7 @@ public:
 		bool keyHeld = false;
 		bool keyedClass = false; // its rest label fires key 1 (Inferred: Scooby's class)
 		bool keyedBusy = false;  // that class's +0x50
+		int32 hint = -1; // its tag 7: Scrappy's hint, a sound (WP-159)
 		MmfwScripts::Resource line = { 0xFFFFFFFF };
 		Audio::SoundHandle voice;
 		Common::Array<byte> lip;
@@ -139,8 +172,8 @@ public:
 	};
 
 	struct Region {
-		enum Kind { kAvatar, kClickable, kExit, kPicture, kAnimation } kind;
-		int index;           // into the avatars, clickables, exits, still pictures or animations
+		enum Kind { kAvatar, kClickable, kExit, kPicture, kAnimation, kToolbar } kind;
+		int index;           // into the avatars, clickables, exits, still pictures or animations; a toolbar button's ID
 		Common::Rect rect;
 		int layer;
 		uint32 cursor;
@@ -189,6 +222,8 @@ public:
 	bool isQuiet() const;
 	/** What keeps it from being quiet */
 	Common::String describeUnquiet() const;
+	/** The scene a button sent the player to that isn't built (D1), since the last call; else -1 */
+	int takeUnbuiltScene();
 	/** The scene an exit leaves for, once the room is in the leave state; else -1 */
 	int getLeaveScene() const { return _mode == kModeLeave ? _leaveScene : -1; }
 	/** When the idle timer's next tick is due, or 0 if it isn't running */
@@ -204,6 +239,27 @@ public:
 	uint getClickableCount() const { return _clickables.size(); }
 	/** Clickable @p index's animation's label now */
 	int16 getClickableLabel(uint index) const { return _clickables[index].player->getLabel(); }
+
+	// WP-159: the toolbar.
+	bool hasToolbar() const { return _toolbar.built; }
+	/** Whether it is open (0x445260: its viewport at 0) */
+	bool isToolbarOpen() const { return _toolbar.built && _toolbar.x == 0; }
+	bool isToolbarMoving() const { return _toolbar.sliding; }
+	/** The viewport's left now: 0 open, its rest (-520) shut */
+	int32 getToolbarX() const { return _toolbar.x; }
+	/** The item in slot @p k, or kNoItem */
+	int32 getSlotItem(uint k) const { return k < 4 ? _toolbar.slots[k].item : kNoItem; }
+	bool isSnackCountShown() const { return _toolbar.digitsShown; }
+	uint32 getSnackCount() const { return _toolbar.count; }
+	bool isDiaryShown() const { return _toolbar.diary.shown; }
+	/** The item held as the cursor, or -1 */
+	int32 getHeldItem() const { return _mode == kModeInventory ? _held : -1; }
+	/** Scrappy, if the toolbar has him */
+	const Avatar *getScrappy() const { return _toolbar.scrappy.get(); }
+	/** The refresh (0x401D20): the slots, the snack count and the Diary */
+	void refreshToolbar();
+	/** A region's hint, for help: an exit's, an avatar's, a still picture's; -1 for none */
+	int32 getRegionHint(const Region &r) const;
 
 	void compose(Graphics::ManagedSurface &frame) const;
 	/** The region under @p p, topmost first, or -1 */
@@ -259,6 +315,9 @@ public:
 	MmfwGameState &getGameState() override { return _state; }
 	Common::String giveItem(int32 item) override;
 	bool showObject(int32 id, bool show) override;
+	Common::String takeItem(int32 item) override;
+	Common::String showSnackBox() override;
+	Common::String showDiary() override;
 
 private:
 	struct Still {
@@ -269,6 +328,7 @@ private:
 		bool blend;
 		uint32 cursor;
 		bool shown = true;
+		int32 hint = -1; // its second value, Scrappy's hint: a sound (WP-159)
 	};
 	struct Placed {
 		int32 id;
@@ -284,6 +344,48 @@ private:
 		Common::Rect rect;
 		int layer;
 		uint32 cursor;
+		int32 hint; // its fifth field, Scrappy's hint: a sound (WP-159)
+	};
+	/** A picture in the toolbar, at a place in the bar */
+	struct BarPicture {
+		Common::SharedPtr<Graphics::ManagedSurface> surface;
+		bool blend = false;
+		Common::Point at;
+		int layer = 0;
+		bool shown = true;
+	};
+	struct Slot {
+		BarPicture print;   // the fingerprint: dim, or the thumb's under an item
+		BarPicture picture; // the item's
+		int32 item = kNoItem;
+	};
+	/** The toolbar (ToolbarMolecule, 0x444EF0) and what it holds */
+	struct Toolbar {
+		bool built = false;
+		Common::String name;
+		Common::Rect rect;          // its viewport, open (ToolbarData)
+		int32 rest = 0;             // the viewport's left, shut (ToolbarData +8)
+		uint32 interval = 30;       // the slide's tick (+0xC)
+		int32 step = 15;            // its step (+0x10)
+		int32 x = 0;                // the viewport's left now
+		bool sliding = false;       // +0x58's +0x10
+		bool fromOpen = false;      // +0x20: it was open as the slide began
+		bool wrapped = false;       // +0x38: label 229 played
+		uint32 nextAt = 0;
+		int callback = 0;           // at an opening's end: 1 the refresh, 2 the snack box's digits hidden
+		BarPicture mainMenu, suspects, diary;
+		Common::SharedPtr<Graphics::ManagedSurface> dim, thumb;
+		bool dimBlend = false, thumbBlend = false;
+		Slot slots[4];
+		Common::HashMap<int32, BarPicture> items; // by number
+		Common::SharedPtr<MmfwAnimPlayer> van, snackBox;
+		Common::Point vanAt, snackAt;
+		Common::Array<BarPicture> digits;
+		Common::Point digitsAt;     // tag 7, from the snack box's place
+		bool digitsShown = false;
+		uint32 count = 0;
+		BarPicture tens, units;
+		Common::SharedPtr<Avatar> scrappy;
 	};
 
 	int32 findTagged(uint16 tag) const;
@@ -324,6 +426,46 @@ private:
 	/** An exit's sequence from the exit set (tag 5) and the first-time exit set (tag 22), as 0x437AC0 chooses it; -1 for none */
 	int32 chooseExit(int scene, Common::String &chose);
 	Common::String describeSound(int32 value) const;
+
+	// WP-159: the toolbar, its buttons and the states.
+	/** An avatar from an AvatarInstance record; null, with @p wrong set, if it can't run */
+	Common::SharedPtr<Avatar> loadAvatar(const byte *instance, Common::String &wrong);
+	bool loadToolbar(int32 value, Common::String &wrong);
+	bool loadBarPicture(uint32 picture, const Common::Point &at, int layer, BarPicture &out, Common::String &wrong);
+	void readApplicationData();
+	/** Every avatar: the gang, then Scrappy */
+	Common::Array<Avatar *> allAvatars() const;
+	/** @p a says @p sound (0x4416C0); @p fromSequence if a sequence's op 0 said it */
+	bool sayAs(Avatar &a, MmfwScripts::Resource sound, uint32 now, bool fromSequence, const Common::String &who);
+	/** The toolbar's place on the screen, and its viewport there */
+	Common::Point barOrigin() const { return Common::Point(_toolbar.x, _toolbar.rect.top); }
+	Common::Rect barClip() const;
+	void setSlot(uint k, int32 item);
+	void showDigits();
+	void hideDigits();
+	/** 0x445270: open, if it isn't moving; @p callback at the end */
+	bool openToolbar(int callback);
+	/** 0x4452F0: shut, if it isn't moving */
+	bool shutToolbar();
+	void slideTick();
+	bool toolbarHit(int32 id, const Common::Point &p) const;
+	bool toolbarBounds(int32 id, Common::Rect &out) const;
+	bool isHeld(int32 item) const;
+	Common::String clickToolbar(int32 id, uint32 now);
+	Common::String pickUp(uint slot, uint32 now);
+	/** A held item on what region @p k names (0x43F600, 0x43F700, 0x43F7E0), else slot 17 */
+	Common::String useItem(int k, uint32 now);
+	/** Slot 17 (0x43F8C0): tag 12's next line, or after the talking (+0x1F0); then the normal state and the refresh */
+	Common::String wrongItem(uint32 now);
+	/** 0x437FD0: tag 12's next line */
+	Common::String sayWrongLine(uint32 now);
+	Common::String clickSnack(int k, uint32 now);
+	Common::String clickHelp(int k, uint32 now);
+	/** Scrappy says @p sound (0x43FFA0) */
+	Common::String scrappySays(int32 sound, uint32 now, const Common::String &what);
+	Common::String describeRegion(int k) const;
+	/** The inventory or snack state's leave (its slot 2): the refresh, then the normal state */
+	void backToNormal(uint32 now);
 
 	TerraglyphEngine &_engine;
 	MmfwGameState &_state;
@@ -366,6 +508,18 @@ private:
 	uint _idleTick = 0;                        // ticks so far, for the log
 	Common::Array<Common::String> _idleTicks;
 	Common::Array<Common::String> _started;
+
+	// WP-159
+	Toolbar _toolbar;
+	int32 _held = -1;                          // the inventory state's +0x18
+	int32 _menuSound = -1;                     // the stage's +0x500 (theCommonApplicationData +0x10)
+	Common::Array<int32> _noSnackSounds;       // the stage's +0x4DC
+	uint _noSnackNext = 0;
+	Common::Array<int32> _wrongAvatars, _wrongSounds; // tag 12 (+0xFC)
+	uint _wrongNext = 0;                       // +0x130
+	uint32 _soundUntil = 0;                    // the main menu's sound's end
+	Audio::SoundHandle _effect;
+	int _unbuilt = -1;
 };
 
 } // End of namespace Terraglyph
