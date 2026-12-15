@@ -2663,6 +2663,7 @@ bool MmfwRoom::loadToolbar(int32 value, Common::String &wrong) {
 			} else {
 				tb.snackBox = player;
 				tb.snackAt = at;
+				tb.snackLayer = u16At(sc.getRecord(o, 0), 8);
 				// 0x442490 registers 0x4428E0 under key 0: the end of
 				// label 232's shake brings the box back (WP-159).
 				tb.snackBox->registerKey(0);
@@ -2812,8 +2813,9 @@ void MmfwRoom::showDigits() {
 	const Common::Point centre = tb.snackAt + tb.digitsAt;
 	tb.tens.at = Common::Point(centre.x - (w1 + w2) / 2, centre.y);
 	tb.units.at = Common::Point(tb.tens.at.x + w1, centre.y);
-	// Over the snack box (Inferred: its children, one layer up).
-	tb.tens.layer = tb.units.layer = 202;
+	// Ten layers above the snack box's own (0x442490: 0x406270 + 10), so over
+	// its picture, which its steps put two above.
+	tb.tens.layer = tb.units.layer = tb.snackLayer + 10;
 	tb.tens.shown = tb.units.shown = true;
 	tb.digitsShown = tb.digitsSet = true;
 }

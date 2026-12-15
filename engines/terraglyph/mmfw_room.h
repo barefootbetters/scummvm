@@ -382,6 +382,7 @@ private:
 		Common::HashMap<int32, BarPicture> items; // by number
 		Common::SharedPtr<MmfwAnimPlayer> van, snackBox;
 		Common::Point vanAt, snackAt;
+		int snackLayer = 0;
 		Common::Array<BarPicture> digits;
 		Common::Point digitsAt;     // tag 7, from the snack box's place
 		bool digitsShown = false;

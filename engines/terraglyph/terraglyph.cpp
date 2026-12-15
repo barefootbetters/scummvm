@@ -3029,6 +3029,16 @@ void TerraglyphEngine::runToolbarCheck() {
 	debugC(3, kDebugGraphics, "toolbar pass: slot 0 set to 2: the count %s %u, screen md5 %s", room.isSnackCountShown() ? "shown," : "hidden,",
 	       room.getSnackCount(), screen(room).c_str());
 	expect(room.isSnackCountShown() && room.getSnackCount() == 2, "the snack box doesn't show 2");
+	// The count on the screen, not only its flag: another count, with nothing
+	// else moved, has to change the picture.
+	const Common::String with2 = screen(room);
+	_gameState.slots[0] = 1;
+	room.refreshToolbar();
+	const Common::String with1 = screen(room);
+	expect(with1 != with2, "the snack count isn't drawn: 1 and 2 give the same screen");
+	_gameState.slots[0] = 2;
+	room.refreshToolbar();
+	expect(screen(room) == with2, "the snack count 2 doesn't draw as before");
 	const Common::String snack1 = button(room, MmfwRoom::kIdSnackBox, "the snack box");
 	expect(snack1.contains("the snack state") && room.getCursorAt(Common::Point(320, 240)) == 150, "the snack box didn't start the snack state, cursor 150");
 	const Common::String toFred = clickOn(room, MmfwRoom::Region::kAvatar, fred, "a snack on Fred");
@@ -3039,6 +3049,14 @@ void TerraglyphEngine::runToolbarCheck() {
 	expect(snack2.contains("the snack state"), "the snack box didn't start the snack state again");
 	const Common::String toScooby = clickOn(room, MmfwRoom::Region::kAvatar, scooby, "a snack on Scooby");
 	expect(toScooby.contains("label 199") && _gameState.flags[5] == 1 && _gameState.slots[0] == 1, "Scooby didn't eat the snack");
+	// His eating on the screen: label 199 still runs 600 ms on, of its 1245.
+	for (uint32 until = now + 600; now < until;) {
+		now += 10;
+		room.update(now);
+	}
+	const int16 eating = room.getAvatar(scooby).player->getLabel();
+	debugC(3, kDebugGraphics, "toolbar pass: 600 ms after the snack Scooby runs label %d, screen md5 %s", eating, screen(room).c_str());
+	expect(eating == 199, "Scooby doesn't run label 199 600 ms after the snack");
 	settle(room, "a snack on Scooby");
 	expect(!room.isToolbarOpen(), "the toolbar didn't shut after the snack");
 	// Op 10 (0x402270) with the toolbar open, as the Scooby Snack lines end:
