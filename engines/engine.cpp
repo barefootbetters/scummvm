@@ -1052,8 +1052,11 @@ void Engine::flipMute() {
 }
 
 Common::Error Engine::loadGameState(int slot) {
-	// In case autosaves are on, do a save first before loading the new save
-	saveAutosaveIfEnabled();
+	// In case autosaves are on, do a save first before loading the new save.
+	// Not when the autosave is the one being loaded: it would be overwritten
+	// with the current game.
+	if (slot != getAutosaveSlot())
+		saveAutosaveIfEnabled();
 
 	Common::InSaveFile *saveFile = _saveFileMan->openForLoading(getSaveStateName(slot));
 
