@@ -1271,26 +1271,43 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 			// HD sprites over it, in drawing order: where the sprite shows and differs from the
 			// room (where it copies the scenery, the room's image is better), and its smoothed edge
 			// beside such pixels. A sprite pixel something else covers is skipped.
+			// A repainted frame can be empty where the original had a pixel, and then what it hides
+			// shows: the sprites from base to top, and under is the pixel behind repainted ones.
+			int top = -1, base = -1;
+			uint8 under = idx;
+			for (int n = (int)nSpr - 1; sprites && n >= 0; n--) {
+				const uint8 own = _hdSprites[n].at(xx, yy);
+				if (!own || (top < 0 && own != idx))
+					continue;
+				if (top < 0)
+					top = n;
+				base = n;
+				under = own;
+				if (!_hdSprites[n].colour)
+					break;
+				under = srcIdx;
+			}
 			for (uint n = 0; sprites && n < nSpr; n++) {
 				const HdSprite &p = _hdSprites[n];
+				// the pixel this sprite's own is held against to tell whether it shows
+				const uint8 mine = p.at(xx, yy);
+				const uint8 seen = (int)n > top ? idx : (mine && (int)n >= base) ? mine : under;
 				if (p.painted) {
 					// drawn where this sprite or the room shows; see-through where it changes nothing
-					const uint8 drawn = p.at(xx, yy);
-					if (p.artCovers(xx, yy) && (drawn ? drawn : srcIdx) == idx)
-						drawPatch(p, xx, idx, sy, rgb);
+					if (p.artCovers(xx, yy) && (mine ? mine : srcIdx) == seen)
+						drawPatch(p, xx, seen, sy, rgb);
 					continue;
 				}
 				if (!p.covers(xx, yy))
 					continue;
-				const uint8 own = p.pixels[(yy - p.y) * p.w + (xx - p.x)];
 				if (p.colour) {
 					// a repainted frame has its own outline: drawn over its whole box where it or
 					// the room shows, not where something else covers its own pixels
-					if (!own || own == idx)
+					if (!mine || mine == seen)
 						drawArt(p, xx, yy, qy, rgb);
 					continue;
 				}
-				if (own ? (own != idx || own == srcIdx)
+				if (mine ? (mine != seen || mine == srcIdx)
 				        : !(differs(p, xx - 1, yy) || differs(p, xx + 1, yy) || differs(p, xx, yy - 1) || differs(p, xx, yy + 1)))
 					continue;
 				drawArt(p, xx, yy, qy, rgb);
@@ -2134,8 +2151,11 @@ void Screen::drawSprite(uint8 *spriteInfo, Compact *sprCompact) {
 		hdRecordSprite(spriteInfo, sprCompact);
 	for (uint16 cnty = 0; cnty < _sprHeight; cnty++) {
 		for (uint16 cntx = 0; cntx < _sprWidth; cntx++)
-			if (spriteData[cntx + _maskX1])
+			if (spriteData[cntx + _maskX1]) {
 				screenPtr[cntx] = spriteData[cntx + _maskX1];
+				// it now stands in front of the foreground that covered a sprite behind it
+				_hdFg[screenPtr + cntx - _currentScreen] = 0;
+			}
 		spriteData += _sprWidth + _maskX2 + _maskX1;
 		screenPtr += GAME_SCREEN_WIDTH;
 	}
