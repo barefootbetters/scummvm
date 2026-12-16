@@ -157,6 +157,25 @@ Common::KeymapArray SkyMetaEngine::initKeymaps(const char *target) const {
 		remoteKeymap->addAction(act);
 
 		keymaps.push_back(remoteKeymap);
+
+		// While there are lines to choose from, up and down step from one to
+		// the next. The rest of the time they move the pointer.
+		Keymap *choiceKeymap = new Keymap(Keymap::kKeymapTypeGame, SkyEngine::choiceKeymapId, "Beneath a Steel Sky - Choosing what to say");
+		choiceKeymap->setEnabled(false);
+
+		act = new Action("CHOICEUP", _("Previous choice"));
+		act->setCustomEngineActionEvent(kSkyActionPreviousChoice);
+		act->addDefaultInputMapping("JOY_UP");
+		act->addDefaultInputMapping("UP");
+		choiceKeymap->addAction(act);
+
+		act = new Action("CHOICEDOWN", _("Next choice"));
+		act->setCustomEngineActionEvent(kSkyActionNextChoice);
+		act->addDefaultInputMapping("JOY_DOWN");
+		act->addDefaultInputMapping("DOWN");
+		choiceKeymap->addAction(act);
+
+		keymaps.push_back(choiceKeymap);
 	}
 
 	return keymaps;

@@ -39,6 +39,7 @@ namespace Sky {
 #define MICE_FILE	60300
 #define NO_MAIN_OBJECTS	24
 #define NO_LINC_OBJECTS	21
+#define NO_TEXT_ITEMS	10
 
 uint32 Mouse::_mouseMainObjects[24] = {
 	65,
@@ -234,6 +235,54 @@ void Mouse::waitMouseNotPressed(int minDelay) {
 		_system->updateScreen();
 		_system->delayMillis(20);
 	}
+}
+
+bool Mouse::isChoosing() {
+	// SF_CHOOSING won't do: fnChooser leaves it set when there's nothing to choose
+	return !SkyEngine::isIbass() && _skyCompact->fetchCpt(CPT_FOSTER)->logic == L_CHOOSE;
+}
+
+// Put the pointer on the next or previous line of those fnChooser put up.
+// mouseEngine() then highlights it, and a click picks it.
+bool Mouse::stepChoice(bool next) {
+	Compact *first = nullptr, *last = nullptr, *before = nullptr, *after = nullptr;
+	bool found = false;
+
+	// fnChooser takes the free text items in order, so this goes down the screen
+	for (int i = 0; i < NO_TEXT_ITEMS; i++) {
+		Compact *item = _skyCompact->fetchCpt(FIRST_TEXT_COMPACT + i);
+		if (!(item->status & ST_MOUSE))
+			continue;
+
+		if (!first)
+			first = item;
+		if (found && !after)
+			after = item;
+		if (Logic::_scriptVariables[SPECIAL_ITEM] == (uint32)(FIRST_TEXT_COMPACT + i)) {
+			found = true;
+			before = last;
+		}
+		last = item;
+	}
+
+	// With the pointer on none of them, down starts at the top and up at the
+	// bottom. At either end, stay.
+	Compact *target = next ? (found ? after : first) : (found ? before : last);
+	if (!target)
+		return false;
+
+	const int left = target->xcood + (int16)target->mouseRelX - TOP_LEFT_X;
+	const int top = target->ycood + (int16)target->mouseRelY - TOP_LEFT_Y;
+	_mouseX = CLIP<int>(_mouseX, MAX(left, 0), MIN<int>(left + target->mouseSizeX, GAME_SCREEN_WIDTH - 1));
+	_mouseY = CLIP<int>(top + target->mouseSizeY / 2, 0, GAME_SCREEN_HEIGHT - 1);
+
+	// The event is for the event manager: it gives a click its position
+	Common::Event event;
+	event.type = Common::EVENT_MOUSEMOVE;
+	event.mouse = SkyEngine::toScreenCoords(Common::Point(_mouseX, _mouseY));
+	_system->warpMouse(event.mouse.x, event.mouse.y);
+	_system->getEventManager()->pushEvent(event);
+	return true;
 }
 
 void Mouse::spriteMouse(uint16 frameNum, uint8 mouseX, uint8 mouseY) {
