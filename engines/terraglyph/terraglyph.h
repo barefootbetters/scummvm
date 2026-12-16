@@ -38,7 +38,7 @@
 #include "graphics/surface.h"
 
 #include "terraglyph/detection.h"
-#include "terraglyph/mmfw_mystery.h"
+#include "terraglyph/mmfw/mystery.h"
 
 namespace Common {
 struct Event;
