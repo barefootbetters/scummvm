@@ -322,6 +322,13 @@ private:
 	Common::HashMap<uint32, Common::Array<Common::Point> > _hdPlaces; // (room << 16) | sprite file -> its patches' places
 	Common::Array<Graphics::Surface *> _hdSprArt;              // owns the art in _hdSprCache
 	uint8 _hdFg[GAME_SCREEN_WIDTH * GAME_SCREEN_HEIGHT]; // 1 where a foreground layer covers a sprite
+	uint8 _hdFgBehind[GAME_SCREEN_WIDTH * GAME_SCREEN_HEIGHT]; // the pixel it covers there
+	// hd/fg/<room file>.png: how much of each HD pixel the foreground covers, as painted. The layers
+	// are cut out in game pixels, and the painted things in them don't keep to those
+	// (foreground.py writes them). Without one, the layers' own pixels are the cut-out
+	uint8 *_hdCut;                      // at screen rows, one byte per pixel, or null
+	uint8 _hdCutKind[GAME_SCREEN_WIDTH * GAME_SCREEN_HEIGHT]; // per game pixel: 0 clear, 1 partly, 2 covered
+	void hdLoadCut(uint32 fileNr);
 	bool _hdSprOn;
 	void hdRecordSprite(const uint8 *spriteInfo, const Compact *sprCompact);
 	void hdDropSprites(bool keepShown = false);

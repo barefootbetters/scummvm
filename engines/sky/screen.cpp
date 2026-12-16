@@ -195,6 +195,7 @@ Screen::Screen(OSystem *pSystem, Disk *pDisk, SkyCompact *skyCompact) {
 
 	_hdItem = 0;
 	_hdRgb = nullptr;
+	_hdCut = nullptr;
 	_hdStill = nullptr;
 	_hdClean = nullptr;
 	_hdSeqFile = 0;
@@ -302,6 +303,7 @@ Screen::~Screen() {
 	_hdSlideOld.free();
 	_hdSlideNew.free();
 	free(_hdRgb);
+	free(_hdCut);
 	free(_hdStill);
 	free(_hdClean);
 	free(_hdSeqRgb);
@@ -359,6 +361,8 @@ void Screen::hdSyncCursorPalette() {
 void Screen::hdDropImage() {
 	free(_hdRgb);
 	_hdRgb = nullptr;
+	free(_hdCut);
+	_hdCut = nullptr;
 	free(_hdStill);
 	_hdStill = nullptr;
 	free(_hdClean);
@@ -767,6 +771,41 @@ void Screen::hdSyncBackground() {
 		warning("Sky HD: hd/%u.png is %d game rows, a room needs %d", fileNr, _hdRows, GAME_SCREEN_HEIGHT);
 		hdDropImage();
 	}
+	if (_hdRgb && _hdSprOn)
+		hdLoadCut(fileNr);
+}
+
+void Screen::hdLoadCut(uint32 fileNr) {
+	Graphics::Surface *cut = hdLoadArt("fg", Common::String::format("%u", fileNr));
+	if (!cut)
+		return;
+	const int s = SkyEngine::kHdScale;
+	const int w = GAME_SCREEN_WIDTH * s;
+	if (cut->w == w && cut->h == GAME_SCREEN_HEIGHT * s) {
+		// its rows go where the room image's do
+		uint8 *rows = hdResample(*cut, 0, GAME_SCREEN_HEIGHT);
+		const int size = w * SkyEngine::hdRow(GAME_SCREEN_HEIGHT);
+		_hdCut = (uint8 *)malloc(size);
+		for (int i = 0; i < size; i++)
+			_hdCut[i] = rows[i * 3];
+		free(rows);
+		for (int yy = 0; yy < GAME_SCREEN_HEIGHT; yy++)
+			for (int xx = 0; xx < GAME_SCREEN_WIDTH; xx++) {
+				uint8 lo = 255, hi = 0;
+				for (int sy = SkyEngine::hdRow(yy); sy < SkyEngine::hdRow(yy + 1); sy++)
+					for (int i = 0; i < s; i++) {
+						const uint8 v = _hdCut[sy * w + xx * s + i];
+						lo = MIN(lo, v);
+						hi = MAX(hi, v);
+					}
+				_hdCutKind[yy * GAME_SCREEN_WIDTH + xx] = !hi ? 0 : lo < 255 ? 1 : 2;
+			}
+		debug(1, "Sky HD: hd/fg/%u.png", fileNr);
+	} else {
+		warning("Sky HD: hd/fg/%u.png is %dx%d, expected %dx%d", fileNr, cut->w, cut->h, w, GAME_SCREEN_HEIGHT * s);
+	}
+	cut->free();
+	delete cut;
 }
 
 void Screen::hdLoadStill(uint16 fileNr) {
@@ -1094,6 +1133,23 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 		return n && n != l0At(gx, gy);
 	};
 
+	// a foreground layer covers a sprite within the two game pixels a painted edge may stray
+	auto besideFg = [&](int gx, int gy) {
+		for (int yy = MAX(0, gy - 2); yy <= MIN(GAME_SCREEN_HEIGHT - 1, gy + 2); yy++)
+			for (int xx = MAX(0, gx - 2); xx <= MIN(GAME_SCREEN_WIDTH - 1, gx + 2); xx++)
+				if (_hdFg[yy * GAME_SCREEN_WIDTH + xx])
+					return true;
+		return false;
+	};
+	// the room image over one game pixel's worth of the screen row, under the current palette
+	auto roomArt = [&](const uint8 *src, uint8 index, int rgb[][3]) {
+		const uint8 *a = _hdPalA + index * 3, *b = _palette + index * 3;
+		const int32 k = _hdK[index];
+		for (int i = 0; i < s; i++, src += 3)
+			for (int c = 0; c < 3; c++)
+				rgb[i][c] = _hdIdentity ? src[c] : CLIP(b[c] + (((src[c] - a[c]) * k) >> 8), 0, 255);
+	};
+
 	const bool panel = !useHd && _hdSprOn && !_hdPanelSprites.empty();
 	const bool introText = still && _hdSprOn && !_hdIntroText.empty();
 	// a piece that shows in the frame here, so not one that was drawn over or taken away since
@@ -1173,7 +1229,7 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 		// this screen row in quarter game rows, for the HD sprites
 		const int qy = ((2 * sy + 1) * FULL_SCREEN_HEIGHT * s) / (2 * SkyEngine::_hdHeight);
 		for (int xx = x; xx < x + width; xx++, out += s) {
-			const uint8 idx = frame[yy * GAME_SCREEN_WIDTH + xx];
+			uint8 idx = frame[yy * GAME_SCREEN_WIDTH + xx];
 
 			if (panel) {
 				// the pieces up to the topmost one that shows here, over black, and the smoothed
@@ -1202,6 +1258,8 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 			const uint8 *src = nullptr;
 			uint8 srcIdx = idx;         // the index the HD pixels stand for, for the colour transfer
 			bool sprites = false;       // HD sprites draw over this pixel
+			const uint8 *cut = nullptr; // the painted foreground goes back over them, by this much
+			int cutRgb[SkyEngine::kHdScale][3];
 			if (yy < _hdRows) {
 				if (still) {
 					// the intro: pixels the text covers differ from the clean frame and stay blocks;
@@ -1225,8 +1283,18 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 					const uint32 tile = (yy >> 3) * GRID_X + (xx >> 4);
 					const uint8 l0 = layer0[tile * (GRID_W * GRID_H) + (yy & 7) * GRID_W + (xx & 15)];
 					// the room shows here, or a sprite with HD art that no foreground layer covers
+					const int pos = yy * GAME_SCREEN_WIDTH + xx;
+					bool covered = nSpr && _hdFg[pos];
+					// at a painted foreground's edge, what it covers is drawn, then the foreground over it
+					if (nSpr && _hdCut && (covered ? (_hdCutKind[pos] < 2 && idx == l0) : (_hdCutKind[pos] && besideFg(xx, yy)))) {
+						cut = _hdCut + (sy * GAME_SCREEN_WIDTH + xx) * s;
+						roomArt(hdLine + xx * s * 3, l0, cutRgb);
+						if (covered)
+							idx = _hdFgBehind[pos];
+						covered = false;
+					}
 					bool shown = l0 == idx;
-					if (nSpr && !_hdFg[yy * GAME_SCREEN_WIDTH + xx]) {
+					if (nSpr && !covered) {
 						for (uint i = 0; i < nSpr; i++) {
 							const HdSprite &p = _hdSprites[i];
 							if (p.artCovers(xx, yy))
@@ -1248,6 +1316,23 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 				}
 			}
 
+			// the foreground over what was drawn
+			auto overlay = [&](int rgb[][3]) {
+				for (int i = 0; cut && i < s; i++)
+					for (int c = 0; c < 3; c++)
+						rgb[i][c] += (cutRgb[i][c] - rgb[i][c]) * cut[i] / 255;
+			};
+
+			if (!src && cut) {
+				int rgb[SkyEngine::kHdScale][3];
+				for (int i = 0; i < s; i++)
+					for (int c = 0; c < 3; c++)
+						rgb[i][c] = _palette[idx * 3 + c];
+				overlay(rgb);
+				for (int i = 0; i < s; i++)
+					out[i] = fmt.RGBToColor(rgb[i][0], rgb[i][1], rgb[i][2]);
+				continue;
+			}
 			if (!src) {
 				const uint32 c = fmt.RGBToColor(_palette[idx * 3], _palette[idx * 3 + 1], _palette[idx * 3 + 2]);
 				for (int i = 0; i < s; i++)
@@ -1256,17 +1341,7 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 			}
 
 			int rgb[SkyEngine::kHdScale][3];
-			if (_hdIdentity) {
-				for (int i = 0; i < s; i++, src += 3)
-					for (int c = 0; c < 3; c++)
-						rgb[i][c] = src[c];
-			} else {
-				const uint8 *a = _hdPalA + srcIdx * 3, *b = _palette + srcIdx * 3;
-				const int32 k = _hdK[srcIdx];
-				for (int i = 0; i < s; i++, src += 3)
-					for (int c = 0; c < 3; c++)
-						rgb[i][c] = CLIP(b[c] + (((src[c] - a[c]) * k) >> 8), 0, 255);
-			}
+			roomArt(src, srcIdx, rgb);
 
 			// HD sprites over it, in drawing order: where the sprite shows and differs from the
 			// room (where it copies the scenery, the room's image is better), and its smoothed edge
@@ -1317,6 +1392,7 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 				if (p.covers(xx, yy) && (p.at(xx, yy) ? shows(p, xx, yy) : besideShown(p, xx, yy)))
 					drawArt(p, xx, yy, qy, rgb);
 			}
+			overlay(rgb);
 			for (int i = 0; i < s; i++)
 				out[i] = fmt.RGBToColor(rgb[i][0], rgb[i][1], rgb[i][2]);
 		}
@@ -2194,8 +2270,11 @@ void Screen::vertMaskSub(uint16 *grid, uint32 gridOfs, uint8 *screenPtr, uint32 
 				for (uint32 grdCntY = 0; grdCntY < GRID_H; grdCntY++) {
 					for (uint32 grdCntX = 0; grdCntX < GRID_W; grdCntX++)
 						if (dataSrc[grdCntX]) {
+							const int pos = dataTrg + grdCntX - _currentScreen;
+							if (!_hdFg[pos])
+								_hdFgBehind[pos] = dataTrg[grdCntX];
 							dataTrg[grdCntX] = dataSrc[grdCntX];
-							_hdFg[dataTrg + grdCntX - _currentScreen] = 1;
+							_hdFg[pos] = 1;
 						}
 					dataSrc += GRID_W;
 					dataTrg += GAME_SCREEN_WIDTH;
