@@ -16,7 +16,10 @@ name: terraglyph-selftest
 # A push to scooby-engine saves its normalized logs on the runner under the
 # commit SHA. A push to another branch compares with its merge-base on
 # scooby-engine, building and running that commit first if its logs are
-# missing. To accept an intended change to the check lines, run this
+# missing. Before a run's logs are saved as a baseline they are compared
+# too, so a log that lost lines can't become one: with the accepted run of
+# the branch the commit merged, or else with the last baseline before it.
+# To accept an intended change to the check lines, run this
 # workflow by hand on the branch (Actions > terraglyph-selftest > Run
 # workflow) with "accept" ticked. That run passes -AcceptChanges and, if it
 # passes, records the acceptance on the runner under the commit SHA, with
@@ -80,7 +83,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $ref = $env:GITHUB_REF_NAME
           if ($ref -eq 'scooby-engine') {
-            Write-Host 'A push to scooby-engine: no base; its logs become the baseline.'
+            Write-Host 'A push to scooby-engine: no base; its logs become the baseline once they match the one before.'
             "sha=" | Add-Content $env:GITHUB_OUTPUT
           } else {
             $sha = (git -C head merge-base HEAD origin/scooby-engine).Trim()
@@ -147,7 +150,35 @@ jobs:
             Write-Host "Baseline saved: $dir"
           }
 
+          function Test-Baseline([string]$Dir) {
+            (Test-Path (Join-Path $Dir 'showdown.normalized.log')) -and (Test-Path (Join-Path $Dir 'phantom.normalized.log'))
+          }
+
+          # The logs a scooby-engine commit's own run must match before they
+          # become its baseline: those of the accepted run of the branch it
+          # merged, whose changes were meant, or else the last baseline
+          # before it. '' when there is neither.
+          function Get-PriorBaseline([string]$Sha) {
+            $parents = @((git -C head rev-list --parents -n 1 $Sha) -split ' ' | Select-Object -Skip 1)
+            if ($LASTEXITCODE -ne 0) { throw "Can't read the parents of $Sha." }
+            if ($parents.Count -gt 1) {
+              $dir = Join-Path $env:TG_STATE "accepted\$($parents[1])"
+              if (Test-Baseline $dir) { return $dir }
+            }
+            if ($parents.Count -gt 0) {
+              foreach ($s in @(git -C head rev-list --first-parent -n 200 $parents[0])) {
+                $dir = Join-Path $env:TG_STATE "baselines\$s"
+                if (Test-Baseline $dir) { return $dir }
+              }
+            }
+            return ''
+          }
+
           $baseline = ''
+          if ($env:GITHUB_REF_NAME -eq 'scooby-engine') {
+            $baseline = Get-PriorBaseline $env:HEAD_SHA
+            Write-Host "Comparing with: $(if ($baseline) { $baseline } else { 'nothing; no earlier baseline' })"
+          }
           if ($env:BASE_SHA) {
             $marker = Select-String -Path (Join-Path $env:GITHUB_WORKSPACE 'base\engines\terraglyph\terraglyph.cpp') -SimpleMatch '"self-test done"' -Quiet
             if (-not $marker) {
@@ -156,14 +187,17 @@ jobs:
               "> The base predates the ``self-test done`` marker (WP-147): no baseline, changed lines not checked." | Add-Content $env:GITHUB_STEP_SUMMARY
             } else {
               $baseline = Join-Path $env:TG_STATE "baselines\$env:BASE_SHA"
-              if (-not (Test-Path (Join-Path $baseline 'showdown.normalized.log')) -or -not (Test-Path (Join-Path $baseline 'phantom.normalized.log'))) {
+              if (-not (Test-Baseline $baseline)) {
                 Write-Host "No baseline for the base $env:BASE_SHA; building and running it first."
                 $exe = Build-Engine (Join-Path $env:GITHUB_WORKSPACE 'base') 'base'
                 $baseOut = Join-Path $env:GITHUB_WORKSPACE 'out-base'
-                & pwsh -NoProfile -File $script -ScummVM $exe -GameRoot $env:TG_GAMES -OutDir $baseOut
+                $baseArgs = @('-NoProfile', '-File', $script, '-ScummVM', $exe, '-GameRoot', $env:TG_GAMES, '-OutDir', $baseOut)
+                $prior = Get-PriorBaseline $env:BASE_SHA
+                if ($prior) { $baseArgs += @('-Baseline', $prior) }
+                & pwsh @baseArgs
                 if ($LASTEXITCODE -ne 0) {
                   Copy-Item (Join-Path $baseOut 'summary.md') (Join-Path $out 'base-summary.md') -ErrorAction SilentlyContinue
-                  throw "The base $env:BASE_SHA fails its own self-test; no baseline to compare with."
+                  throw "The base $env:BASE_SHA fails its own self-test; no baseline to compare with. See base-summary.md. Get scooby-engine's own check green first (with accept ticked if its changed lines were meant), then rebase this branch onto it."
                 }
                 Save-Baseline $baseOut $env:BASE_SHA
               }
@@ -194,6 +228,12 @@ jobs:
             New-Item -ItemType Directory -Force (Split-Path $acceptRecord) | Out-Null
             "by $env:GITHUB_ACTOR in run $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID, $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm')) UTC" | Set-Content $acceptRecord
             Write-Host "Acceptance recorded: $acceptRecord"
+            # The merge's own run is compared with these (Get-PriorBaseline).
+            if ($env:GITHUB_REF_NAME -ne 'scooby-engine') {
+              $dir = Join-Path $env:TG_STATE "accepted\$env:HEAD_SHA"
+              New-Item -ItemType Directory -Force $dir | Out-Null
+              Copy-Item (Join-Path $out '*.normalized.log') $dir -Force
+            }
           }
           exit $code
 
