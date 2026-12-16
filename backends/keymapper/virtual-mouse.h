@@ -81,12 +81,12 @@ public:
 	 */
 	void setMoveListener(void (*listener)()) { _moveListener = listener; }
 
-private:
-	static const int32 kUpdateDelay = 12;
-	static const int32 kDefaultScreenWidth = 640;
-	/** Longest gap, in ms, between letting a direction go and pressing it again that counts as a double press */
-	static const uint32 kDoublePressDelay = 300;
-
+	/**
+	 * The virtual mouse's EVENT_CUSTOM_BACKEND_ACTION_AXIS events.
+	 *
+	 * An engine that takes a direction's key for its own keymap while the key
+	 * may be held can push one with position 0: the key's release won't come here.
+	 */
 	enum {
 		kCustomActionVirtualAxisUp    = 10000,
 		kCustomActionVirtualAxisDown  = 10001,
@@ -94,6 +94,12 @@ private:
 		kCustomActionVirtualAxisRight = 10003,
 		kCustomActionVirtualMouseSlow = 10004
 	};
+
+private:
+	static const int32 kUpdateDelay = 12;
+	static const int32 kDefaultScreenWidth = 640;
+	/** Longest gap, in ms, between letting a direction go and pressing it again that counts as a double press */
+	static const uint32 kDoublePressDelay = 300;
 
 	void handleAxisMotion(int16 axisPositionX, int16 axisPositionY);
 	void handleDirectionPress(int direction, bool pressed);

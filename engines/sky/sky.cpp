@@ -20,6 +20,7 @@
  */
 
 #include "backends/keymapper/keymapper.h"
+#include "backends/keymapper/virtual-mouse.h"
 
 #include "common/config-manager.h"
 #include "common/system.h"
@@ -77,9 +78,10 @@ bool SkyEngine::_isHd = false;
 int SkyEngine::_hdHeight = 960;
 const char *SkyEngine::shortcutsKeymapId = "sky-shortcuts";
 const char *SkyEngine::remoteKeymapId = "sky-remote";
+const char *SkyEngine::choiceKeymapId = "sky-choices";
 
 SkyEngine::SkyEngine(OSystem *syst)
-	: Engine(syst), _fastMode(0), _debugger(0), _big5Font(nullptr) {
+	: Engine(syst), _fastMode(0), _debugger(0), _big5Font(nullptr), _lastChoiceStep(0) {
 	_systemVars = new SystemVars();
 	_systemVars->systemFlags    = 0;
 	_systemVars->gameVersion    = 0;
@@ -173,6 +175,47 @@ void SkyEngine::enableRemoteKeymap(bool enable) {
 		remoteKeymap->setEnabled(enable);
 }
 
+void SkyEngine::updateChoiceKeymap() {
+	Common::Keymap *choiceKeymap = _eventMan->getKeymapper()->getKeymap(choiceKeymapId);
+	if (!choiceKeymap)
+		return;
+
+	// While paused, the arrows move the pointer
+	const bool enable = _skyMouse->isChoosing() && !_systemVars->paused;
+	if (enable == choiceKeymap->isEnabled())
+		return;
+	choiceKeymap->setEnabled(enable);
+
+	if (enable) {
+		// An arrow may be held as the choices come up. Its release now goes to
+		// this keymap, so stop the pointer here, or it would drift on.
+		static const int directions[] = {
+			Common::VirtualMouse::kCustomActionVirtualAxisUp,
+			Common::VirtualMouse::kCustomActionVirtualAxisDown
+		};
+		for (int i = 0; i < ARRAYSIZE(directions); i++) {
+			Common::Event event;
+			event.type = Common::EVENT_CUSTOM_BACKEND_ACTION_AXIS;
+			event.customType = directions[i];
+			event.joystick.position = 0;
+			_eventMan->pushEvent(event);
+		}
+	}
+}
+
+void SkyEngine::stepChoice(bool next) {
+	// Paces a held key's repeats, and drops the second of a press that a
+	// remote sends twice
+	static const uint32 kStepMillis = 150;
+
+	const uint32 now = _system->getMillis();
+	if (now - _lastChoiceStep < kStepMillis)
+		return;
+
+	if (_skyMouse->stepChoice(next))
+		_lastChoiceStep = now;
+}
+
 void SkyEngine::handleKey() {
 	const bool remote = ConfMan.getBool("gui_dpad_focus");
 	const bool clicked = remote && _skyMouse->isButtonPending();
@@ -203,6 +246,8 @@ void SkyEngine::handleKey() {
 				break;
 			}
 			enableRemoteKeymap(false);
+			if (Common::Keymap *choiceKeymap = _eventMan->getKeymapper()->getKeymap(choiceKeymapId))
+				choiceKeymap->setEnabled(false); // delay() turns it back on
 			_skyControl->doControlPanel();
 			enableRemoteKeymap(true);
 			break;
@@ -228,6 +273,14 @@ void SkyEngine::handleKey() {
 		case kSkyActionRemotePause:
 			pauseGame();
 			_system->displayMessageOnOSD(_("Paused. OK or BACK carries on. Hold BACK for the menu"));
+			break;
+
+		case kSkyActionPreviousChoice:
+			stepChoice(false);
+			break;
+
+		case kSkyActionNextChoice:
+			stepChoice(true);
 			break;
 
 		default:
@@ -586,6 +639,8 @@ void SkyEngine::delay(int32 amount) {
 	uint32 start = _system->getMillis();
 	_action = kSkyActionNone;
 	_keyPressed.reset();
+
+	updateChoiceKeymap();
 
 	if (amount < 0)
 		amount = 0;
