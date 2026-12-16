@@ -74,7 +74,7 @@ public:
 	}
 
 	const char *getOriginalCopyright() const override {
-		return "Scooby-Doo! (C) Warner Bros. Entertainment Inc.";
+		return "TerraGlyph (C) 2000-2002 TerraGlyph Interactive Studios, ImageBuilder, The Learning Company";
 	}
 
 	const DebugChannelDef *getDebugChannels() const override {
