@@ -38,6 +38,8 @@ private:
 	bool Cmd_sndInfo(int argc, const char **argv);
 	bool Cmd_sndPlay(int argc, const char **argv);
 	bool Cmd_sndStop(int argc, const char **argv);
+	bool Cmd_filmInfo(int argc, const char **argv);
+	bool Cmd_filmPlay(int argc, const char **argv);
 	bool Cmd_mmsList(int argc, const char **argv);
 	bool Cmd_mmsInfo(int argc, const char **argv);
 	bool Cmd_mystery(int argc, const char **argv);

@@ -30,6 +30,7 @@
 #include "graphics/managed_surface.h"
 
 #include "terraglyph/mmfw_anim.h"
+#include "terraglyph/mmfw_film.h"
 #include "terraglyph/mmfw_script.h"
 #include "terraglyph/mmfw_sequence.h"
 
@@ -205,6 +206,16 @@ public:
 
 	/** Run what is due at @p now. Returns true if the picture changed. */
 	bool update(uint32 now);
+	/**
+	 * Escape (0x437130, the state's slot 3): the rest of the sequence that
+	 * plays, run silently; its items, clues, flags and scene changes still
+	 * happen (WP-161 D1). At rest, nothing. Returns true if it did something.
+	 */
+	bool skip(uint32 now);
+	/** seq_play: Sequence @p object, from the room's normal state only. Returns what is wrong, or "". */
+	Common::String playSequenceAlone(int object, uint32 now);
+	/** film_play: @p index of @p films in place of the room, from its normal state only. Returns what is wrong, or "". */
+	Common::String playFilmAlone(const MmfwFilms &films, uint index, uint32 now);
 	/** The room closes (0x436D60): its mark set, the sounds stopped */
 	void close();
 
@@ -283,7 +294,9 @@ public:
 
 	const MmfwSequencePlayer &getSequence() const { return _sequence; }
 	MmfwSequencePlayer &getSequence() { return _sequence; }
-	bool isBusy() const { return _sequence.isRunning() || _fullScreen; }
+	bool isBusy() const { return _sequence.isRunning() || isHidden(); }
+	/** A film, or an op 5's animation, shows in place of the room and the toolbar (0x430750) */
+	bool isHidden() const { return _film || _fullScreen; }
 	uint getAvatarCount() const { return _avatars.size(); }
 	const Avatar &getAvatar(uint index) const { return *_avatars[index]; }
 	int findAvatar(int32 id) const;
@@ -297,8 +310,20 @@ public:
 	int getObject() const { return _room; }
 	const Common::String &getName() const { return _name; }
 	MmfwScripts::Resource getMusic() const { return _music; }
-	/** The films op 4 skipped (D1), as the log names them */
-	const Common::Array<Common::String> &getFilmsSkipped() const { return _filmsSkipped; }
+	/** The room's music is on: op 15 or the arrival last, not op 16 */
+	bool isMusicOn() const { return _musicOn; }
+	/** A film that was shown, or couldn't be */
+	struct ShownFilm {
+		Common::String name;
+		uint frames = 0;
+		uint32 length = 0;    // ms, by its chunks
+		uint32 startedAt = 0, endedAt = 0;
+		uint32 waited = 0;    // ms of that spent waiting for its sound, after a stall
+		bool ended = false;   // to its end, not to Escape or a fault
+		Common::String first, last; // the screen's MD5 at its first and last frames; silently only
+	};
+	/** The films since the last call, in order, each once it is over */
+	Common::Array<ShownFilm> takeFilms();
 	/** A line that ended: its mouths by the rule, as the probe's -Mouths prints them, and the ones the room showed */
 	struct SaidLine {
 		Common::String probe;
@@ -310,9 +335,13 @@ public:
 	// MmfwSequenceHost
 	bool say(int32 avatar, MmfwScripts::Resource sound, uint32 now) override;
 	void playLabel(int32 avatar, int32 label, uint32 now) override;
-	void playFilm(MmfwScripts::Resource film) override;
+	bool playFilm(MmfwScripts::Resource film, uint32 now) override;
+	bool isFilmPlaying() const override { return _film.get() != nullptr; }
+	void stopFilm() override;
 	bool playAnimation(int object, uint32 now) override;
 	bool isAnimationPlaying() const override { return _fullScreen; }
+	void stopAnimation() override;
+	void cutLines(uint32 now) override;
 	void setMusic(bool on) override;
 	MmfwGameState &getGameState() override { return _state; }
 	Common::String giveItem(int32 item) override;
@@ -396,6 +425,10 @@ private:
 	int32 findTagged(uint16 tag) const;
 	int findSequence(int32 id) const;
 	void lineEnded(Avatar &a, uint32 now);
+	bool startFilm(const MmfwFilms &films, uint index, uint32 now);
+	void filmOver(uint32 now);
+	/** The screen's MD5, for the self-test's silent passes; "" otherwise */
+	Common::String hashScreen() const;
 	void tickMouth(Avatar &a, uint32 place);
 	void buildRegions();
 	Common::String chooseEntrance(int previous, int32 &sequence);
@@ -492,7 +525,11 @@ private:
 	MmfwSequencePlayer _sequence;
 	Common::SharedPtr<MmfwAnimPlayer> _fullScreenPlayer;
 	bool _fullScreen = false;
-	Common::Array<Common::String> _filmsSkipped;
+	Common::SharedPtr<MmfwFilmPlayer> _film;
+	ShownFilm _filmShown;
+	uint32 _now = 0; // the last update's
+	Common::Array<ShownFilm> _films;
+	bool _musicOn = true;
 	Common::Array<SaidLine> _said;
 	bool _closed = false;
 	bool _firstArrival = false;

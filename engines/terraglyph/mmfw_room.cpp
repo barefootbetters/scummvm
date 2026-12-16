@@ -1262,7 +1262,7 @@ Common::String MmfwRoom::arrive(int previous, uint32 now) {
 	debugC(1, kDebugScript, "room %s: %s", _name.c_str(), chose.c_str());
 	// The arrival's sequence plays through the sequence state, which then
 	// sets the normal state; with none, the normal state now (WP-158).
-	if (_sequence.isRunning() || _fullScreen) {
+	if (isBusy()) {
 		_mode = kModeSequence;
 		_exitSequence = false;
 	} else {
@@ -1371,20 +1371,133 @@ void MmfwRoom::playLabel(int32 id, int32 label, uint32 now) {
 	goLabel(a, (int16)label);
 }
 
-void MmfwRoom::playFilm(MmfwScripts::Resource film) {
-	// D1: the films' format isn't mapped yet, so each is named and skipped.
-	Common::String name = Common::String::format("0x%08x", film.value);
+bool MmfwRoom::playFilm(MmfwScripts::Resource film, uint32 now) {
+	// 0x440F30: the room's view hidden (0x430750), and the film in its place.
 	for (const MmfwArchive *a : _engine.getMmfwArchives()) {
-		if (a->getTag() == "Films" && a->getArchiveId() == film.getArchiveId() && film.getMember() < a->getMemberCount())
-			name = Common::String::format("%s %u %s", a->getFileName().c_str(), film.getMember(), a->getMemberAt(film.getMember()).name.c_str());
+		const MmfwFilms *films = a->getArchiveId() == film.getArchiveId() ? _engine.getFilms(a) : nullptr;
+		if (films && film.getMember() < films->getCount())
+			return startFilm(*films, film.getMember(), now);
 	}
-	warning("%s: film %s isn't played: the films aren't mapped yet (WP-157 D1)", _engine.getGameId().c_str(), name.c_str());
-	_filmsSkipped.push_back(name);
+	warning("MMFW: %s, sequence %s: film 0x%08x is in no open films archive; skipped", _name.c_str(), _sequence.getName().c_str(), film.value);
+	_films.push_back(ShownFilm());
+	_films.back().name = Common::String::format("0x%08x", film.value);
+	return false;
+}
+
+bool MmfwRoom::startFilm(const MmfwFilms &films, uint index, uint32 now) {
+	Common::SharedPtr<MmfwFilmPlayer> p(new MmfwFilmPlayer());
+	const bool started = p->start(films, index, _silent, now);
+	_filmShown = ShownFilm();
+	_filmShown.name = p->getName();
+	_filmShown.startedAt = _filmShown.endedAt = now;
+	if (!started) {
+		_films.push_back(_filmShown);
+		return false;
+	}
+	_film = p;
+	_filmShown.first = hashScreen();
+	debugC(1, kDebugScript, "room %s: film %s starts%s", _name.c_str(), _filmShown.name.c_str(), _silent ? ", silently" : "");
+	return true;
+}
+
+void MmfwRoom::filmOver(uint32 now) {
+	// 0x440370, or Escape: the room's view back (0x430770).
+	const MmfwFilmReader &r = _film->getReader();
+	_film->stopSounds();
+	_filmShown.frames = r.getFrames();
+	_filmShown.length = r.getDue();
+	_filmShown.endedAt = now;
+	_filmShown.waited = _film->getWaited();
+	_filmShown.ended = _film->hasEnded() && r.getFault().empty();
+	_filmShown.last = hashScreen();
+	debugC(1, kDebugScript, "room %s: film %s %s, %u frames, %u ms, %u ms on the clock, %u of them waiting for its sound", _name.c_str(),
+	       _filmShown.name.c_str(), _filmShown.ended ? "ended" : "stopped", _filmShown.frames, _filmShown.length, now - _filmShown.startedAt,
+	       _film->getWaited());
+	_films.push_back(_filmShown);
+	_film.reset();
+}
+
+Common::String MmfwRoom::hashScreen() const {
+	if (!_silent)
+		return Common::String();
+	Graphics::ManagedSurface frame;
+	compose(frame);
+	return hashRgba(frame.rawSurface());
+}
+
+Common::Array<MmfwRoom::ShownFilm> MmfwRoom::takeFilms() {
+	Common::Array<ShownFilm> out;
+	out.swap(_films);
+	return out;
+}
+
+Common::String MmfwRoom::playSequenceAlone(int object, uint32 now) {
+	if (_mode != kModeNormal || isBusy())
+		return "the room is busy with " + describeUnquiet();
+	// The sequence state, as the game plays every one: in the normal state
+	// the idle timer would start another in its place. Set first, since the
+	// sequence's own steps can leave the room.
+	leaveNormal();
+	_mode = kModeSequence;
+	_exitSequence = false;
+	return playSequenceObject(object, now) ? Common::String() : Common::String("it can't be read");
+}
+
+Common::String MmfwRoom::playFilmAlone(const MmfwFilms &films, uint index, uint32 now) {
+	if (_mode != kModeNormal || isBusy())
+		return "the room is busy with " + describeUnquiet();
+	if (!startFilm(films, index, now))
+		return "it can't be read (see the log for why)";
+	// The sequence state with no sequence: update() ends it with the film.
+	leaveNormal();
+	_mode = kModeSequence;
+	_exitSequence = false;
+	return Common::String();
+}
+
+void MmfwRoom::stopFilm() {
+	if (_film)
+		filmOver(_now);
+}
+
+void MmfwRoom::stopAnimation() {
+	// 0x439F60, and the room's view back.
+	if (!_fullScreen)
+		return;
+	debugC(1, kDebugScript, "room %s: animation %s ended", _name.c_str(), _fullScreenPlayer->getAnimation().getName().c_str());
+	_fullScreenPlayer->stopSounds();
+	_fullScreenPlayer.reset();
+	_fullScreen = false;
+}
+
+void MmfwRoom::cutLines(uint32 now) {
+	// 0x4401A0: each of the room's avatars to label 2 through its +8
+	// (0x441A10), which stops its voice first. Scrappy isn't one of them.
+	for (const Common::SharedPtr<Avatar> &a : _avatars) {
+		if (a->talking) {
+			debugC(1, kDebugScript, "room %s: %s's line cut off after %u ms of %u", _name.c_str(), a->name.c_str(), now - a->startedAt, a->lengthMs);
+			a->talking = a->fromSequence = false;
+			g_system->getMixer()->stopHandle(a->voice);
+		}
+		playLabel(a->id, 2, now);
+	}
+}
+
+bool MmfwRoom::skip(uint32 now) {
+	_now = now;
+	if (_sequence.isRunning())
+		_sequence.skip(*this, now);
+	else if (_film)
+		stopFilm(); // film_play's
+	else
+		return false;
+	buildRegions();
+	return true;
 }
 
 bool MmfwRoom::playAnimation(int object, uint32 now) {
-	// 0x439E30: the animation on the room's stage, from label 1, drawn over
-	// the room here (Inferred); the room's input is off meanwhile.
+	// 0x439E30: the room's view hidden (0x430750), and the animation in its
+	// place, from label 1.
 	Common::SharedPtr<MmfwAnimPlayer> p(new MmfwAnimPlayer());
 	if (object < 0 || !p->load(*_scripts, object, _engine, 0)) {
 		warning("MMFW: %s, sequence %s: animation %d can't run; skipped", _name.c_str(), _sequence.getName().c_str(), object);
@@ -1399,6 +1512,7 @@ bool MmfwRoom::playAnimation(int object, uint32 now) {
 }
 
 void MmfwRoom::setMusic(bool on) {
+	_musicOn = on;
 	if (_silent) {
 		debugC(1, kDebugAudio, "room %s: music %s, silently", _name.c_str(), on ? "on" : "off");
 		return;
@@ -1411,6 +1525,7 @@ void MmfwRoom::setMusic(bool on) {
 
 bool MmfwRoom::update(uint32 now) {
 	bool changed = false;
+	_now = now;
 	for (Avatar *ap : allAvatars()) {
 		Avatar &a = *ap;
 		if (a.keyHeld)
@@ -1435,12 +1550,14 @@ bool MmfwRoom::update(uint32 now) {
 	if (_fullScreen) {
 		changed |= _fullScreenPlayer->update(now);
 		if (_fullScreenPlayer->hasEnded() || (_fullScreenPlayer->isHeld() && _fullScreenPlayer->getLabel() == MmfwAnimation::kEndLabel)) {
-			debugC(1, kDebugScript, "room %s: animation %s ended", _name.c_str(), _fullScreenPlayer->getAnimation().getName().c_str());
-			_fullScreenPlayer->stopSounds();
-			_fullScreenPlayer.reset();
-			_fullScreen = false;
+			stopAnimation();
 			changed = true;
 		}
+	}
+	if (_film) {
+		changed |= _film->update(now);
+		if (_film->hasEnded())
+			filmOver(now);
 	}
 	// The toolbar's animations and its slide (WP-159).
 	if (_toolbar.built) {
@@ -1504,7 +1621,7 @@ bool MmfwRoom::update(uint32 now) {
 	}
 	// The sequence state's end (0x43F060) sets the state it holds: the
 	// normal state, or for an exit's the leave state (WP-158).
-	if (_mode == kModeSequence && !_sequence.isRunning() && !_fullScreen) {
+	if (_mode == kModeSequence && !isBusy()) {
 		if (_exitSequence) {
 			_mode = kModeLeave;
 			_leaveScene = _exitScene;
@@ -1559,6 +1676,8 @@ void MmfwRoom::close() {
 		p.player->stopSounds();
 	if (_fullScreenPlayer)
 		_fullScreenPlayer->stopSounds();
+	if (_film)
+		_film->stopSounds();
 	debugC(1, kDebugScript, "room %s closed: scene %d's mark set", _name.c_str(), _scene);
 }
 
@@ -1660,7 +1779,7 @@ void MmfwRoom::buildRegions() {
 }
 
 int MmfwRoom::hitTest(const Common::Point &p) const {
-	if (_fullScreen)
+	if (isHidden())
 		return -1;
 	for (uint k = 0; k < _regions.size(); k++) {
 		if (_regions[k].rect.contains(p) && regionHit(_regions[k], p))
@@ -1746,8 +1865,10 @@ Common::String MmfwRoom::describeUnquiet() const {
 		add("a wrong item's line waiting");
 	if (_mode == kModeSound)
 		add("the main menu's sound");
-	if (_fullScreen)
+	if (_film)
 		add("a film");
+	if (_fullScreen)
+		add("a full-screen animation");
 	if (_toolbar.scrappy && _toolbar.scrappy->talking)
 		add(_toolbar.scrappy->name + " talking");
 	for (const Common::SharedPtr<Avatar> &a : _avatars) {
@@ -1780,7 +1901,7 @@ uint32 MmfwRoom::getCursorAt(const Common::Point &p) const {
 Common::String MmfwRoom::describeClick(const Common::Point &p) const {
 	const int k = hitTest(p);
 	if (k < 0)
-		return _fullScreen || _sequence.isRunning() ? "nothing, a sequence is playing" : "nothing, the background";
+		return isBusy() ? "nothing, a sequence is playing" : "nothing, the background";
 	const Region &r = _regions[k];
 	switch (r.kind) {
 	case Region::kAvatar:
@@ -1810,6 +1931,14 @@ void MmfwRoom::compose(Graphics::ManagedSurface &frame) const {
 		bool blend;
 		Common::Rect clip;
 	};
+	frame.create(640, 480, Graphics::PixelFormat::createFormatRGBA32());
+	frame.clear(frame.format.RGBToColor(0, 0, 0));
+	// The film, or the animation, in place of the room and the toolbar, over
+	// black (Inferred: what Jinx has behind a see-through pixel).
+	if (_film) {
+		drawLayer(frame, _film->getReader().getScreen(), Common::Point(0, 0), _film->getReader().isSeeThrough());
+		return;
+	}
 	Common::Array<Item> items;
 	uint order = 0;
 	const Common::Rect all(0x7FFF, 0x7FFF);
@@ -1817,12 +1946,6 @@ void MmfwRoom::compose(Graphics::ManagedSurface &frame) const {
 		if (s)
 			items.push_back(Item{ layer, order++, at, s, blend, all });
 	};
-	// The background at layer 100 (0x431890).
-	add(100, Common::Point(0, 0), _background.get(), _backgroundBlend);
-	for (const Still &s : _stills) {
-		if (s.shown)
-			add(s.layer, s.at, s.surface.get(), s.blend);
-	}
 	const auto addPlayer = [&](const MmfwAnimPlayer &p, const Common::Point &origin, int base, const Avatar *a) {
 		for (uint k = 0; k < p.getSpriteCount(); k++) {
 			const MmfwAnimPlayer::Sprite &sp = p.getSprite(k);
@@ -1838,6 +1961,24 @@ void MmfwRoom::compose(Graphics::ManagedSurface &frame) const {
 			add(base + sp.layer, Common::Point(origin.x + sp.at.x, origin.y + sp.at.y), s, blend);
 		}
 	};
+	const auto draw = [&]() {
+		Common::sort(items.begin(), items.end(), [](const Item &a, const Item &b) {
+			return a.layer != b.layer ? a.layer < b.layer : a.order < b.order;
+		});
+		for (const Item &i : items)
+			drawLayer(frame, *i.surface, i.at, i.blend, i.clip);
+	};
+	if (_fullScreen) {
+		addPlayer(*_fullScreenPlayer, Common::Point(0, 0), 0, nullptr);
+		draw();
+		return;
+	}
+	// The background at layer 100 (0x431890).
+	add(100, Common::Point(0, 0), _background.get(), _backgroundBlend);
+	for (const Still &s : _stills) {
+		if (s.shown)
+			add(s.layer, s.at, s.surface.get(), s.blend);
+	}
 	for (const Placed &p : _animations) {
 		if (p.shown)
 			addPlayer(*p.player, Common::Point(0, 0), 0, nullptr);
@@ -1871,15 +2012,7 @@ void MmfwRoom::compose(Graphics::ManagedSurface &frame) const {
 		for (uint k = first; k < items.size(); k++)
 			items[k].clip = barClip();
 	}
-	if (_fullScreen)
-		addPlayer(*_fullScreenPlayer, Common::Point(0, 0), 0x10000, nullptr);
-	Common::sort(items.begin(), items.end(), [](const Item &a, const Item &b) {
-		return a.layer != b.layer ? a.layer < b.layer : a.order < b.order;
-	});
-	frame.create(640, 480, Graphics::PixelFormat::createFormatRGBA32());
-	frame.clear(frame.format.RGBToColor(0, 0, 0));
-	for (const Item &i : items)
-		drawLayer(frame, *i.surface, i.at, i.blend, i.clip);
+	draw();
 }
 
 // WP-158: the states, the clicks and the idle timer.
@@ -1994,7 +2127,7 @@ void MmfwRoom::goLabel(Avatar &a, int16 label) {
 }
 
 bool MmfwRoom::isQuiet() const {
-	if (_mode == kModeSequence || _mode == kModeInvalidWait || _mode == kModeSound || _fullScreen || anyTalking())
+	if (_mode == kModeSequence || _mode == kModeInvalidWait || _mode == kModeSound || isHidden() || anyTalking())
 		return false;
 	for (const Common::SharedPtr<Avatar> &a : _avatars) {
 		if (isBusy(*a))

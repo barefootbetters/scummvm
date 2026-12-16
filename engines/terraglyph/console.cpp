@@ -25,6 +25,7 @@
 #include "terraglyph/debug_tools.h"
 #include "terraglyph/mmfw_anim.h"
 #include "terraglyph/mmfw_archive.h"
+#include "terraglyph/mmfw_film.h"
 #include "terraglyph/mmfw_picture.h"
 #include "terraglyph/mmfw_room.h"
 #include "terraglyph/mmfw_script.h"
@@ -43,6 +44,7 @@ Console::Console() : GUI::Debugger() {
 	registerCmd("mmfw_info", WRAP_METHOD(Console, Cmd_mmfwInfo));
 	registerCmd("pict_info", WRAP_METHOD(Console, Cmd_pictInfo));
 	registerCmd("snd_info", WRAP_METHOD(Console, Cmd_sndInfo));
+	registerCmd("film_info", WRAP_METHOD(Console, Cmd_filmInfo));
 	// The rest are Gen 1's, and need its rooms, inventory and sound.
 	if (g_engine->getGeneration() != kGen1) {
 		registerCmd("pict_show", WRAP_METHOD(Console, Cmd_pictShow));
@@ -52,6 +54,7 @@ Console::Console() : GUI::Debugger() {
 		registerCmd("mms_info", WRAP_METHOD(Console, Cmd_mmsInfo));
 	registerCmd("mystery", WRAP_METHOD(Console, Cmd_mystery));
 	registerCmd("seq_play", WRAP_METHOD(Console, Cmd_seqPlay));
+	registerCmd("film_play", WRAP_METHOD(Console, Cmd_filmPlay));
 		return;
 	}
 	registerCmd("art_list", WRAP_METHOD(Console, Cmd_artList));
@@ -512,6 +515,74 @@ bool Console::Cmd_sndStop(int argc, const char **argv) {
 	return true;
 }
 
+bool Console::Cmd_filmInfo(int argc, const char **argv) {
+	if (argc != 3) {
+		debugPrintf("Usage: %s <archive> <film>  (an .MMF by file name or full path; mmfw_list lists its films)\n", argv[0]);
+		return true;
+	}
+	MmfwArchive scratch;
+	MmfwFilms scratchFilms(scratch);
+	const MmfwArchive *a = findMmfw(*this, argv[1], scratch);
+	if (!a)
+		return true;
+	const MmfwFilms *films = g_engine->getFilms(a);
+	if (!films && a == &scratch && scratchFilms.open())
+		films = &scratchFilms;
+	if (!films) {
+		debugPrintf("%s has no readable films (see the log for why)\n", a->getFileName().c_str());
+		return true;
+	}
+	const int index = a->findMember(argv[2]);
+	if (index < 0) {
+		debugPrintf("%s is not in %s\n", argv[2], a->getFileName().c_str());
+		return true;
+	}
+
+	static const char *const kVolumes[] = { "dialog", "dialog", "effects", "music" };
+	const MmfwFilms::Info &info = films->getInfo(index);
+	const MmfwFilms::Facts f = films->readFacts(index);
+	debugPrintf("%s: film %d of %u in %s, %u bytes\n", a->getMemberAt(index).name.c_str(), index, films->getCount(), a->getFileName().c_str(),
+	            a->getMemberAt(index).size);
+	for (uint k = 0; k < info.tracks.size(); k++)
+		debugPrintf("track %u: %s, %u Hz, %s, at the %s volume\n", k, info.isDpcm(k) ? "DPCM" : "raw", info.getRate(k),
+		            info.getChannels(k) == 2 ? "stereo" : "mono", kVolumes[MIN<uint>(k, ARRAYSIZE(kVolumes) - 1)]);
+	if (!f.fault.empty()) {
+		debugPrintf("It cannot be decoded: %s\n", f.fault.c_str());
+		return true;
+	}
+	debugPrintf("%u frames, %u.%03u seconds\n", f.frames, f.length / 1000, f.length % 1000);
+	debugPrintf("its sounds, as track@frame: %s\n", f.sounds.empty() ? "none" : f.sounds.c_str());
+	debugPrintf("md5 of its pictures %s, of its last frame %s, of its tracks %s\n", f.pictures.c_str(), f.last.c_str(), f.audio.c_str());
+	return true;
+}
+
+bool Console::Cmd_filmPlay(int argc, const char **argv) {
+	if (argc != 2) {
+		debugPrintf("Usage: film_play <film>  (mmfw_list lists an .MMF's films)\n");
+		debugPrintf("Plays a film in place of the open room, the Game Center. Escape stops it.\n");
+		return true;
+	}
+	MmfwRoom *room = g_engine->getGen2Room();
+	if (!room) {
+		debugPrintf("No room is open: film_play works in the Game Center, scene 12.\n");
+		return true;
+	}
+	for (const MmfwArchive *a : g_engine->getMmfwArchives()) {
+		const MmfwFilms *films = g_engine->getFilms(a);
+		const int index = films ? a->findMember(argv[1]) : -1;
+		if (index < 0)
+			continue;
+		debugC(1, kDebugScript, "Debug: film_play %s in %s", a->getMemberAt(index).name.c_str(), room->getName().c_str());
+		const Common::String fault = room->playFilmAlone(*films, index, g_engine->getTotalPlayTime());
+		if (fault.empty())
+			return false; // the console closes, and it plays
+		debugPrintf("%s isn't played: %s\n", a->getMemberAt(index).name.c_str(), fault.c_str());
+		return true;
+	}
+	debugPrintf("There is no film named %s in the open archives.\n", argv[1]);
+	return true;
+}
+
 bool Console::Cmd_room(int argc, const char **argv) {
 	if (argc != 2) {
 		debugPrintf("Usage: %s <ROOM_ name>; art_list ROOM_ lists them\n", argv[0]);
@@ -866,8 +937,9 @@ bool Console::Cmd_seqPlay(int argc, const char **argv) {
 		return true;
 	}
 	debugC(1, kDebugScript, "Debug: seq_play %s in %s", sc->getObject(index).name.c_str(), room->getName().c_str());
-	if (!room->playSequenceObject(index, g_system->getMillis())) {
-		debugPrintf("%s can't be played.\n", sc->getObject(index).name.c_str());
+	const Common::String fault = room->playSequenceAlone(index, g_engine->getTotalPlayTime());
+	if (!fault.empty()) {
+		debugPrintf("%s isn't played: %s\n", sc->getObject(index).name.c_str(), fault.c_str());
 		return true;
 	}
 	debugPrintf("Playing %s (object %d, %u steps) in %s.\n", sc->getObject(index).name.c_str(), index, room->getSequence().getStepCount(),
