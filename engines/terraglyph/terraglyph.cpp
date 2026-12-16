@@ -21,30 +21,30 @@
 
 #include "terraglyph/terraglyph.h"
 #ifdef USE_IMGUI
-#include "terraglyph/debug_panel.h"
+#include "terraglyph/debugger/panel.h"
 #endif
-#include "terraglyph/art_archive.h"
-#include "terraglyph/cel.h"
+#include "terraglyph/audio/sound.h"
 #include "terraglyph/console.h"
-#include "terraglyph/inventory.h"
-#include "terraglyph/mmfw_anim.h"
-#include "terraglyph/mmfw_archive.h"
-#include "terraglyph/mmfw_film.h"
-#include "terraglyph/mmfw_input.h"
-#include "terraglyph/mmfw_picture.h"
-#include "terraglyph/mmfw_room.h"
-#include "terraglyph/mmfw_script.h"
-#include "terraglyph/mmfw_sound.h"
-#include "terraglyph/room.h"
-#include "terraglyph/menu_rooms.h"
-#include "terraglyph/options_rooms.h"
-#include "terraglyph/accusation_rooms.h"
-#include "terraglyph/room_class.h"
-#include "terraglyph/room_script.h"
-#include "terraglyph/room_setup.h"
-#include "terraglyph/signin_room.h"
-#include "terraglyph/sound.h"
-#include "terraglyph/toolbar_rooms.h"
+#include "terraglyph/formats/art_archive.h"
+#include "terraglyph/formats/cel.h"
+#include "terraglyph/formats/mmfw_archive.h"
+#include "terraglyph/graphics/inventory.h"
+#include "terraglyph/graphics/room.h"
+#include "terraglyph/mmfw/anim.h"
+#include "terraglyph/mmfw/film.h"
+#include "terraglyph/mmfw/input.h"
+#include "terraglyph/mmfw/picture.h"
+#include "terraglyph/mmfw/room.h"
+#include "terraglyph/mmfw/script.h"
+#include "terraglyph/mmfw/sound.h"
+#include "terraglyph/rooms/class.h"
+#include "terraglyph/rooms/common/accusation.h"
+#include "terraglyph/rooms/common/menu.h"
+#include "terraglyph/rooms/common/options.h"
+#include "terraglyph/rooms/common/setup/setup.h"
+#include "terraglyph/rooms/common/signin.h"
+#include "terraglyph/rooms/script.h"
+#include "terraglyph/toolbar.h"
 #include "audio/audiostream.h"
 #include "common/algorithm.h"
 #include "common/config-manager.h"
@@ -69,7 +69,7 @@ namespace Terraglyph {
 TerraglyphEngine *g_engine;
 
 TerraglyphEngine::TerraglyphEngine(OSystem *syst, const TerraglyphGameDescription *gameDesc) : Engine(syst),
-	_gameDescription(gameDesc), _randomSource("Scooby"), _art(nullptr), _currentRoom(nullptr), _tickBase(0), _ticksDone(0), _hover(-1), _lastHover(-1), _sound(nullptr), _script(nullptr), _inventory(nullptr) {
+	_gameDescription(gameDesc), _randomSource("Terraglyph"), _art(nullptr), _currentRoom(nullptr), _tickBase(0), _ticksDone(0), _hover(-1), _lastHover(-1), _sound(nullptr), _script(nullptr), _inventory(nullptr) {
 	g_engine = this;
 
 	// Gen 1 discs keep the game files in a "scooby" directory, and detection
@@ -437,7 +437,7 @@ Common::String idList(const Common::Array<uint32> &ids) {
 } // End of anonymous namespace
 
 TerraglyphEngine::SignInPlay TerraglyphEngine::playSignIn(const MmfwSignInScene &scene, const Common::Array<Gen2Player> &players,
-                                                          bool linePlaying) {
+														  bool linePlaying) {
 	// 0x44EE70: the signed-in player saved; then the selected row's name, or
 	// the typed one, looked for among the players.
 	SignInPlay r;

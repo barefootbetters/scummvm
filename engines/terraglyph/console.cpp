@@ -19,20 +19,20 @@
  *
  */
 
+#include "terraglyph/audio/sound.h"
 #include "terraglyph/console.h"
-#include "terraglyph/art_archive.h"
-#include "terraglyph/inventory.h"
-#include "terraglyph/debug_tools.h"
-#include "terraglyph/mmfw_anim.h"
-#include "terraglyph/mmfw_archive.h"
-#include "terraglyph/mmfw_film.h"
-#include "terraglyph/mmfw_picture.h"
-#include "terraglyph/mmfw_room.h"
-#include "terraglyph/mmfw_script.h"
-#include "terraglyph/mmfw_sound.h"
-#include "terraglyph/room.h"
+#include "terraglyph/debugger/tools.h"
+#include "terraglyph/formats/art_archive.h"
+#include "terraglyph/formats/mmfw_archive.h"
+#include "terraglyph/graphics/inventory.h"
+#include "terraglyph/graphics/room.h"
+#include "terraglyph/mmfw/anim.h"
+#include "terraglyph/mmfw/film.h"
+#include "terraglyph/mmfw/picture.h"
+#include "terraglyph/mmfw/room.h"
+#include "terraglyph/mmfw/script.h"
+#include "terraglyph/mmfw/sound.h"
 #include "terraglyph/terraglyph.h"
-#include "terraglyph/sound.h"
 #include "common/endian.h"
 #include "common/util.h"
 #include "graphics/managed_surface.h"
@@ -373,7 +373,7 @@ bool Console::Cmd_mmfwInfo(int argc, const char **argv) {
 // The picture a pict_ command names. Its archive is found as findMmfw() finds
 // it; one opened for the command keeps its pictures in @p scratchPictures.
 static const MmfwPictures *findPicture(Console &console, int argc, const char **argv, MmfwArchive &scratch,
-                                       MmfwPictures &scratchPictures, int &index) {
+									   MmfwPictures &scratchPictures, int &index) {
 	if (argc != 3) {
 		console.debugPrintf("Usage: %s <archive> <picture>  (an .MMP by file name or full path; mmfw_list lists its pictures)\n", argv[0]);
 		return nullptr;
@@ -447,7 +447,7 @@ bool Console::Cmd_pictShow(int argc, const char **argv) {
 
 // The sound a snd_ command names, found as findPicture() finds a picture.
 static const MmfwSounds *findSound(Console &console, int argc, const char **argv, MmfwArchive &scratch,
-                                   MmfwSounds &scratchSounds, int &index) {
+								   MmfwSounds &scratchSounds, int &index) {
 	if (argc != 3) {
 		console.debugPrintf("Usage: %s <archive> <sound>  (an .MMA by file name or full path; mmfw_list lists its sounds)\n", argv[0]);
 		return nullptr;
