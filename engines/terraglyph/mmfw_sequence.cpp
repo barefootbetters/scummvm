@@ -25,6 +25,7 @@
 #include "common/textconsole.h"
 
 #include "terraglyph/detection.h"
+#include "terraglyph/mmfw_mystery.h"
 #include "terraglyph/mmfw_sequence.h"
 #include "terraglyph/terraglyph.h"
 
@@ -118,7 +119,7 @@ int32 evaluateStatement(const Common::Array<MmfwTagged> &st, const int32 c[6], c
 const char *MmfwSequencePlayer::getOpName(uint16 op) {
 	static const char *const kNames[] = {
 		"say", "the sound", "label", "the label", "film", "animation", "animation object", "give an item", "take an item", "scene change",
-		"the toolbar", "0x438230", "the Diary", "show", "hide", "music on", "music off", "0x438320", "0x438420", "0x438490",
+		"the toolbar", "the next clue", "the Diary", "show", "hide", "music on", "music off", "0x438320", "0x438420", "0x438490",
 		"op 20", "0x404410", "op 22", "0x404410", "a list", "0x404410", "a list", "0x404410", "pictures", "slot", "the slot's value", "flag",
 		"the flag's value", "wait for the talking", "wait"
 	};
@@ -247,6 +248,23 @@ void MmfwSequencePlayer::run(MmfwSequenceHost &host, uint32 now) {
 			log(Common::String::format("op 8, item %d: %s", v, host.takeItem(v).c_str()));
 			_step++;
 			break;
+		case 9:
+			// The application's +0x6C (WP-160): the steps after it run on
+			// until one waits, and the room then leaves.
+			log(Common::String::format("op 9, to scene %d", v));
+			host.leaveFor(v);
+			_step++;
+			break;
+		case 11: {
+			// 0x438230: the game state's +0x10, 0x401A60 (WP-160).
+			const int flag = MmfwMystery::giveNextClue(state);
+			if (flag >= 0)
+				log(Common::String::format("op 11, the next clue: flag %d, then flag %d", flag, MmfwMystery::kFlagNewClue));
+			else
+				log(Common::String::format("op 11, the next clue: all six are in, so flag %d only", MmfwMystery::kFlagNewClue));
+			_step++;
+			break;
+		}
 		case 10:
 			// 0x402270, the room's vtable +0x44 (WP-159).
 			log("op 10, the toolbar: " + host.showSnackBox());

@@ -150,6 +150,7 @@ private:
 		kSceneSignIn = 5,
 		kSceneMainMenu = 8,
 		kSceneSound = 9,
+		kSceneSuspects = 10,
 		kSceneGameCenter = 12,
 		kSceneExitGame = 50
 	};
@@ -169,6 +170,10 @@ private:
 	void runGameCenterCheck(); // the Game Center's scripted pass (WP-157)
 	void runGameCenterClicksCheck(); // and its clicks' (WP-158)
 	void runToolbarCheck(); // and its toolbar's (WP-159)
+	void runSuspectsScene();
+	void runSuspectsCheck(); // the Suspects and Clues scene's scripted pass (WP-160)
+	/** Suspect @p suspect accused: a warning, and the main menu with the player and the save as they were (WP-160 D1) */
+	void accuseSuspect(int suspect);
 	/** The Game Center's room, from the application's offset 0 (0x402939), or -1 */
 	int findGameCenterRoom() const;
 	uint32 _musicResource = 0xFFFFFFFF; // what playGen2Music() started

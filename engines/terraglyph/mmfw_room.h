@@ -320,6 +320,7 @@ public:
 	Common::String takeItem(int32 item) override;
 	Common::String showSnackBox() override;
 	Common::String showDiary() override;
+	void leaveFor(int32 scene) override { _opScene = scene; }
 
 private:
 	struct Still {
@@ -504,6 +505,7 @@ private:
 	bool _exitSequence = false; // the sequence state's next is the leave state (+0x1D8's)
 	int _exitScene = -1;
 	int _leaveScene = -1;
+	int _opScene = -1; // op 9's scene (WP-160), which the next update() leaves for
 	Common::ScopedPtr<MmfwGenerator> _random; // +0x140
 	bool _idleRunning = false;                 // the talker's +8
 	uint32 _idleAt = 0;

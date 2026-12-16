@@ -214,21 +214,41 @@ public:
 		int buttons;         // a ThreeStateButton object, or -1 (0x438B30)
 	};
 
-	/** A ClueInformation's one record: the mystery reads 0, 4 and 0x1C (0x4013E0). */
+	/**
+	 * A ClueInformation's one record: the mystery reads 0, 4 and 0x1C
+	 * (0x4013E0), the Suspects and Clues scene the rest (0x45D520, WP-160).
+	 */
 	struct ClueInformation {
-		int32 id;           // the clue's ID, 0-28 in Jinx, written to slots 9-13
-		int32 suspect;      // 0-4, or 5 for the final clue
-		Resource sounds[3]; // read by later scenes
-		int picture;        // a Picture object, or -1; read by later scenes
-		uint32 number;      // read by later scenes
-		int32 rule;         // 0 any level, 1 Spooky only, 2 any but Spooky
+		int32 id;             // the clue's ID, 0-28 in Jinx, written to slots 9-14
+		int32 suspect;        // 0-4, or 5 for the final clue
+		Resource pictures[3]; // its button's, by state: at rest (offset 8), under the mouse (0x10), pressed (0xC)
+		int text;             // a Picture object shown while the mouse is over it, or -1
+		Resource voice;
+		int32 rule;           // 0 any level, 1 Spooky only, 2 any but Spooky
 	};
 
-	/** A SuspectInformation's one record; the mystery doesn't read it. */
+	/** A SuspectInformation's one record (0x45D520, WP-160) */
 	struct SuspectInformation {
-		int32 id; // 0-4
-		int32 field4;
-		int32 field8;
+		int32 id;     // 0-4
+		int32 button; // its button's ID in the Suspects and Clues scene, 1-5
+		Resource voice;
+	};
+
+	/** MummyApplication: offset 0x8C is the Suspects and Clues scene, scene 10 (0x40364A, WP-160). */
+	static const uint kApplicationSuspectsScene = 0x8C;
+	/** MummyApplication: offset 0xC4 is the suspects, a SuspectList (0x45D520). */
+	static const uint kApplicationSuspects = 0xC4;
+
+	/** A SuspectsAndCluesScene's one record (0x45D520, WP-160) */
+	struct SuspectsScene {
+		Resource background;   // at layer 100
+		Resource music;        // not read by the constructor: the room's plays on
+		Resource arrival;      // Shaggy's line on arrival
+		Resource finalArrival; // and with the final clue in
+		int buttons;           // a ThreeStateButton object, or -1
+		int idle;              // a Sound object, the idle lines, or -1
+		int finalIdle;         // and with the final clue in
+		uint32 idleTime;       // in ms (0x433670)
 	};
 
 	/**
@@ -300,6 +320,7 @@ public:
 	bool getObjectList(uint index, const char *type, Common::Array<int> &objects) const;
 	bool getClueInformation(uint index, ClueInformation &clue) const;
 	bool getSuspectInformation(uint index, SuspectInformation &suspect) const;
+	bool getSuspectsScene(uint index, SuspectsScene &scene) const;
 	/** An Animation's steps, unchecked (MmfwAnimation checks them) */
 	bool getAnimationSteps(uint index, Common::Array<AnimationStep> &steps) const;
 

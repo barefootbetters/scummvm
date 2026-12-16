@@ -29,6 +29,7 @@
 namespace Terraglyph {
 
 class MmfwScripts;
+struct MmfwGameState;
 
 /**
  * Jinx's random number generator (0x42B800 seeds it, 0x42B950 draws):
@@ -115,6 +116,14 @@ public:
 		kSlotFirstClue = 9,
 		kSlotFirstLeftOut = 16
 	};
+	/** The game state's flags for what the player has found (0x45D520, WP-160) */
+	enum {
+		kCluesFound = 6,       // the five clues, then the final one: slots 9 to 14
+		kFlagNewClue = 66,     // a clue found since Suspects and Clues was last open
+		kFlagFirstClue = 67,   // to 72, one a clue
+		kFlagFinalClue = 72,
+		kFlagFirstSuspect = 73 // to 77, one a suspect met
+	};
 	static const char *const kLevelNames[kLevels];
 	static const char *const kSuspectNames[kSuspects];
 	/** The names the culprit setting takes, by suspect: the table at 0x4A2128 (D2) */
@@ -145,6 +154,13 @@ public:
 	 * state's 26. @p culpritKey is the culprit setting, or empty.
 	 */
 	static Result draw(const Common::Array<MmfwClue> &clues, int level, const Common::String &culpritKey, MmfwSeeds &seeds, uint32 *slots);
+
+	/**
+	 * Give the next clue, as op 11 does (0x438230, then 0x401A60): the first
+	 * of flags 67 to 72 that is clear is set, then flag 66. Returns the flag
+	 * set, or -1 if all six were, when only flag 66 is.
+	 */
+	static int giveNextClue(MmfwGameState &state);
 
 	/** The line tools/Get-MmfwScript.ps1 -Mystery gives for it */
 	static Common::String describe(const Result &result, const uint32 *slots);

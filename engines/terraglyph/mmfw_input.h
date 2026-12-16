@@ -30,12 +30,14 @@
 #include "graphics/managed_surface.h"
 
 #include "terraglyph/mmfw_anim.h"
+#include "terraglyph/mmfw_mystery.h"
 #include "terraglyph/mmfw_script.h"
 #include "terraglyph/mmfw_text.h"
 
 namespace Terraglyph {
 
 class TerraglyphEngine;
+struct MmfwGameState;
 
 /**
  * Decode a picture field from the open pictures archives, and say whether it
@@ -103,7 +105,7 @@ public:
 		bool blend[3]; // the picture has an alpha mask
 		uint state;
 		bool pressed;
-		bool enabled; // a disabled one takes no input (0x4117D0), its pictures as they were
+		bool enabled; // a disabled one isn't drawn and takes no input (0x4117D0, WP-160)
 	};
 
 	/** What an input changed. Each is a button's ID, or -1. */
@@ -158,17 +160,24 @@ protected:
 	/**
 	 * Decode the background and the buttons of @p buttons. Returns false,
 	 * after a warning, if the background or a button's picture at rest can't
-	 * be drawn.
+	 * be drawn. With @p allowEmpty, a button with no picture at rest is
+	 * disabled until setButtonPictures() gives it some.
 	 */
 	bool loadButtons(const MmfwScripts &scripts, const TerraglyphEngine &engine, MmfwScripts::Resource background, int buttons,
-	                 const char *what);
+	                 const char *what, bool allowEmpty = false);
+	/**
+	 * Give the button with ID @p id its three pictures (0x432010), by
+	 * state, and enable it. One that can't be drawn is shown at
+	 * rest, after a warning naming @p owner. Returns false, after a warning,
+	 * if the one at rest can't: the button is then disabled.
+	 */
+	bool setButtonPictures(const TerraglyphEngine &engine, uint32 id, const MmfwScripts::Resource pictures[3], const Common::String &owner);
 	/** Any pictures the scene draws besides its buttons */
 	virtual void getLayers(Common::Array<Layered> &layers) const {}
 	/**
 	 * Enable or disable the button with ID @p id, as 0x4117D0 does one
-	 * button: disabled, it takes no input. What it does to the pictures isn't
-	 * traced: they stay as they were, but one under the mouse goes back to
-	 * rest.
+	 * button: disabled, its region takes no input and its picture is hidden
+	 * (0x40A6E0, WP-160). One without pictures stays disabled.
 	 */
 	void setButtonEnabled(uint32 id, bool enabled);
 
@@ -588,6 +597,116 @@ private:
 	MmfwScripts::LevelScene _scene;
 	bool _voiceOk[kLevels] = { false, false, false };
 };
+
+/**
+ * Jinx's Suspects and Clues scene, scene 10, as SceneSuspectsAndClues
+ * builds it (0x45D520, WP-160): the suspects met (flags 73 to 77) and the
+ * clues found (flags 67 to 72, their IDs in slots 9 to 14) on its board,
+ * Shaggy's line on arrival, the new clue's voice after it, the clicks, a
+ * clue's text under the mouse and the idle lines. It says what to play and
+ * where to go; the engine does it.
+ */
+class MmfwSuspectsScene : public MmfwButtonScene {
+public:
+	/** The buttons' IDs: done, the suspects' 1 to 5, the clues' 6 to 11 (0x45D4B0) */
+	enum {
+		kButtonDone = 0,
+		kButtonFirstSuspect = 1,
+		kButtonFirstClue = 6
+	};
+	/** The accusation's scene, theFinaleScene; and done's, from the boat trip, the dig site (0x45D2C0) */
+	static const int kFinaleScene = 6;
+	static const int kBoatTripScene = 27;
+	static const int kDigSiteScene = 31;
+	/** The cursor while the arrival line plays (0x43FEC0) */
+	static const uint32 kWaitCursor = 151;
+
+	/** What the scene does next */
+	struct Action {
+		enum Kind {
+			kNone,
+			kSay,   // play sound on the scene's one player, in place of what it plays
+			kLeave, // go to scene
+			kAccuse // suspect is accused: the finale, scene 6
+		};
+		Kind kind = kNone;
+		MmfwScripts::Resource sound = { 0xFFFFFFFF };
+		int scene = -1;
+		int suspect = -1;
+		Common::String what; // for the log
+	};
+
+	/**
+	 * Read the application's Suspects and Clues scene, decode its pictures,
+	 * and fill the board from @p state; flag 66 is cleared. @p previous is
+	 * the scene before. Returns false, after a warning, if the scene can't be
+	 * drawn. A clue or suspect whose picture, text or voice fails is warned
+	 * of, naming it, and does without. Else @p summary says what is on the
+	 * board.
+	 */
+	bool load(const MmfwScripts &scripts, const TerraglyphEngine &engine, MmfwGameState &state, int previous, Common::String &summary);
+	const MmfwScripts::SuspectsScene &getScene() const { return _scene; }
+
+	/** The arrival at @p now: its line. Clicks do nothing until it ends. */
+	Action start(uint32 now);
+	/**
+	 * What is due at @p now, @p playing saying whether the last sound still
+	 * plays: the arrival line's end, with the new clue's click if there is
+	 * one; or the next idle line.
+	 */
+	Action update(uint32 now, bool playing);
+	/** A click on the button with ID @p id (0x45D2C0) */
+	Action click(uint32 id, uint32 now);
+
+	/** Whether the arrival line plays (WaitForMenuSoundToFinishState, 0x478230) */
+	bool isWaiting() const { return _waiting; }
+	/** Whether the final clue is in (flag 72) */
+	bool isFinal() const { return _final; }
+	/** The clue button whose text shows, the one under the mouse, or -1 */
+	int getTextButton() const;
+	/** The cursor: the wait cursor while the arrival line plays, else the buttons' */
+	uint32 getSceneCursorId() const { return _waiting ? (uint32)kWaitCursor : getCursorId(); }
+	/** The clue on button @p id by name, or the suspect; "" if it has neither */
+	Common::String getOwner(uint32 id) const;
+
+protected:
+	void getLayers(Common::Array<Layered> &layers) const override;
+
+private:
+	struct Clue {
+		Common::String name; // empty: not found
+		MmfwScripts::Resource voice = { 0xFFFFFFFF };
+		MmfwScripts::Picture text = {};
+		Common::SharedPtr<Graphics::ManagedSurface> surface; // its text
+		bool blend = false;
+	};
+	struct Suspect {
+		int32 id;
+		int32 button;
+		Common::String name;
+		MmfwScripts::Resource voice;
+	};
+
+	Action say(MmfwScripts::Resource sound, const Common::String &what) const;
+
+	MmfwScripts::SuspectsScene _scene;
+	Clue _clues[MmfwMystery::kCluesFound];
+	Common::Array<Suspect> _suspects;
+	Common::Array<MmfwScripts::Resource> _idle;
+	uint _nextIdle = 0;
+	uint32 _idleFrom = 0;
+	int _previous = -1;
+	int _newClue = -1; // the button the arrival line's end clicks, or -1
+	bool _final = false;
+	bool _waiting = false;
+};
+
+/**
+ * Log every SuspectsAndCluesScene of @p scripts at resource level 3, as
+ * tools/Get-MmfwScript.ps1 writes its suspects CSV (WP-160). Returns how
+ * many failed.
+ */
+uint checkSuspectsObjects(const MmfwScripts &scripts, const TerraglyphEngine &engine);
 
 /**
  * Log every LevelScene, ClueList, ClueInformation, SuspectList and

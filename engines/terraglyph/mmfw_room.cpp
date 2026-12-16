@@ -1493,6 +1493,15 @@ bool MmfwRoom::update(uint32 now) {
 		_sequence.run(*this, now);
 		changed |= _sequence.getStep() != before;
 	}
+	// Op 9 (WP-160): the application changes scene once the player's steps
+	// have run as far as they go, whatever state the room is in.
+	if (_opScene >= 0 && _mode != kModeLeave) {
+		_mode = kModeLeave;
+		_leaveScene = _opScene;
+		_opScene = -1;
+		debugC(1, kDebugScript, "room %s: op 9: the room leaves for scene %d", _name.c_str(), _leaveScene);
+		changed = true;
+	}
 	// The sequence state's end (0x43F060) sets the state it holds: the
 	// normal state, or for an exit's the leave state (WP-158).
 	if (_mode == kModeSequence && !_sequence.isRunning() && !_fullScreen) {
@@ -3010,13 +3019,16 @@ Common::String MmfwRoom::clickToolbar(int32 id, uint32 now) {
 	// The normal state's slot 13 (0x404020): 3 and 8 straight to the
 	// application (+0x6C, scenes 10 and 11); the rest through 0x43E820, the
 	// idle timer reset first, by the jump table at 0x43EC04.
-	if (id == kIdSuspects || id == kIdDiary) {
-		const int scene = id == kIdSuspects ? kSceneSuspects : kSceneDiary;
-		const char *what = id == kIdSuspects ? "Suspects and Clues" : "the Diary";
-		warning("%s: %s opens scene %d, which isn't built yet; the room stays (WP-159 D1)", _engine.getGameId().c_str(), what, scene);
-		_unbuilt = scene;
-		return Common::String::format("%s (ID %d): the application's +0x6C(%d): scene %d isn't built (D1), so a warning and the room stays", what, id,
-		                              scene, scene);
+	if (id == kIdSuspects) {
+		_mode = kModeLeave;
+		_leaveScene = kSceneSuspects;
+		return Common::String::format("Suspects and Clues (ID %d): the application's +0x6C(%d): the room leaves for it", id, kSceneSuspects);
+	}
+	if (id == kIdDiary) {
+		warning("%s: the Diary opens scene %d, which isn't built yet; the room stays (WP-159 D1)", _engine.getGameId().c_str(), kSceneDiary);
+		_unbuilt = kSceneDiary;
+		return Common::String::format("the Diary (ID %d): the application's +0x6C(%d): scene %d isn't built (D1), so a warning and the room stays", id,
+		                              kSceneDiary, kSceneDiary);
 	}
 	resetIdle(now);
 	switch (id) {
