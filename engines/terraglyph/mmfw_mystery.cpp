@@ -26,6 +26,7 @@
 #include "terraglyph/mmfw_archive.h"
 #include "terraglyph/mmfw_mystery.h"
 #include "terraglyph/mmfw_script.h"
+#include "terraglyph/terraglyph.h"
 
 namespace Terraglyph {
 
@@ -244,6 +245,18 @@ Common::String MmfwMystery::describe(const Result &r, const uint32 *slots) {
 	if (!r.fault.empty())
 		s += "; FAIL: " + r.fault;
 	return s;
+}
+
+int MmfwMystery::giveNextClue(MmfwGameState &state) {
+	int given = -1;
+	for (int k = 0; k < kCluesFound && given < 0; k++) {
+		if (!state.flags[kFlagFirstClue + k])
+			given = kFlagFirstClue + k;
+	}
+	if (given >= 0)
+		state.flags[given] = 1;
+	state.flags[kFlagNewClue] = 1;
+	return given;
 }
 
 } // End of namespace Terraglyph

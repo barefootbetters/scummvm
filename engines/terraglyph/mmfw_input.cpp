@@ -171,7 +171,7 @@ const MmfwCursors::Cursor *MmfwCursors::find(uint32 id) const {
 }
 
 bool MmfwButtonScene::loadButtons(const MmfwScripts &sc, const TerraglyphEngine &engine, MmfwScripts::Resource background, int buttons,
-                                  const char *what) {
+                                  const char *what, bool allowEmpty) {
 	const Common::String &fn = sc.getArchive().getFileName();
 	_buttons.clear();
 	_hovered = -1;
@@ -193,8 +193,9 @@ bool MmfwButtonScene::loadButtons(const MmfwScripts &sc, const TerraglyphEngine 
 		b.record = r;
 		b.state = kAtRest;
 		b.pressed = false;
-		b.enabled = true;
-		for (uint s = 0; s < 3; s++) {
+		b.enabled = !(allowEmpty && r.pictures[kAtRest].isNone());
+		b.blend[0] = b.blend[1] = b.blend[2] = false;
+		for (uint s = 0; s < 3 && b.enabled; s++) {
 			wrong = decodeScenePicture(engine, r.pictures[s], b.pictures[s], b.blend[s]);
 			if (wrong.empty())
 				continue;
@@ -232,6 +233,9 @@ void MmfwButtonScene::compose(Graphics::ManagedSurface &frame) const {
 		}
 	};
 	for (const Button &b : _buttons) {
+		// A disabled button's picture is hidden (0x40A6E0, WP-160).
+		if (!b.enabled)
+			continue;
 		drawUpTo(b.record.layer);
 		const Common::Point at(b.record.x, b.record.y);
 		drawPicture(frame, *b.pictures[b.state], at, b.blend[b.state]);
@@ -257,6 +261,8 @@ int MmfwButtonScene::hitTest(const Common::Point &p) const {
 bool MmfwButtonScene::findPoint(uint index, Common::Point &p) const {
 	// Opaque in all three states, nearest the middle row first.
 	const Button &b = _buttons[index];
+	if (!b.enabled)
+		return false;
 	const int w = b.pictures[0]->w, h = b.pictures[0]->h;
 	for (int d = 0; d < h; d++) {
 		const int y = h / 2 + ((d & 1) ? (d + 1) / 2 : -(d / 2));
@@ -275,6 +281,8 @@ bool MmfwButtonScene::findPoint(uint index, Common::Point &p) const {
 			bool covered = false;
 			for (uint j = index + 1; j < _buttons.size() && !covered; j++) {
 				const Button &o = _buttons[j];
+				if (!o.enabled)
+					continue;
 				for (uint s = 0; s < 3 && !covered; s++) {
 					const Graphics::ManagedSurface &pic = *o.pictures[s];
 					const int ox = at.x - o.record.x, oy = at.y - o.record.y;
@@ -306,7 +314,7 @@ void MmfwButtonScene::setButtonEnabled(uint32 id, bool enabled) {
 	const int i = findButton(id);
 	if (i < 0)
 		return;
-	_buttons[i].enabled = enabled;
+	_buttons[i].enabled = enabled && _buttons[i].pictures[kAtRest];
 	if (!enabled) {
 		_buttons[i].pressed = false;
 		// One under the mouse goes back to rest, as the mouse leaving it
@@ -316,6 +324,34 @@ void MmfwButtonScene::setButtonEnabled(uint32 id, bool enabled) {
 			_hovered = -1;
 		}
 	}
+}
+
+bool MmfwButtonScene::setButtonPictures(const TerraglyphEngine &engine, uint32 id, const MmfwScripts::Resource pictures[3],
+                                        const Common::String &owner) {
+	const int i = findButton(id);
+	if (i < 0) {
+		warning("%s: %s has no button %u to show on", engine.getGameId().c_str(), owner.c_str(), id);
+		return false;
+	}
+	Button &b = _buttons[i];
+	static const char *const kNames[3] = { "at rest", "under the mouse", "pressed" };
+	for (uint s = 0; s < 3; s++) {
+		const Common::String wrong = decodeScenePicture(engine, pictures[s], b.pictures[s], b.blend[s]);
+		if (wrong.empty())
+			continue;
+		if (s == kAtRest) {
+			warning("%s: %s's picture at rest can't be drawn: %s; button %u stays hidden", engine.getGameId().c_str(), owner.c_str(), wrong.c_str(), id);
+			b.pictures[kAtRest].reset();
+			setButtonEnabled(id, false);
+			return false;
+		}
+		warning("%s: %s's picture %s can't be drawn: %s; button %u shows the one at rest", engine.getGameId().c_str(), owner.c_str(), kNames[s],
+		        wrong.c_str(), id);
+		b.pictures[s] = b.pictures[kAtRest];
+		b.blend[s] = b.blend[kAtRest];
+	}
+	setButtonEnabled(id, true);
+	return true;
 }
 
 int MmfwButtonScene::findButton(uint32 id) const {
@@ -1366,7 +1402,7 @@ bool MmfwLevelScene::getVoice(uint32 id, MmfwScripts::Resource &voice) const {
 namespace {
 
 /** What is wrong with a ClueInformation, or an empty string, as the probe checks it */
-Common::String checkClue(const MmfwScripts &sc, uint index) {
+Common::String checkClue(const MmfwScripts &sc, const TerraglyphEngine &engine, uint index) {
 	const MmfwScripts::Object &o = sc.getObject(index);
 	MmfwScripts::ClueInformation c;
 	if (sc.getTypeSize(o.type) != 32)
@@ -1377,14 +1413,14 @@ Common::String checkClue(const MmfwScripts &sc, uint index) {
 		return Common::String::format("suspect %d, not 0-5", c.suspect);
 	if (c.rule < 0 || c.rule > 2)
 		return Common::String::format("level rule %d, not 0-2", c.rule);
-	return checkObjectType(sc, c.picture, "Picture", "picture");
-}
-
-/** A clue's sound as the probe's level CSV names it: one that is in no archive is "missing" */
-Common::String clueSound(const TerraglyphEngine &engine, MmfwScripts::Resource r) {
-	if (r.isNone() || MmfwScripts::findResource(engine.getResourceArchives(), r, false))
-		return probeResource(engine, r, false);
-	return Common::String::format("missing 0x%08X", r.value);
+	static const char *const kPictures[] = { "picture at rest", "picture under the mouse", "picture pressed" };
+	for (uint k = 0; k < 3; k++) {
+		// The picture check decodes every member, so finding it is enough.
+		if (!c.pictures[k].isNone() && !MmfwScripts::findResource(engine.getResourceArchives(), c.pictures[k], true))
+			return Common::String::format("its %s, 0x%08x, is in no open pictures archive", kPictures[k], c.pictures[k].value);
+	}
+	const Common::String text = checkObjectType(sc, c.text, "Picture", "text");
+	return text.empty() ? checkSound(engine, c.voice, "voice") : text;
 }
 
 } // End of anonymous namespace
@@ -1407,7 +1443,7 @@ uint checkLevelObjects(const MmfwScripts &sc, const TerraglyphEngine &engine) {
 		const MmfwScripts::Object &o = sc.getObject(i);
 		MmfwScripts::SuspectInformation s;
 		if (sc.getTypeName(o.type) == "SuspectInformation" && sizeFault(o).empty() && o.records == 1 && sc.getSuspectInformation(i, s) &&
-		    s.id >= 0 && s.id < MmfwMystery::kSuspects)
+		    s.id >= 0 && s.id < MmfwMystery::kSuspects && checkSound(engine, s.voice, "voice").empty())
 			suspects.push_back(s.id);
 	}
 
@@ -1424,14 +1460,17 @@ uint checkLevelObjects(const MmfwScripts &sc, const TerraglyphEngine &engine) {
 			else if (fault.empty() && (s.id < 0 || s.id >= MmfwMystery::kSuspects))
 				fault = Common::String::format("suspect ID %d, not 0-4", s.id);
 			else if (fault.empty())
-				text = Common::String::format("suspect %d fields %d %d", s.id, s.field4, s.field8);
+				fault = checkSound(engine, s.voice, "voice");
+			if (fault.empty())
+				text = Common::String::format("suspect %d button %d voice %s", s.id, s.button, probeResource(engine, s.voice, false).c_str());
 		} else if (type == "ClueInformation") {
-			fault = checkClue(sc, i);
+			fault = checkClue(sc, engine, i);
 			MmfwScripts::ClueInformation c;
 			if (fault.empty() && sc.getClueInformation(i, c))
-				text = Common::String::format("clue %d suspect %d rule %d sounds %s, %s, %s picture %s number %u", c.id, c.suspect, c.rule,
-				                              clueSound(engine, c.sounds[0]).c_str(), clueSound(engine, c.sounds[1]).c_str(),
-				                              clueSound(engine, c.sounds[2]).c_str(), probeObject(sc, c.picture).c_str(), c.number);
+				text = Common::String::format("clue %d suspect %d rule %d pictures %s, %s, %s text %s voice %s", c.id, c.suspect, c.rule,
+				                              probeResource(engine, c.pictures[0], true).c_str(), probeResource(engine, c.pictures[2], true).c_str(),
+				                              probeResource(engine, c.pictures[1], true).c_str(), probeObject(sc, c.text).c_str(),
+				                              probeResource(engine, c.voice, false).c_str());
 		} else if (type == "LevelScene") {
 			MmfwScripts::LevelScene s;
 			fault = sizeFault(o);
@@ -1493,7 +1532,7 @@ uint checkLevelObjects(const MmfwScripts &sc, const TerraglyphEngine &engine) {
 					break;
 				}
 				lines += (r ? "\n" : "") + probeObject(sc, list[r]);
-				if (list[r] < 0 || !checkClue(sc, list[r]).empty()) {
+				if (list[r] < 0 || !checkClue(sc, engine, list[r]).empty()) {
 					fault = Common::String::format("clue %u is object %d, which fails its own check", r, list[r]);
 					break;
 				}
@@ -1556,4 +1595,304 @@ uint checkLevelObjects(const MmfwScripts &sc, const TerraglyphEngine &engine) {
 	debugC(3, kDebugResource, "level check %s: %u objects, %u failed", fn, objects, failed);
 	return failed;
 }
+
+bool MmfwSuspectsScene::load(const MmfwScripts &sc, const TerraglyphEngine &engine, MmfwGameState &state, int previous, Common::String &summary) {
+	const Common::String &fn = sc.getArchive().getFileName();
+	const int root = sc.getRoot();
+	if (root < 0 || sc.getTypeName(sc.getObject(root).type) != "MummyApplication") {
+		warning("MMFW %s: object 0 is not a MummyApplication", fn.c_str());
+		return false;
+	}
+	const auto field = [&](uint offset) {
+		return sc.resolveObject((int32)READ_LE_UINT32(sc.getRecord(root, 0) + offset));
+	};
+	const int sceneIndex = field(MmfwScripts::kApplicationSuspectsScene);
+	if (sceneIndex < 0 || !sc.getSuspectsScene(sceneIndex, _scene)) {
+		warning("MMFW %s: the application has no Suspects and Clues scene", fn.c_str());
+		return false;
+	}
+	if (!loadButtons(sc, engine, _scene.background, _scene.buttons, "Suspects and Clues scene", true))
+		return false;
+	_previous = previous;
+	const auto voiceOf = [&](MmfwScripts::Resource voice, const Common::String &owner) {
+		if (!voice.isNone() && !MmfwScripts::findResource(engine.getResourceArchives(), voice, false)) {
+			warning("%s: %s's voice, 0x%08x, is in no open sounds archive; it is silent", engine.getGameId().c_str(), owner.c_str(), voice.value);
+			voice.value = 0xFFFFFFFF;
+		}
+		return voice;
+	};
+
+	// Each suspect not met has its button hidden (0x4117D0 with 0).
+	Common::Array<int> list;
+	Common::String met, found;
+	const int suspects = field(MmfwScripts::kApplicationSuspects);
+	if (suspects < 0 || !sc.getObjectList(suspects, "SuspectList", list))
+		warning("MMFW %s: the application has no suspects", fn.c_str());
+	_suspects.clear();
+	for (uint k = 0; k < list.size(); k++) {
+		MmfwScripts::SuspectInformation s;
+		if (list[k] < 0 || !sc.getSuspectInformation(list[k], s) || s.id < 0 || s.id >= MmfwMystery::kSuspects) {
+			warning("MMFW %s: suspect %u of the application's list isn't one; left out", fn.c_str(), k);
+			continue;
+		}
+		Suspect suspect;
+		suspect.id = s.id;
+		suspect.button = s.button;
+		suspect.name = sc.getObject(list[k]).name;
+		suspect.voice = voiceOf(s.voice, suspect.name);
+		if (findButton(s.button) < 0)
+			warning("MMFW %s: %s's button, %d, isn't in the scene", fn.c_str(), suspect.name.c_str(), s.button);
+		const uint flag = MmfwMystery::kFlagFirstSuspect + s.id;
+		setButtonEnabled(s.button, state.flags[flag] != 0);
+		if (state.flags[flag])
+			met += Common::String::format("%s%s (flag %u)", met.empty() ? "" : ", ", MmfwMystery::kSuspectNames[s.id], flag);
+		_suspects.push_back(suspect);
+	}
+
+	// Each clue found gives its button its pictures (0x432010), by the ID in
+	// its slot; one not found has its button hidden.
+	list.clear();
+	const int clues = field(MmfwScripts::kApplicationClues);
+	if (clues < 0 || !sc.getObjectList(clues, "ClueList", list))
+		warning("MMFW %s: the application has no clues", fn.c_str());
+	int newest = -1;
+	for (uint k = 0; k < MmfwMystery::kCluesFound; k++) {
+		const uint32 button = kButtonFirstClue + k;
+		const uint flag = MmfwMystery::kFlagFirstClue + k;
+		const uint slot = MmfwMystery::kSlotFirstClue + k;
+		_clues[k] = Clue();
+		setButtonEnabled(button, false);
+		if (!state.flags[flag])
+			continue;
+		newest = button;
+		MmfwScripts::ClueInformation c;
+		int object = -1;
+		for (uint r = 0; r < list.size() && object < 0; r++) {
+			if (list[r] >= 0 && sc.getClueInformation(list[r], c) && (uint32)c.id == state.slots[slot])
+				object = list[r];
+		}
+		if (object < 0) {
+			warning("%s: flag %u says clue %u is found, but slot %u holds %d, no clue's ID; its button stays hidden", engine.getGameId().c_str(), flag, k + 1,
+			        slot, (int32)state.slots[slot]);
+			continue;
+		}
+		Clue &clue = _clues[k];
+		clue.name = sc.getObject(object).name;
+		clue.voice = voiceOf(c.voice, clue.name);
+		setButtonPictures(engine, button, c.pictures, clue.name);
+		Common::Array<MmfwScripts::Picture> text;
+		if (c.text >= 0)
+			sc.getPictures(c.text, text);
+		if (!text.empty()) {
+			clue.text = text[0];
+			const Common::String wrong = decodeScenePicture(engine, clue.text.picture, clue.surface, clue.blend);
+			if (!wrong.empty()) {
+				warning("%s: %s's text can't be drawn: %s", engine.getGameId().c_str(), clue.name.c_str(), wrong.c_str());
+				clue.surface.reset();
+			}
+		} else {
+			warning("%s: %s has no text to show", engine.getGameId().c_str(), clue.name.c_str());
+		}
+		found += Common::String::format("%s%s (flag %u)", found.empty() ? "" : ", ", clue.name.c_str(), flag);
+	}
+
+	// The newest clue is clicked at the end of the first line, if flag 66 is
+	// set; with the final clue in, the done button is hidden and nothing is
+	// clicked.
+	_final = state.flags[MmfwMystery::kFlagFinalClue] != 0;
+	const bool fresh = state.flags[MmfwMystery::kFlagNewClue] != 0;
+	state.flags[MmfwMystery::kFlagNewClue] = 0;
+	_newClue = fresh && !_final ? newest : -1;
+	if (_final)
+		setButtonEnabled(kButtonDone, false);
+	_idle.clear();
+	_nextIdle = 0;
+	const int lines = _final ? _scene.finalIdle : _scene.idle;
+	if (lines >= 0)
+		sc.getSounds(lines, _idle);
+
+	summary = Common::String::format("%s from %s: background %s, %u buttons; suspects met: %s; clues found: %s; %s; flag 66 was %u",
+	                                 sc.getObject(sceneIndex).name.c_str(), sc.getObject(root).name.c_str(),
+	                                 engine.describeResource(_scene.background.value, true).c_str(), _buttons.size(), met.empty() ? "none" : met.c_str(),
+	                                 found.empty() ? "none" : found.c_str(), _final ? "the final clue is in, so no done button" : "the done button",
+	                                 fresh ? 1 : 0);
+	return true;
+}
+
+MmfwSuspectsScene::Action MmfwSuspectsScene::say(MmfwScripts::Resource sound, const Common::String &what) const {
+	Action a;
+	a.kind = sound.isNone() ? Action::kNone : Action::kSay;
+	a.sound = sound;
+	a.what = what;
+	return a;
+}
+
+MmfwSuspectsScene::Action MmfwSuspectsScene::start(uint32 now) {
+	_waiting = true;
+	_idleFrom = now;
+	return say(_final ? _scene.finalArrival : _scene.arrival, _final ? "the line with the final clue in" : "the arrival line");
+}
+
+MmfwSuspectsScene::Action MmfwSuspectsScene::update(uint32 now, bool playing) {
+	if (_waiting) {
+		if (playing)
+			return Action();
+		// 0x43C110 puts in the normal state, then 0x45E690 clicks the new clue.
+		_waiting = false;
+		if (_newClue >= 0) {
+			const uint32 id = _newClue;
+			_newClue = -1;
+			Action a = click(id, now);
+			a.what = "the new clue, clicked at the line's end: " + a.what;
+			return a;
+		}
+		return Action();
+	}
+	if (!_scene.idleTime || _idle.empty() || now - _idleFrom < _scene.idleTime)
+		return Action();
+	// 0x45D4C0: the next line, in turn, and the timer again.
+	const uint k = _nextIdle;
+	_nextIdle = (_nextIdle + 1) % _idle.size();
+	_idleFrom = now;
+	return say(_idle[k], Common::String::format("idle line %u of %u", k + 1, _idle.size()));
+}
+
+MmfwSuspectsScene::Action MmfwSuspectsScene::click(uint32 id, uint32 now) {
+	Action a;
+	if (_waiting) {
+		a.what = "nothing, the arrival line is playing";
+		return a;
+	}
+	_idleFrom = now;
+	if (id == kButtonDone) {
+		a.kind = Action::kLeave;
+		a.scene = _previous == kBoatTripScene ? kDigSiteScene : _previous;
+		a.what = Common::String::format("done: back to scene %d", a.scene);
+		return a;
+	}
+	if (id >= kButtonFirstClue && id < kButtonFirstClue + MmfwMystery::kCluesFound) {
+		const Clue &c = _clues[id - kButtonFirstClue];
+		return say(c.voice, c.name.empty() ? Common::String("a clue not found") : c.name + "'s voice");
+	}
+	for (const Suspect &s : _suspects) {
+		if ((uint32)s.button != id)
+			continue;
+		if (!_final)
+			return say(s.voice, s.name + "'s voice");
+		a.kind = Action::kAccuse;
+		a.scene = kFinaleScene;
+		a.suspect = s.id;
+		a.what = Common::String::format("%s accused: scene %d", s.name.c_str(), a.scene);
+		return a;
+	}
+	a.what = Common::String::format("nothing, button %u is no one's", id);
+	return a;
+}
+
+int MmfwSuspectsScene::getTextButton() const {
+	if (_hovered < 0)
+		return -1;
+	const uint32 id = _buttons[_hovered].record.id;
+	return id >= kButtonFirstClue && id < kButtonFirstClue + MmfwMystery::kCluesFound && _clues[id - kButtonFirstClue].surface ? (int)id : -1;
+}
+
+Common::String MmfwSuspectsScene::getOwner(uint32 id) const {
+	if (id >= kButtonFirstClue && id < kButtonFirstClue + MmfwMystery::kCluesFound)
+		return _clues[id - kButtonFirstClue].name;
+	for (const Suspect &s : _suspects) {
+		if ((uint32)s.button == id)
+			return s.name;
+	}
+	return Common::String();
+}
+
+void MmfwSuspectsScene::getLayers(Common::Array<Layered> &layers) const {
+	// 0x45E920 and 0x45EBD0: the text of the clue under the mouse.
+	const int id = getTextButton();
+	if (id < 0)
+		return;
+	const Clue &c = _clues[id - kButtonFirstClue];
+	Layered l;
+	l.layer = c.text.layer;
+	l.at = Common::Point(c.text.x, c.text.y);
+	l.surface = c.surface.get();
+	l.blend = c.blend;
+	layers.push_back(l);
+}
+
+uint checkSuspectsObjects(const MmfwScripts &sc, const TerraglyphEngine &engine) {
+	const char *fn = sc.getArchive().getFileName().c_str();
+	uint objects = 0, failed = 0;
+	for (uint i = 0; i < sc.getCount(); i++) {
+		const MmfwScripts::Object &o = sc.getObject(i);
+		if (sc.getTypeName(o.type) != "SuspectsAndCluesScene")
+			continue;
+		objects++;
+		Common::String fault;
+		MmfwScripts::SuspectsScene s = {};
+		if (sc.getTypeSize(o.type) != 32)
+			fault = Common::String::format("a SuspectsAndCluesScene of %u bytes, not 32", sc.getTypeSize(o.type));
+		else if (o.records != 1 || !sc.getSuspectsScene(i, s))
+			fault = Common::String::format("%u records, not 1", o.records);
+		if (fault.empty()) {
+			Common::SharedPtr<Graphics::ManagedSurface> bg;
+			bool blend;
+			const Common::String wrong = decodeScenePicture(engine, s.background, bg, blend);
+			if (!wrong.empty())
+				fault = "its background, " + wrong;
+		}
+		if (fault.empty())
+			fault = checkSound(engine, s.music, "music");
+		if (fault.empty())
+			fault = checkSound(engine, s.arrival, "arrival line");
+		if (fault.empty())
+			fault = checkSound(engine, s.finalArrival, "line with the final clue in");
+		if (fault.empty())
+			fault = checkObjectType(sc, s.buttons, "ThreeStateButton", "buttons");
+		if (fault.empty()) {
+			// Button 0 is done, 6 to 11 the clues'; and each suspect's own.
+			Common::Array<MmfwScripts::ThreeStateButton> buttons;
+			if (s.buttons >= 0)
+				sc.getButtons(s.buttons, buttons);
+			const auto has = [&buttons](int32 id) {
+				for (const MmfwScripts::ThreeStateButton &b : buttons) {
+					if (b.id == (uint32)id)
+						return true;
+				}
+				return false;
+			};
+			if (!has(MmfwSuspectsScene::kButtonDone))
+				fault = "its buttons have no ID 0, done";
+			for (int k = 0; k < MmfwMystery::kCluesFound && fault.empty(); k++) {
+				if (!has(MmfwSuspectsScene::kButtonFirstClue + k))
+					fault = Common::String::format("its buttons have no ID %d, clue %d's", MmfwSuspectsScene::kButtonFirstClue + k, k + 1);
+			}
+			for (uint k = 0; k < sc.getCount() && fault.empty(); k++) {
+				MmfwScripts::SuspectInformation who;
+				if (sc.getSuspectInformation(k, who) && checkSound(engine, who.voice, "voice").empty() && !has(who.button))
+					fault = Common::String::format("its buttons have no ID %d, suspect %d's", who.button, who.id);
+			}
+		}
+		const int lines[2] = { s.idle, s.finalIdle };
+		for (uint k = 0; k < 2 && fault.empty(); k++) {
+			fault = checkObjectType(sc, lines[k], "Sound", "idle lines");
+			if (fault.empty() && (lines[k] < 0 || !sc.getObject(lines[k]).records))
+				fault = Common::String::format("its idle lines at %u are empty", 20 + 4 * k);
+		}
+		if (fault.empty() && (int32)s.idleTime <= 0)
+			fault = Common::String::format("its idle time is %d ms", (int32)s.idleTime);
+		if (!fault.empty()) {
+			debugC(3, kDebugResource, "suspects %s %u %s SuspectsAndCluesScene FAIL: %s", fn, i, o.name.c_str(), fault.c_str());
+			failed++;
+			continue;
+		}
+		debugC(3, kDebugResource, "suspects %s %u %s SuspectsAndCluesScene background %s music %s lines %s, %s buttons %s idle %s, %s time %u", fn, i,
+		       o.name.c_str(), probeResource(engine, s.background, true).c_str(), probeResource(engine, s.music, false).c_str(),
+		       probeResource(engine, s.arrival, false).c_str(), probeResource(engine, s.finalArrival, false).c_str(), probeObject(sc, s.buttons).c_str(),
+		       probeObject(sc, s.idle).c_str(), probeObject(sc, s.finalIdle).c_str(), s.idleTime);
+	}
+	debugC(3, kDebugResource, "suspects check %s: %u objects, %u failed", fn, objects, failed);
+	return failed;
+}
+
 } // End of namespace Terraglyph

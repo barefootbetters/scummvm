@@ -387,7 +387,7 @@ void TerraglyphEngine::changeScene(int scene) {
 
 bool TerraglyphEngine::isSceneBuilt(int scene) {
 	return scene == kSceneMainMenu || scene == kSceneLevel || scene == kSceneQuit || scene == kSceneSignIn || scene == kSceneSound ||
-	       scene == kSceneGameCenter || scene == kSceneExitGame;
+	       scene == kSceneSuspects || scene == kSceneGameCenter || scene == kSceneExitGame;
 }
 
 bool TerraglyphEngine::playResource(uint32 resource, Audio::SoundHandle &handle) {
@@ -1609,6 +1609,12 @@ Common::Error TerraglyphEngine::runGen2() {
 			checkToolbarObjects(*_scripts, *this);
 		if (debugChannelSet(3, kDebugGraphics))
 			runToolbarCheck();
+		// The Suspects and Clues scene's object and its pass (WP-160), after
+		// WP-159's lines so they stay as they were.
+		if (debugChannelSet(3, kDebugResource) && _scripts)
+			checkSuspectsObjects(*_scripts, *this);
+		if (debugChannelSet(3, kDebugGraphics))
+			runSuspectsCheck();
 		debugC(3, kDebugScript, "self-test done");
 		// The self-test ends here, before the window's loop. An error return
 		// would open a dialog, which hangs a headless run, so stop cleanly.
@@ -1627,7 +1633,7 @@ Common::Error TerraglyphEngine::runGen2() {
 		if (!menu.load(*_scripts, *this, summary))
 			return Common::Error(Common::kNoGameDataFoundError, "the main menu, from the scripts");
 	}
-	warning("%s: the Gen 2 game is not playable yet; its main menu, Sign In, Level, Quit and Sound scenes and the Game Center are shown, and the menu's other buttons go nowhere",
+	warning("%s: the Gen 2 game is not playable yet; its main menu, Sign In, Level, Quit, Sound and Suspects and Clues scenes and the Game Center are shown, and the menu's other buttons go nowhere",
 	        getGameId().c_str());
 	CursorMan.showMouse(true);
 	changeScene(kSceneMainMenu);
@@ -1646,6 +1652,8 @@ Common::Error TerraglyphEngine::runGen2() {
 			runLevelScene();
 		} else if (_scene == kSceneGameCenter) {
 			runGameCenterScene();
+		} else if (_scene == kSceneSuspects) {
+			runSuspectsScene();
 		} else if (_scene == kSceneExitGame) {
 			// SceneExitGame (0x43AA10) asks the application to end; here that
 			// is ScummVM's own quit (D1).
@@ -2210,7 +2218,8 @@ int TerraglyphEngine::findGameCenterRoom() const {
 void TerraglyphEngine::runGameCenterScene() {
 	// SceneGameCenter (WP-157): theGenterCommonInfo as scene 12, its music
 	// and gang, and its arrival. WP-158: its clicks and the idle timer. An
-	// exit's sequence ends in the leave state; scenes 21, 14 and 34 aren't
+	// exit's sequence ends in the leave state; WP-160: so does an op 9, or
+	// the toolbar's Suspects and Clues. Scenes 21, 14 and 34 aren't
 	// built, so the room closes, the player is saved, a warning names the
 	// scene and the main menu comes back, signed in (D1). Closing the room
 	// sets its mark.
@@ -2274,12 +2283,540 @@ void TerraglyphEngine::runGameCenterScene() {
 		// The toolbar's main menu button (WP-159): scene 8, built.
 		debugC(1, kDebugScript, "game center: the main menu button: scene %d, %s signed in", leave, _playerName.empty() ? "nobody" : _playerName.c_str());
 		changeScene(kSceneMainMenu);
+	} else if (leave == kSceneSuspects) {
+		// The toolbar's Suspects and Clues button, or a sequence's op 9
+		// (WP-160).
+		debugC(1, kDebugScript, "game center: to scene %d, Suspects and Clues", leave);
+		changeScene(leave);
 	} else if (leave >= 0) {
 		// D1: the scene isn't built, so back to the main menu, signed in.
 		warning("%s: the Game Center's exit leads to scene %d, which isn't built yet, so the main menu comes back with %s signed in",
 		        getGameId().c_str(), leave, _playerName.empty() ? "nobody" : _playerName.c_str());
 		changeScene(kSceneMainMenu);
 	}
+}
+
+void TerraglyphEngine::accuseSuspect(int suspect) {
+	// 0x45D2C0 with the final clue in. The game clears the player, deletes the
+	// save and plays the finale, scene 6. That isn't built, so the player and
+	// the save are kept as they are and the main menu comes back (WP-160 D1).
+	warning("%s: %s accused %s; the finale, scene %d, isn't built yet, so the main menu comes back with %s signed in and the save kept", getGameId().c_str(),
+	        _playerName.empty() ? "nobody" : _playerName.c_str(), suspect >= 0 && suspect < MmfwMystery::kSuspects ? MmfwMystery::kSuspectNames[suspect] : "nobody",
+	        MmfwSuspectsScene::kFinaleScene, _playerName.empty() ? "nobody" : _playerName.c_str());
+	changeScene(kSceneMainMenu);
+}
+
+void TerraglyphEngine::runSuspectsScene() {
+	// SceneSuspectsAndClues (WP-160), from the toolbar's button or a
+	// sequence's op 9: the suspects met and the clues found. The room's music
+	// plays on (Inferred: the scene neither starts nor stops any).
+	MmfwSuspectsScene scene;
+	Common::String summary;
+	if (!scene.load(*_scripts, *this, _gameState, _previousScene, summary)) {
+		warning("%s: the Suspects and Clues scene can't be built; back to scene %d", getGameId().c_str(), _previousScene);
+		changeScene(_previousScene);
+		return;
+	}
+	debugC(1, kDebugScript, "suspects scene: %s; %s signed in", summary.c_str(), _playerName.empty() ? "nobody" : _playerName.c_str());
+
+	Graphics::ManagedSurface frame;
+	const auto show = [&]() {
+		scene.compose(frame);
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
+	};
+	// The scene's one voice player (0x4352F0).
+	Audio::SoundHandle voice;
+	const auto act = [&](const MmfwSuspectsScene::Action &a) {
+		if (!a.what.empty())
+			debugC(1, kDebugScript, "suspects scene: %s", a.what.c_str());
+		if (a.kind == MmfwSuspectsScene::Action::kSay) {
+			if (!playResource(a.sound.value, voice))
+				warning("%s: Suspects and Clues' %s, 0x%08x, can't be played", getGameId().c_str(), a.what.c_str(), a.sound.value);
+		} else if (a.kind == MmfwSuspectsScene::Action::kLeave) {
+			if (isSceneBuilt(a.scene)) {
+				changeScene(a.scene);
+			} else {
+				warning("%s: Suspects and Clues goes back to scene %d, which isn't built yet, so the main menu comes back", getGameId().c_str(), a.scene);
+				changeScene(kSceneMainMenu);
+			}
+		} else if (a.kind == MmfwSuspectsScene::Action::kAccuse) {
+			accuseSuspect(a.suspect);
+		}
+	};
+	scene.mouseMove(_system->getEventManager()->getMousePos(), false);
+	show();
+	act(scene.start(_system->getMillis()));
+	uint32 cursor = scene.getSceneCursorId();
+	showGameCursor(cursor);
+
+	Common::Event e;
+	Graphics::FrameLimiter limiter(_system, 60);
+	bool held = false;
+	while (!shouldQuit() && !_sceneChanged) {
+		while (!_sceneChanged && _system->getEventManager()->pollEvent(e)) {
+			MmfwButtonScene::Changes c;
+			if (e.type == Common::EVENT_MOUSEMOVE) {
+				c = scene.mouseMove(e.mouse, held);
+			} else if (e.type == Common::EVENT_LBUTTONDOWN) {
+				held = true;
+				c = scene.mouseDown(e.mouse);
+			} else if (e.type == Common::EVENT_LBUTTONUP) {
+				held = false;
+				c = scene.mouseUp(e.mouse);
+			} else {
+				continue;
+			}
+			if (c.redraw)
+				show();
+			if (c.clicked >= 0)
+				act(scene.click(c.clicked, _system->getMillis()));
+		}
+		if (!_sceneChanged)
+			act(scene.update(_system->getMillis(), _mixer->isSoundHandleActive(voice)));
+		if (cursor != scene.getSceneCursorId()) {
+			cursor = scene.getSceneCursorId();
+			showGameCursor(cursor);
+		}
+		animateGameCursor();
+		limiter.delayBeforeSwap();
+		_system->updateScreen();
+		limiter.startFrame();
+	}
+	_mixer->stopHandle(voice);
+}
+
+void TerraglyphEngine::runSuspectsCheck() {
+	// Suspects and Clues with no window (WP-160), after WP-159's pass, on a
+	// clock of its own, 10 ms a tick: a new player, whose six clues are the
+	// pass's own. The empty board; the vase, back to the Game Center; one of
+	// the game's sequences there, whose op 11 gives a clue and op 9 opens the
+	// scene; the clue's voice after Shaggy's line, once; five clues and five
+	// suspects, each voice and text; the final clue and the accusation (D1);
+	// and the save read back. Each button's flag, voice and place are kept
+	// here, apart from MmfwSuspectsScene. The player is deleted; the save
+	// folder must start empty.
+	typedef MmfwSuspectsScene::Action Action;
+	static const struct {
+		uint32 button;
+		uint flag;
+		const char *name;
+		uint32 voice; // Mummy.MMA's archive ID is 0; HD.MMA's is 0x2710
+		uint32 clue;  // the ID the pass puts in its slot, 9 to 14
+	} kBoard[] = {
+		{ 1, 73, "helmutSuspect", 160, 0 },        { 2, 74, "starrySuspect", 158, 0 },      { 3, 75, "ishmaelSuspect", 156, 0 },
+		{ 4, 76, "josephSuspect", 164, 0 },        { 5, 77, "turnbucklesSuspect", 162, 0 }, { 6, 67, "alienKeyChainClue", 228, 0 },
+		{ 7, 68, "hatFeatherClue", 231, 11 },      { 8, 69, "paintbrushClue", 183, 17 },    { 9, 70, "starChartClue", 185, 23 },
+		{ 10, 71, "calculatorClue", 215, 5 },      { 11, 72, "finalTreasureClue", 0x271001E1, 8 }
+	};
+	const char *const kSequence = "theSphinxRearSequenceEnterFromPDAGameGetClueClosed";
+	uint failed = 0, clicks = 0;
+	const auto expect = [&failed](bool ok, const Common::String &what) {
+		if (!ok) {
+			debugC(3, kDebugGraphics, "suspects pass: FAIL, %s", what.c_str());
+			failed++;
+		}
+	};
+	if (!_scripts) {
+		debugC(3, kDebugGraphics, "suspects pass: FAIL, no scripts");
+		return;
+	}
+	Common::Array<Gen2Player> players;
+	listGen2Players(players);
+	if (!players.empty()) {
+		debugC(3, kDebugGraphics, "suspects pass: FAIL, the save folder already holds %u players; the pass needs an empty one", players.size());
+		return;
+	}
+	const bool wasFirst = _firstSignIn;
+	const auto finish = [&]() {
+		listGen2Players(players);
+		for (const Gen2Player &p : players) {
+			debugC(3, kDebugGraphics, "suspects pass: delete %s, slot %d", p.name.c_str(), p.slot);
+			deletePlayer(p.slot);
+		}
+		_firstSignIn = wasFirst;
+		_gameState.reset();
+		debugC(3, kDebugGraphics, "suspects pass: closed, %u clicks, %u failed", clicks, failed);
+	};
+
+	// 1. A new player, made as Sign In's Play makes one, its mark for the
+	// Game Center set and its clues the pass's own.
+	_scene = _previousScene = 0;
+	changeScene(kSceneMainMenu);
+	changeScene(kSceneSignIn);
+	MmfwSignInScene signIn;
+	Common::String sum;
+	bool made = signIn.load(*_scripts, *this, sum);
+	if (made) {
+		signIn.setPlayers(playerNames(players));
+		_firstSignIn = false;
+		for (const char *c = "suspects"; *c; c++) {
+			uint32 id;
+			if (signIn.mapCharacter(*c, id))
+				signIn.edit(id);
+		}
+		made = playSignIn(signIn, players, false).created;
+	}
+	expect(made && _playerSlot >= 0, "no new player");
+	if (!made || _playerSlot < 0) {
+		finish();
+		return;
+	}
+	const int slot = _playerSlot;
+	_gameState.marks[kSceneGameCenter] = 1;
+	for (uint k = 0; k < MmfwMystery::kCluesFound; k++)
+		_gameState.slots[9 + k] = kBoard[5 + k].clue;
+	_scene = kSceneGameCenter;
+	_previousScene = kSceneLevel;
+
+	uint32 now = 0, soundUntil = 0;
+	Graphics::ManagedSurface frame;
+	const auto screen = [&](const MmfwSuspectsScene &scene) {
+		scene.compose(frame);
+		return hashRgba(frame.rawSurface());
+	};
+	const auto stateMd5 = [](const MmfwGameState &state) {
+		Common::MemoryWriteStreamDynamic out(DisposeAfterUse::YES);
+		state.write(out);
+		Common::MemoryReadStream in(out.getData(), out.size());
+		return Common::computeStreamMD5AsString(in);
+	};
+	// What the scene said to do: a sound lasts its length on the pass's clock.
+	const auto act = [&](const Action &a, const Common::String &what) {
+		Common::String sound;
+		if (a.kind == Action::kSay) {
+			const MmfwArchive *archive = MmfwScripts::findResource(getResourceArchives(), a.sound, false);
+			const MmfwSounds *sounds = archive ? getSounds(archive) : nullptr;
+			const uint32 length = sounds && a.sound.getMember() < sounds->getCount() ? sounds->getLengthMs(a.sound.getMember()) : 0;
+			soundUntil = now + length;
+			sound = Common::String::format(": %s, %u ms", describeResource(a.sound.value, false).c_str(), length);
+		}
+		debugC(3, kDebugGraphics, "suspects pass: %s, %u ms: %s%s", what.c_str(), now, a.what.empty() ? "nothing" : a.what.c_str(), sound.c_str());
+		return a;
+	};
+	// The scene opened from @p previous: its board against the flags as the
+	// pass reads them, then its line.
+	const auto open = [&](MmfwSuspectsScene &scene, int previous, uint32 line, const Common::String &what) {
+		byte flags[MmfwGameState::kFlags];
+		memcpy(flags, _gameState.flags, sizeof(flags));
+		Common::String summary;
+		if (!scene.load(*_scripts, *this, _gameState, previous, summary)) {
+			debugC(3, kDebugGraphics, "suspects pass: %s: FAIL, not built", what.c_str());
+			failed++;
+			return false;
+		}
+		debugC(3, kDebugGraphics, "suspects pass: %s: after scene %d, %s; screen md5 %s", what.c_str(), previous, summary.c_str(), screen(scene).c_str());
+		expect(_gameState.flags[66] == 0, what + ": flag 66 isn't cleared");
+		Common::String board;
+		for (uint k = 0; k < scene.getButtonCount(); k++) {
+			const MmfwButtonScene::Button &b = scene.getButton(k);
+			const bool done = b.record.id == 0;
+			uint flag = 72;
+			Common::String name = "done";
+			for (uint n = 0; n < ARRAYSIZE(kBoard); n++) {
+				if (kBoard[n].button == b.record.id) {
+					flag = kBoard[n].flag;
+					name = kBoard[n].name;
+				}
+			}
+			const bool wanted = done ? !flags[72] : flags[flag] != 0;
+			if (b.enabled)
+				board += Common::String::format("%s%u %s", board.empty() ? "" : ", ", b.record.id, name.c_str());
+			expect(b.enabled == wanted, Common::String::format("%s: button %u, %s, is %s with flag %u at %u", what.c_str(), b.record.id, name.c_str(),
+			                                                   b.enabled ? "shown" : "hidden", flag, flags[flag]));
+			if (b.enabled && !done)
+				expect(scene.getOwner(b.record.id) == name, Common::String::format("%s: button %u is %s, not %s", what.c_str(), b.record.id,
+				                                                                  scene.getOwner(b.record.id).c_str(), name.c_str()));
+		}
+		debugC(3, kDebugGraphics, "suspects pass: %s: the board: %s", what.c_str(), board.empty() ? "empty" : board.c_str());
+		const Action a = act(scene.start(now), what);
+		expect(a.kind == Action::kSay && a.sound.value == line, Common::String::format("%s: the line isn't Mummy.MMA %u", what.c_str(), line));
+		expect(scene.isWaiting() && scene.getSceneCursorId() == 151, what + ": not waiting for the line, with cursor 151");
+		return true;
+	};
+	// The clock to the arrival line's end. Returns what the scene did then.
+	const auto lineEnd = [&](MmfwSuspectsScene &scene, const Common::String &what) {
+		const uint32 end = soundUntil;
+		Action a;
+		while (scene.isWaiting()) {
+			now += 10;
+			a = scene.update(now, now < soundUntil);
+		}
+		expect(now >= end && now < end + 10, what + ": the line's state didn't end with the line");
+		return act(a, what + ", the line ended");
+	};
+	// The clock to the next thing the scene does, or @p ms.
+	const auto waitFor = [&](MmfwSuspectsScene &scene, uint32 ms, const Common::String &what) {
+		const uint32 until = now + ms;
+		Action a;
+		while (a.kind == Action::kNone && now < until) {
+			now += 10;
+			a = scene.update(now, now < soundUntil);
+		}
+		return act(a, what);
+	};
+	// The mouse to button @p id, pressed and let go.
+	const auto clickButton = [&](MmfwSuspectsScene &scene, uint32 id, const Common::String &what) {
+		const int k = scene.findButton(id);
+		Common::Point p;
+		if (k < 0 || !scene.findPoint(k, p)) {
+			debugC(3, kDebugGraphics, "suspects pass: FAIL, %s: button %u has no point to click", what.c_str(), id);
+			failed++;
+			return Action();
+		}
+		clicks++;
+		scene.mouseMove(p, false);
+		scene.mouseDown(p);
+		const int clicked = scene.mouseUp(p).clicked;
+		const Common::String at = Common::String::format("click %u, %s, button %u at (%d, %d), cursor %u", clicks, what.c_str(), id, p.x, p.y,
+		                                                 scene.getSceneCursorId());
+		expect(clicked == (int)id, what + ": the click didn't reach the button");
+		return act(clicked >= 0 ? scene.click(clicked, now) : Action(), at);
+	};
+	const auto openRoom = [&](MmfwRoom &room, int previous, const char *what) {
+		room.setSilent(true);
+		Common::String summary;
+		if (!room.load(*_scripts, findGameCenterRoom(), kSceneGameCenter, summary)) {
+			debugC(3, kDebugGraphics, "suspects pass: %s: FAIL, not built", what);
+			failed++;
+			return false;
+		}
+		const Common::String chose = room.arrive(previous, now);
+		room.seedRandom(160);
+		debugC(3, kDebugGraphics, "suspects pass: %s at %u ms: after scene %d, %s", what, now, previous, chose.c_str());
+		expect(room.getArrivalSequence() == -1, Common::String(what) + ": an entrance was played");
+		return true;
+	};
+	// One of the game's "gets a clue" sequences in the Game Center, as the
+	// console's seq_play runs it, until the room leaves; then the room closed
+	// and the player saved, as the Game Center does.
+	const auto giveClue = [&](uint flag) {
+		MmfwRoom room(*this, _gameState);
+		const Common::String what = Common::String::format("the sequence for flag %u", flag);
+		if (!openRoom(room, kSceneSuspects, "the Game Center"))
+			return;
+		expect(!_gameState.flags[flag], what + ": the flag is set already");
+		const int object = _scripts->findObject(kSequence);
+		expect(object >= 0 && room.playSequenceObject(object, now), what + " didn't play");
+		for (const uint32 until = now + 10000; room.getLeaveScene() < 0 && now < until;) {
+			now += 10;
+			room.update(now);
+		}
+		for (const Common::String &line : room.getSequence().takeLog())
+			debugC(3, kDebugGraphics, "suspects pass: %s: %s", what.c_str(), line.c_str());
+		Common::String flags;
+		for (uint k = 66; k <= 77; k++)
+			flags += Common::String::format(" %u", _gameState.flags[k]);
+		debugC(3, kDebugGraphics, "suspects pass: %s: leaving for scene %d at %u ms; flags 66 to 77:%s", what.c_str(), room.getLeaveScene(), now, flags.c_str());
+		expect(room.getLeaveScene() == 10, what + ": the room doesn't leave for scene 10");
+		bool order = _gameState.flags[66] == 1;
+		for (uint k = 67; k <= 72; k++)
+			order = order && _gameState.flags[k] == (k <= flag ? 1 : 0);
+		expect(order, what + ": flags 66 and 67 to itself aren't the ones set");
+		expect(_gameState.flags[74] == 1, what + ": flag 74, Starry, isn't set");
+		room.close();
+		saveGen2Player();
+	};
+
+	// 2. The toolbar's button, the way in; then the empty board: the vase
+	// only, and nothing where the others would be.
+	{
+		MmfwRoom room(*this, _gameState);
+		if (openRoom(room, kSceneSuspects, "the Game Center")) {
+			const auto press = [&](int32 id, const char *what) {
+				for (uint k = 0; k < room.getRegions().size(); k++) {
+					Common::Point p;
+					const MmfwRoom::Region &r = room.getRegions()[k];
+					if (r.kind != MmfwRoom::Region::kToolbar || r.index != id || !room.findPoint(k, p))
+						continue;
+					clicks++;
+					const uint32 cursor = room.getCursorAt(p);
+					debugC(3, kDebugGraphics, "suspects pass: click %u, %s, at (%d, %d), cursor %u: %s", clicks, what, p.x, p.y, cursor, room.click(p, now).c_str());
+					return;
+				}
+				expect(false, Common::String(what) + " has no point to click");
+			};
+			const auto rest = [&]() {
+				for (const uint32 limit = now + 60000; now < limit && (!room.isQuiet() || room.isToolbarMoving());) {
+					now += 10;
+					room.update(now);
+				}
+			};
+			rest();
+			press(MmfwRoom::kIdMysteryMachine, "the Mystery Machine");
+			rest();
+			expect(room.isToolbarOpen(), "the toolbar isn't open");
+			press(MmfwRoom::kIdSuspects, "Suspects and Clues");
+			expect(room.getLeaveScene() == 10, "Suspects and Clues doesn't leave the room for scene 10");
+		}
+	}
+	{
+		MmfwSuspectsScene scene;
+		if (open(scene, kSceneGameCenter, 676, "the empty board")) {
+			const Action early = clickButton(scene, 0, "the vase during the line");
+			expect(early.kind == Action::kNone && scene.isWaiting(), "a click during the line did something");
+			const Action ended = lineEnd(scene, "the empty board");
+			expect(ended.kind == Action::kNone && scene.getSceneCursorId() != 151, "something spoke after the line with no new clue");
+			for (uint k = 0; k < scene.getButtonCount(); k++) {
+				const MmfwButtonScene::Button &b = scene.getButton(k);
+				if (b.record.id == 0)
+					continue;
+				const Graphics::ManagedSurface *pic = b.pictures[0].get();
+				const Common::Point p(b.record.x + (pic ? pic->w / 2 : 40), b.record.y + (pic ? pic->h / 2 : 40));
+				const int hit = scene.hitTest(p);
+				scene.mouseMove(p, false);
+				scene.mouseDown(p);
+				const int clicked = scene.mouseUp(p).clicked;
+				debugC(3, kDebugGraphics, "suspects pass: a click at (%d, %d), where button %u would be: hits %d, clicks %d", p.x, p.y, b.record.id, hit, clicked);
+				expect(hit < 0 && clicked < 0, Common::String::format("hidden button %u took a click", b.record.id));
+			}
+			const Action idle = waitFor(scene, 31000, "left alone");
+			expect(idle.kind == Action::kSay && idle.sound.value == 675, "the idle line isn't Mummy.MMA 675");
+			const uint32 first = now;
+			const Action again = waitFor(scene, 31000, "left alone again");
+			expect(again.sound.value == 675 && now - first == 30000, "the idle line didn't come again 30 seconds on");
+			const Action done = clickButton(scene, 0, "the vase");
+			expect(done.kind == Action::kLeave && done.scene == kSceneGameCenter, "the vase doesn't go back to scene 12");
+		}
+		MmfwSuspectsScene boat;
+		if (open(boat, 27, 676, "from the boat trip")) {
+			lineEnd(boat, "from the boat trip");
+			const Action done = clickButton(boat, 0, "the vase from the boat trip");
+			expect(done.kind == Action::kLeave && done.scene == 31, "the vase from scene 27 doesn't go to 31");
+		}
+	}
+
+	// 3. The first clue, from a sequence: its voice after the line, once.
+	giveClue(67);
+	{
+		MmfwSuspectsScene scene;
+		if (open(scene, kSceneGameCenter, 676, "the first clue")) {
+			const Action spoke = lineEnd(scene, "the first clue");
+			expect(spoke.kind == Action::kSay && spoke.sound.value == kBoard[5].voice, "the new clue didn't speak after the line");
+		}
+		MmfwSuspectsScene again;
+		if (open(again, kSceneGameCenter, 676, "the first clue again")) {
+			const Action spoke = lineEnd(again, "the first clue again");
+			expect(spoke.kind == Action::kNone, "the clue spoke again with flag 66 clear");
+		}
+	}
+
+	// 4. The second: a click on the first clue while the line plays does
+	// nothing but show its text; the line plays on, and the new clue speaks.
+	giveClue(68);
+	{
+		MmfwSuspectsScene scene;
+		if (open(scene, kSceneGameCenter, 676, "the second clue")) {
+			const uint32 end = soundUntil;
+			now += 500;
+			const Action early = clickButton(scene, 6, "the first clue during the line");
+			expect(early.kind == Action::kNone && scene.isWaiting() && soundUntil == end, "a clue's click during the line did something");
+			expect(scene.getTextButton() == 6, "the first clue's text isn't shown during the line");
+			const Action spoke = lineEnd(scene, "the second clue");
+			expect(spoke.kind == Action::kSay && spoke.sound.value == kBoard[6].voice, "the second clue didn't speak after the line");
+		}
+	}
+
+	// 5. Five clues and five suspects: each one's text, gone off it, and voice.
+	for (int flag = 69; flag <= 71; flag++) {
+		const int given = MmfwMystery::giveNextClue(_gameState);
+		debugC(3, kDebugGraphics, "suspects pass: the next clue: flag %d", given);
+		expect(given == flag, Common::String::format("the next clue isn't flag %d", flag));
+	}
+	for (uint k = 73; k <= 77; k++)
+		_gameState.flags[k] = 1;
+	{
+		MmfwSuspectsScene scene;
+		if (open(scene, kSceneGameCenter, 676, "five clues")) {
+			const Action spoke = lineEnd(scene, "five clues");
+			expect(spoke.sound.value == kBoard[9].voice, "the fifth clue didn't speak after the line");
+			Common::Point off;
+			expect(scene.findOffPoint(off), "no point off the buttons");
+			scene.mouseMove(off, false);
+			const Common::String rest = screen(scene);
+			Common::Array<Common::String> texts;
+			for (uint k = 5; k < 10; k++) {
+				Common::Point p;
+				const int b = scene.findButton(kBoard[k].button);
+				if (b < 0 || !scene.findPoint(b, p)) {
+					expect(false, Common::String::format("no point over %s", kBoard[k].name));
+					continue;
+				}
+				scene.mouseMove(p, false);
+				const int shown = scene.getTextButton();
+				const Common::String over = screen(scene);
+				scene.mouseMove(off, false);
+				const Common::String away = screen(scene);
+				debugC(3, kDebugGraphics, "suspects pass: the mouse over %s at (%d, %d): its text %s, screen md5 %s; off it, %s", kBoard[k].name, p.x, p.y,
+				       shown == (int)kBoard[k].button ? "shown" : "not shown", over.c_str(), away == rest ? "gone" : "not gone");
+				expect(shown == (int)kBoard[k].button && over != rest, Common::String::format("%s's text isn't shown", kBoard[k].name));
+				expect(away == rest && scene.getTextButton() < 0, Common::String::format("%s's text isn't gone off it", kBoard[k].name));
+				expect(Common::find(texts.begin(), texts.end(), over) == texts.end(), Common::String::format("%s's text is another's", kBoard[k].name));
+				texts.push_back(over);
+			}
+			for (uint k = 0; k < 10; k++) {
+				const Action a = clickButton(scene, kBoard[k].button, kBoard[k].name);
+				expect(a.kind == Action::kSay && a.sound.value == kBoard[k].voice, Common::String::format("%s doesn't say its own line", kBoard[k].name));
+				now += 1000;
+			}
+		}
+	}
+
+	// 6. The sixth, the final clue: the other line, no vase, both idle lines,
+	// the clue's voice, and the accusation, which changes nothing (D1).
+	giveClue(72);
+	Common::String saved;
+	{
+		MmfwGameState before;
+		const Common::String err = readGen2Save(slot, before);
+		expect(err.empty(), "the save can't be read before the accusation");
+		saved = stateMd5(before);
+		debugC(3, kDebugGraphics, "suspects pass: the save before the accusation: md5 %s", saved.c_str());
+		MmfwSuspectsScene scene;
+		if (open(scene, kSceneGameCenter, 165, "the final clue")) {
+			const Action spoke = lineEnd(scene, "the final clue");
+			expect(spoke.kind == Action::kNone, "something spoke after the final clue's line");
+			const int vase = scene.findButton(0);
+			Common::Point p;
+			expect(vase >= 0 && !scene.findPoint(vase, p), "the vase can still be clicked");
+			static const uint32 kIdle[] = { 166, 167, 166 };
+			for (uint k = 0; k < ARRAYSIZE(kIdle); k++) {
+				const Action idle = waitFor(scene, 31000, "left alone with the final clue");
+				expect(idle.sound.value == kIdle[k], Common::String::format("idle line %u isn't Mummy.MMA %u", k + 1, kIdle[k]));
+			}
+			const Action clue = clickButton(scene, 11, "the final clue");
+			expect(clue.kind == Action::kSay && clue.sound.value == kBoard[10].voice, "the final clue doesn't say its own line");
+			Common::Point off;
+			expect(scene.findOffPoint(off), "no point off the buttons with the final clue in");
+			const Common::String over = screen(scene);
+			const bool shown = scene.getTextButton() == 11;
+			scene.mouseMove(off, false);
+			const Common::String away = screen(scene);
+			debugC(3, kDebugGraphics, "suspects pass: the mouse over finalTreasureClue: its text %s, screen md5 %s; off it, screen md5 %s",
+			       shown ? "shown" : "not shown", over.c_str(), away.c_str());
+			expect(shown && over != away && scene.getTextButton() < 0, "the final clue's text isn't shown, or isn't gone off it");
+			const Common::String state = stateMd5(_gameState);
+			const Action accused = clickButton(scene, 2, "Starry accused");
+			expect(accused.kind == Action::kAccuse && accused.suspect == 1 && accused.scene == 6, "a click on Starry doesn't accuse them");
+			if (accused.kind == Action::kAccuse)
+				accuseSuspect(accused.suspect);
+			debugC(3, kDebugGraphics, "suspects pass: after the accusation: scene %d, %s signed in, slot %d, the player's state %s", _scene,
+			       _playerName.c_str(), _playerSlot, stateMd5(_gameState) == state ? "as it was" : "changed");
+			expect(_scene == kSceneMainMenu && _playerSlot == slot && !_playerName.empty(), "the main menu isn't back with the player signed in");
+			expect(stateMd5(_gameState) == state, "the accusation changed the player's state");
+		}
+	}
+	// All six in: op 11 sets flag 66 only.
+	_gameState.flags[66] = 0;
+	expect(MmfwMystery::giveNextClue(_gameState) == -1 && _gameState.flags[66] == 1, "a seventh clue isn't flag 66 only");
+
+	// 7. The save read back: the player still there, as it was.
+	MmfwGameState back;
+	const Common::String err = readGen2Save(slot, back);
+	listGen2Players(players);
+	debugC(3, kDebugGraphics, "suspects pass: the save read back from slot %d: %s, %u players; %s; flag 72 is %u, flag 74 is %u", slot,
+	       err.empty() ? "read" : err.c_str(), players.size(), err.empty() && stateMd5(back) == saved ? "as it was" : "changed", back.flags[72], back.flags[74]);
+	expect(err.empty() && players.size() == 1 && stateMd5(back) == saved && back.flags[72] == 1, "the save isn't as it was before the accusation");
+	finish();
 }
 
 void TerraglyphEngine::runGameCenterCheck() {
@@ -2757,8 +3294,8 @@ void TerraglyphEngine::runToolbarCheck() {
 	// kSeed. A new player, its Game Center mark set, so the room opens at
 	// rest. The Mystery Machine; the ushabti into the first slot, then used
 	// on Fred, the beetle, the exit to 34 and the toolbar; the snack box with
-	// none, twice; help on each exit and gang member; Suspects and Clues, and
-	// the Diary (D1); two snacks, to Fred and to Scooby; the exit to 34; the
+	// none, twice; help on each exit and gang member; the Diary (D1; Suspects
+	// and Clues, which WP-160 built, is in its own pass); two snacks, to Fred and to Scooby; the exit to 34; the
 	// room again, its main menu button, and the save read back. Each player
 	// made is deleted; the save folder must start empty.
 	const int32 kSeed = 159;
@@ -3012,10 +3549,7 @@ void TerraglyphEngine::runToolbarCheck() {
 	}
 	expect(mouthsRight, "Scrappy's line didn't show the rule's mouths");
 
-	// 7. Suspects and Clues, and the Diary (op 12 shows it): D1, the room stays.
-	const Common::String suspects = button(room, MmfwRoom::kIdSuspects, "Suspects and Clues");
-	expect(suspects.contains("scene 10 isn't built") && room.takeUnbuiltScene() == 10 && room.getMode() == MmfwRoom::kModeNormal,
-	       "Suspects and Clues didn't warn of scene 10 and stay");
+	// 7. The Diary (op 12 shows it): D1, the room stays.
 	const Common::String diary = room.showDiary();
 	debugC(3, kDebugGraphics, "toolbar pass: op 12's handler: %s", diary.c_str());
 	settle(room, "the Diary shown");

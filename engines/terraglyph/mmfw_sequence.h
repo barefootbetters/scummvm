@@ -68,6 +68,8 @@ public:
 	virtual Common::String giveItem(int32 item) = 0;
 	/** Op 8 (0x4020C0): @p item out of the items, if held (WP-159) */
 	virtual Common::String takeItem(int32 item) = 0;
+	/** Op 9 (the application's +0x6C): leave the room for scene @p scene (WP-160) */
+	virtual void leaveFor(int32 scene) = 0;
 	/** Op 10 (0x402270): the toolbar open and its snack box showing (WP-159) */
 	virtual Common::String showSnackBox() = 0;
 	/** Op 12 (0x402140): flag 4, and the Diary in the toolbar (WP-159) */
@@ -80,8 +82,9 @@ public:
  * A Sequence run as Jinx's player runs it (0x440490, WP-157): its steps
  * until one has to wait. Silent (0x440120's third argument), it skips ops 0,
  * 2, 4, 5, 33 and 34. Ops 7, 13 and 14 run (WP-158); 8, 10 and 12, the
- * items and the toolbar, run (WP-159). Ops 6, 9, 11, 17-19 and 21-28 aren't
- * built: each is warned of, by name, and skipped.
+ * items and the toolbar, run (WP-159), and 9 and 11, the scene change and
+ * the next clue (WP-160). Ops 6, 17-19 and 21-28 aren't built: each is
+ * warned of, by name, and skipped.
  */
 class MmfwSequencePlayer {
 public:

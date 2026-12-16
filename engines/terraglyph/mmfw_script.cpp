@@ -583,10 +583,11 @@ bool MmfwScripts::getClueInformation(uint index, ClueInformation &clue) const {
 	const byte *r = getRecord(index, 0);
 	clue.id = (int32)READ_LE_UINT32(r);
 	clue.suspect = (int32)READ_LE_UINT32(r + 4);
-	for (uint k = 0; k < 3; k++)
-		clue.sounds[k].value = READ_LE_UINT32(r + 8 + 4 * k);
-	clue.picture = resolveObject((int32)READ_LE_UINT32(r + 20));
-	clue.number = READ_LE_UINT32(r + 24);
+	clue.pictures[0].value = READ_LE_UINT32(r + 8);
+	clue.pictures[1].value = READ_LE_UINT32(r + 16);
+	clue.pictures[2].value = READ_LE_UINT32(r + 12);
+	clue.text = resolveObject((int32)READ_LE_UINT32(r + 20));
+	clue.voice.value = READ_LE_UINT32(r + 24);
 	clue.rule = (int32)READ_LE_UINT32(r + 28);
 	return true;
 }
@@ -597,8 +598,24 @@ bool MmfwScripts::getSuspectInformation(uint index, SuspectInformation &suspect)
 		return false;
 	const byte *r = getRecord(index, 0);
 	suspect.id = (int32)READ_LE_UINT32(r);
-	suspect.field4 = (int32)READ_LE_UINT32(r + 4);
-	suspect.field8 = (int32)READ_LE_UINT32(r + 8);
+	suspect.button = (int32)READ_LE_UINT32(r + 4);
+	suspect.voice.value = READ_LE_UINT32(r + 8);
+	return true;
+}
+
+bool MmfwScripts::getSuspectsScene(uint index, SuspectsScene &scene) const {
+	if (index >= _objects.size() || _typeNames[_objects[index].type] != "SuspectsAndCluesScene" || _typeSizes[_objects[index].type] < 32 ||
+	    _objects[index].records < 1)
+		return false;
+	const byte *r = getRecord(index, 0);
+	scene.background.value = READ_LE_UINT32(r);
+	scene.music.value = READ_LE_UINT32(r + 4);
+	scene.arrival.value = READ_LE_UINT32(r + 8);
+	scene.finalArrival.value = READ_LE_UINT32(r + 12);
+	scene.buttons = resolveObject((int32)READ_LE_UINT32(r + 16));
+	scene.idle = resolveObject((int32)READ_LE_UINT32(r + 20));
+	scene.finalIdle = resolveObject((int32)READ_LE_UINT32(r + 24));
+	scene.idleTime = READ_LE_UINT32(r + 28);
 	return true;
 }
 

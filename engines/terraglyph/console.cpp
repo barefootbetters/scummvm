@@ -779,16 +779,31 @@ bool Console::Cmd_mmsInfo(int argc, const char **argv) {
 			const char *who = c.suspect == MmfwMystery::kFinalSuspect ? "the final clue"
 			                  : c.suspect >= 0 && c.suspect < MmfwMystery::kSuspects ? MmfwMystery::kSuspectNames[c.suspect] : "?";
 			debugPrintf("  clue %d, suspect %d (%s), level rule %d (%s)\n", c.id, c.suspect, who, c.rule, c.rule >= 0 && c.rule <= 2 ? kRules[c.rule] : "?");
-			for (uint k = 0; k < 3; k++)
-				debugPrintf("  0x%02x        %s (read by later scenes)\n", 8 + 4 * k, g_engine->describeResource(c.sounds[k].value, false).c_str());
-			debugPrintf("  picture     %s (read by later scenes)\n", objectName((int32)READ_LE_UINT32(r + 20)).c_str());
-			debugPrintf("  0x18        %u (read by later scenes)\n", c.number);
+			debugPrintf("  at rest     %s\n", g_engine->describeResource(c.pictures[0].value, true).c_str());
+			debugPrintf("  pressed     %s\n", g_engine->describeResource(c.pictures[2].value, true).c_str());
+			debugPrintf("  mouse over  %s\n", g_engine->describeResource(c.pictures[1].value, true).c_str());
+			debugPrintf("  text        %s\n", objectName((int32)READ_LE_UINT32(r + 20)).c_str());
+			debugPrintf("  voice       %s\n", g_engine->describeResource(c.voice.value, false).c_str());
 		}
 	} else if (type == "SuspectInformation") {
 		MmfwScripts::SuspectInformation s;
 		if (sc->getSuspectInformation(index, s))
-			debugPrintf("  suspect %d (%s), fields %d %d (not read by the mystery)\n", s.id,
-			            s.id >= 0 && s.id < MmfwMystery::kSuspects ? MmfwMystery::kSuspectNames[s.id] : "?", s.field4, s.field8);
+			debugPrintf("  suspect %d (%s), button %d, voice %s\n", s.id,
+			            s.id >= 0 && s.id < MmfwMystery::kSuspects ? MmfwMystery::kSuspectNames[s.id] : "?", s.button,
+			            g_engine->describeResource(s.voice.value, false).c_str());
+	} else if (type == "SuspectsAndCluesScene") {
+		// WP-160: SceneSuspectsAndClues' fields (0x45D520).
+		MmfwScripts::SuspectsScene s;
+		if (sc->getSuspectsScene(index, s)) {
+			const byte *r = sc->getRecord(index, 0);
+			debugPrintf("  background  %s, at layer 100\n", g_engine->describeResource(s.background.value, true).c_str());
+			debugPrintf("  music       %s (not read: the room's plays on)\n", g_engine->describeResource(s.music.value, false).c_str());
+			debugPrintf("  arrival     %s\n", g_engine->describeResource(s.arrival.value, false).c_str());
+			debugPrintf("  final clue  %s\n", g_engine->describeResource(s.finalArrival.value, false).c_str());
+			debugPrintf("  buttons     %s\n", objectName((int32)READ_LE_UINT32(r + 16)).c_str());
+			debugPrintf("  idle        %s, with the final clue %s, after %u ms\n", objectName((int32)READ_LE_UINT32(r + 20)).c_str(),
+			            objectName((int32)READ_LE_UINT32(r + 24)).c_str(), s.idleTime);
+		}
 	} else if (isRoomType(type)) {
 		// WP-157: each record as the probe's -Name prints it.
 		for (uint r = 0; r < o.records && r < 200; r++)
