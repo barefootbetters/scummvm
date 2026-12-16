@@ -1101,25 +1101,24 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 	const uint32 hdRow = GAME_SCREEN_WIDTH * s * 3;
 	uint32 *pixels = (uint32 *)_screen32.getPixels();
 	const uint nSpr = (layer0 && _hdSprOn) ? _hdSprites.size() : 0;
-	// a colour frame's light: the palette now against the one it was painted under, over the
-	// colours of the frame's own pixels, per channel. The same palette gives exactly 1; a fade
-	// to black gives 0; a room lit another way tints it the way it tints the original sprite.
+	// a colour frame's light: the palette now against the one it was painted under, per channel, for
+	// the characters' skin colours and for their cloth. The same palette gives exactly 1; a fade to
+	// black gives 0. A room can light skin and cloth differently, and the near-black of a coat says
+	// nothing about the light: (28, 8, 12) is (28, 28, 28) in some rooms, which would turn him green.
 	for (uint i = 0; i < nSpr; i++) {
 		HdSprite &p = _hdSprites[i];
 		if (!p.colour)
 			continue;
-		int64 now[3] = { 0, 0, 0 }, then[3] = { 0, 0, 0 };
-		for (uint j = 0; p.refPal && j < p.pixels.size(); j++) {
-			const uint8 n = p.pixels[j];
-			if (!n)
-				continue;
+		const int range[2][2] = { { 193, 198 }, { 201, 206 } };   // the same colours in every room
+		for (int part = 0; part < 2; part++)
 			for (int c = 0; c < 3; c++) {
-				now[c] += _palette[n * 3 + c];
-				then[c] += p.refPal[n * 3 + c];
+				int now = 0, then = 0;
+				for (int n = range[part][0]; p.refPal && n <= range[part][1]; n++) {
+					now += _palette[n * 3 + c];
+					then += p.refPal[n * 3 + c];
+				}
+				p.gain[part][c] = then ? CLIP(now * 256 / then, 0, 512) : 256;
 			}
-		}
-		for (int c = 0; c < 3; c++)
-			p.gain[c] = then[c] ? (int)CLIP<int64>(now[c] * 256 / then[c], 0, 512) : 256;
 	}
 	// layer 0's pixel at a game position
 	auto l0At = [&](int gx, int gy) {
@@ -1175,8 +1174,11 @@ void Screen::renderHd(const uint8 *frame, uint16 x, uint16 y, uint16 width, uint
 			for (int i = 0; i < s; i++) {
 				const uint32 v = art[i];
 				const int alpha = v & 0xFF;
+				// skin is much redder than it is blue, cloth and hair hardly
+				const int skin = CLIP(((int)(v >> 24) - (int)((v >> 8) & 0xFF) - 24) * 8, 0, 256);
 				for (int c = 0; alpha && c < 3; c++) {
-					const int col = MIN(255, (int)((v >> (24 - 8 * c)) & 0xFF) * p.gain[c] >> 8);
+					const int gain = (p.gain[0][c] * (256 - skin) + p.gain[1][c] * skin) >> 8;
+					const int col = MIN(255, (int)((v >> (24 - 8 * c)) & 0xFF) * gain >> 8);
 					rgb[i][c] += ((col - rgb[i][c]) * alpha) / 255;
 				}
 			}
