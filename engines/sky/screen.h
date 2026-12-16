@@ -278,10 +278,10 @@ private:
 		bool painted;                   // the atlas is a scenery patch: colours under _hdPalA, with opacity
 		bool colour;                    // the atlas is one full-colour frame (hd/sprc), painted under refPal
 		const uint8 *refPal;            // colour: the palette the frame was painted under, or null
-		int gain[3];                    // colour: how much brighter each channel is now than under refPal, 8.8
+		int gain[2][3];                 // colour: how much brighter cloth and skin are now than under refPal, per channel, 8.8
 		int artX, artY;                 // a patch: where its art belongs in the room
 		HdSprite() : atlas(nullptr), x(0), y(0), w(0), h(0), frame(0), pen(0), painted(false), colour(false), refPal(nullptr), artX(0), artY(0) {
-			gain[0] = gain[1] = gain[2] = 256;
+			gain[0][0] = gain[0][1] = gain[0][2] = gain[1][0] = gain[1][1] = gain[1][2] = 256;
 		}
 		bool covers(int gx, int gy) const { return gx >= x && gx < x + w && gy >= y && gy < y + h; }
 		bool artCovers(int gx, int gy) const { return painted && gx >= artX && gx < artX + w && gy >= artY && gy < artY + h; }
