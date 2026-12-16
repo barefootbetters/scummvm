@@ -59,6 +59,7 @@ MODULE_OBJS = \
 	mmfw_anim.o \
 	mmfw_archive.o \
 	mmfw_codec.o \
+	mmfw_film.o \
 	mmfw_input.o \
 	mmfw_mystery.o \
 	mmfw_picture.o \

@@ -29,6 +29,7 @@
 #include "terraglyph/inventory.h"
 #include "terraglyph/mmfw_anim.h"
 #include "terraglyph/mmfw_archive.h"
+#include "terraglyph/mmfw_film.h"
 #include "terraglyph/mmfw_input.h"
 #include "terraglyph/mmfw_picture.h"
 #include "terraglyph/mmfw_room.h"
@@ -92,6 +93,8 @@ TerraglyphEngine::~TerraglyphEngine() {
 		delete p;
 	for (MmfwSounds *s : _sounds)
 		delete s;
+	for (MmfwFilms *f : _films)
+		delete f;
 	delete _cursors;
 	delete _scripts;
 	delete _scriptsArchive;
@@ -1502,6 +1505,22 @@ Common::Error TerraglyphEngine::runGen2() {
 	}
 	debugC(1, kDebugAudio, "MMFW: sounds of %u archives open, %u failed", _sounds.size(), failed);
 
+	// The films archives' (WP-161), logged with the film check or the launch,
+	// so that the lines before those stay as they were.
+	uint filmsFailed = 0;
+	for (const MmfwArchive *a : _mmfw) {
+		if (a->getTag() != "Films")
+			continue;
+		MmfwFilms *f = new MmfwFilms(*a);
+		if (f->open()) {
+			_films.push_back(f);
+		} else {
+			warning("MMFW: the films of %s are not readable; skipped", a->getFileName().c_str());
+			delete f;
+			filmsFailed++;
+		}
+	}
+
 	// The scripts (WP-151): the one .mms archive, and its objects.
 	Common::ArchiveMemberList scriptFiles;
 	SearchMan.listMatchingMembers(scriptFiles, "*.mms");
@@ -1615,12 +1634,26 @@ Common::Error TerraglyphEngine::runGen2() {
 			checkSuspectsObjects(*_scripts, *this);
 		if (debugChannelSet(3, kDebugGraphics))
 			runSuspectsCheck();
+		// Every film, decoded, and the films' pass (WP-161), after WP-160's
+		// lines so they stay as they were.
+		if (debugChannelSet(3, kDebugResource)) {
+			uint films = 0, bad = filmsFailed;
+			for (const MmfwFilms *f : _films) {
+				films += f->getCount();
+				bad += f->checkFilms();
+			}
+			debugC(3, kDebugResource, "film check: %u archives, %u films, %u failed", _films.size(), films, bad);
+		}
+		if (debugChannelSet(3, kDebugGraphics))
+			runFilmCheck();
 		debugC(3, kDebugScript, "self-test done");
 		// The self-test ends here, before the window's loop. An error return
 		// would open a dialog, which hangs a headless run, so stop cleanly.
 		warning("%s: the Gen 2 game is not playable yet; its archives were read and it stops here", getGameId().c_str());
 		return Common::kNoError;
 	}
+
+	debugC(1, kDebugResource, "MMFW: films of %u archives open, %u failed", _films.size(), filmsFailed);
 
 	// The scenes by the game's numbers (WP-153 D3), from the main menu. A
 	// menu click whose scene isn't built is logged and the menu stays
@@ -2164,6 +2197,14 @@ void TerraglyphEngine::runLevelScene() {
 	}
 }
 
+const MmfwFilms *TerraglyphEngine::getFilms(const MmfwArchive *archive) const {
+	for (const MmfwFilms *f : _films) {
+		if (&f->getArchive() == archive)
+			return f;
+	}
+	return nullptr;
+}
+
 Common::Array<const MmfwArchive *> TerraglyphEngine::getMmfwArchives() const {
 	Common::Array<const MmfwArchive *> archives;
 	for (const MmfwArchive *a : _mmfw)
@@ -2222,7 +2263,11 @@ void TerraglyphEngine::runGameCenterScene() {
 	// the toolbar's Suspects and Clues. Scenes 21, 14 and 34 aren't
 	// built, so the room closes, the player is saved, a warning names the
 	// scene and the main menu comes back, signed in (D1). Closing the room
-	// sets its mark.
+	// sets its mark. WP-161: its films, and Escape, which skips the rest of
+	// the sequence that plays.
+	//
+	// The room's clock stops while the engine is paused, as the mixer does:
+	// a film's picture must keep with its sound.
 	MmfwRoom room(*this, _gameState);
 	Common::String summary;
 	if (!room.load(*_scripts, findGameCenterRoom(), kSceneGameCenter, summary)) {
@@ -2232,7 +2277,7 @@ void TerraglyphEngine::runGameCenterScene() {
 	}
 	debugC(1, kDebugScript, "game center: %s; %s signed in", summary.c_str(), _playerName.empty() ? "nobody" : _playerName.c_str());
 	playGen2Music(room.getMusic().value, false);
-	const Common::String chose = room.arrive(_previousScene, _system->getMillis());
+	const Common::String chose = room.arrive(_previousScene, getTotalPlayTime());
 	debugC(1, kDebugScript, "game center: after scene %d, %s", _previousScene, chose.c_str());
 	// The room's generator, which Jinx seeds from its clock: here from the
 	// engine's random source, as WP-156 D1 seeds the mystery's.
@@ -2257,11 +2302,15 @@ void TerraglyphEngine::runGameCenterScene() {
 			if (e.type == Common::EVENT_MOUSEMOVE) {
 				mouse = e.mouse;
 			} else if (e.type == Common::EVENT_LBUTTONUP) {
-				room.click(e.mouse, _system->getMillis());
+				room.click(e.mouse, getTotalPlayTime());
 				show();
+			} else if (e.type == Common::EVENT_KEYDOWN && e.kbd.keycode == Common::KEYCODE_ESCAPE) {
+				// 0x437130, the game's code 5.
+				if (room.skip(getTotalPlayTime()))
+					show();
 			}
 		}
-		if (room.update(_system->getMillis()))
+		if (room.update(getTotalPlayTime()))
 			show();
 		if (cursor != room.getCursorAt(mouse)) {
 			cursor = room.getCursorAt(mouse);
@@ -2384,6 +2433,22 @@ void TerraglyphEngine::runSuspectsScene() {
 	}
 	_mixer->stopHandle(voice);
 }
+
+namespace {
+
+/** A film a pass's room showed, for its log */
+Common::String describeFilm(const MmfwRoom::ShownFilm &f) {
+	return Common::String::format("film %s, %u frames, %u ms, %s from %u to %u ms; screen md5 %s first, %s last", f.name.c_str(), f.frames, f.length,
+	                              f.ended ? "played" : "stopped", f.startedAt, f.endedAt, f.first.c_str(), f.last.c_str());
+}
+
+/** Whether @p f played to its end in its own length, on a clock of 10 ms a tick, and its picture changed */
+bool filmRight(const MmfwRoom::ShownFilm &f) {
+	const uint32 took = f.endedAt - f.startedAt;
+	return f.ended && f.frames > 0 && f.waited == 0 && took >= f.length && took < f.length + 10 && !f.first.empty() && f.first != f.last;
+}
+
+} // End of anonymous namespace
 
 void TerraglyphEngine::runSuspectsCheck() {
 	// Suspects and Clues with no window (WP-160), after WP-159's pass, on a
@@ -2596,11 +2661,15 @@ void TerraglyphEngine::runSuspectsCheck() {
 			return;
 		expect(!_gameState.flags[flag], what + ": the flag is set already");
 		const int object = _scripts->findObject(kSequence);
-		expect(object >= 0 && room.playSequenceObject(object, now), what + " didn't play");
-		for (const uint32 until = now + 10000; room.getLeaveScene() < 0 && now < until;) {
+		expect(object >= 0 && room.playSequenceAlone(object, now).empty(), what + " didn't play");
+		for (const uint32 until = now + 60000; room.getLeaveScene() < 0 && now < until;) {
 			now += 10;
 			room.update(now);
 		}
+		const Common::Array<MmfwRoom::ShownFilm> films = room.takeFilms();
+		for (const MmfwRoom::ShownFilm &f : films)
+			debugC(3, kDebugGraphics, "suspects pass: %s: %s", what.c_str(), describeFilm(f).c_str());
+		expect(films.size() == 1 && filmRight(films[0]), what + ": its film didn't play to the end");
 		for (const Common::String &line : room.getSequence().takeLog())
 			debugC(3, kDebugGraphics, "suspects pass: %s: %s", what.c_str(), line.c_str());
 		Common::String flags;
@@ -2819,6 +2888,280 @@ void TerraglyphEngine::runSuspectsCheck() {
 	finish();
 }
 
+void TerraglyphEngine::runFilmCheck() {
+	// Escape with no window (WP-161 D1), after WP-160's pass, on a clock of
+	// its own, 10 ms a tick. A new player's first arrival, Escape in its
+	// second film; the arrival again, Escape in its first full-screen
+	// animation, then in its first line; Escape at rest; a film alone, as
+	// film_play shows it, Escape in it; and four of the game's sequences that
+	// give something, Escape in the first film of each. The player is deleted; the save
+	// folder must start empty.
+	uint failed = 0, escapes = 0;
+	const auto expect = [&failed](bool ok, const Common::String &what) {
+		if (!ok) {
+			debugC(3, kDebugGraphics, "films pass: FAIL, %s", what.c_str());
+			failed++;
+		}
+	};
+	if (!_scripts) {
+		debugC(3, kDebugGraphics, "films pass: FAIL, no scripts");
+		return;
+	}
+	Common::Array<Gen2Player> players;
+	listGen2Players(players);
+	if (!players.empty()) {
+		debugC(3, kDebugGraphics, "films pass: FAIL, the save folder already holds %u players; the pass needs an empty one", players.size());
+		return;
+	}
+	const bool wasFirst = _firstSignIn;
+	const auto finish = [&]() {
+		listGen2Players(players);
+		for (const Gen2Player &p : players) {
+			debugC(3, kDebugGraphics, "films pass: delete %s, slot %d", p.name.c_str(), p.slot);
+			deletePlayer(p.slot);
+		}
+		_firstSignIn = wasFirst;
+		_gameState.reset();
+		debugC(3, kDebugGraphics, "films pass: closed, %u escapes, %u failed", escapes, failed);
+	};
+
+	_scene = _previousScene = 0;
+	changeScene(kSceneMainMenu);
+	changeScene(kSceneSignIn);
+	MmfwSignInScene signIn;
+	Common::String sum;
+	bool made = signIn.load(*_scripts, *this, sum);
+	if (made) {
+		signIn.setPlayers(playerNames(players));
+		_firstSignIn = false;
+		for (const char *c = "skipper"; *c; c++) {
+			uint32 id;
+			if (signIn.mapCharacter(*c, id))
+				signIn.edit(id);
+		}
+		made = playSignIn(signIn, players, false).created;
+	}
+	expect(made && _playerSlot >= 0, "no new player");
+	if (!made || _playerSlot < 0) {
+		finish();
+		return;
+	}
+	const int slot = _playerSlot;
+	_scene = kSceneGameCenter;
+	_previousScene = kSceneLevel;
+	const int roomObject = findGameCenterRoom();
+
+	uint32 now = 0;
+	Graphics::ManagedSurface frame;
+	const auto screen = [&](const MmfwRoom &room) {
+		room.compose(frame);
+		return hashRgba(frame.rawSurface());
+	};
+	const auto open = [&](MmfwRoom &room, const char *what) {
+		room.setSilent(true);
+		Common::String summary;
+		if (!room.load(*_scripts, roomObject, kSceneGameCenter, summary)) {
+			expect(false, Common::String(what) + ": the room isn't built");
+			return false;
+		}
+		room.arrive(kSceneLevel, now);
+		room.seedRandom(1);
+		return true;
+	};
+	// Run the room until its sequence waits for @p wait the @p nth time, and
+	// @p into ms more.
+	const auto runTo = [&](MmfwRoom &room, const char *what, const char *wait, uint nth, uint32 into) {
+		const MmfwSequencePlayer &s = room.getSequence();
+		uint seen = 0, last = 0xFFFFFFFF;
+		for (const uint32 until = now + 300000; now < until; now += 10) {
+			room.update(now);
+			if (s.isRunning() && s.getWait() == wait && s.getStep() != last) {
+				last = s.getStep();
+				if (++seen == nth) {
+					for (const uint32 then = now + into; now < then;) {
+						now += 10;
+						room.update(now);
+					}
+					if (s.isRunning() && s.getWait() == wait && s.getStep() == last)
+						return true;
+					break;
+				}
+			}
+		}
+		expect(false, Common::String::format("%s: no %s number %u to press Escape in", what, wait, nth));
+		return false;
+	};
+	// Escape, then the room's next update, as its loop runs it: the steps
+	// Escape ran, the films and the lines since the room opened.
+	struct After {
+		uint films = 0, ended = 0, lines = 0;
+		bool did = false, normal = false;
+		int leave = -1;
+		Common::String screen;
+	};
+	const auto escape = [&](MmfwRoom &room, const char *what) {
+		After a;
+		escapes++;
+		room.getSequence().takeLog();
+		debugC(3, kDebugGraphics, "films pass: %s: Escape at %u ms, %s; screen md5 %s", what, now, room.describeUnquiet().c_str(), screen(room).c_str());
+		a.did = room.skip(now);
+		room.update(now);
+		for (const Common::String &line : room.getSequence().takeLog())
+			debugC(3, kDebugGraphics, "films pass: %s: %s", what, line.c_str());
+		for (const MmfwRoom::ShownFilm &f : room.takeFilms()) {
+			debugC(3, kDebugGraphics, "films pass: %s: %s", what, describeFilm(f).c_str());
+			a.films++;
+			a.ended += f.ended;
+		}
+		a.lines = room.takeSaidLines().size();
+		a.normal = room.getMode() == MmfwRoom::kModeNormal && !room.isBusy();
+		a.leave = room.getLeaveScene();
+		a.screen = screen(room);
+		debugC(3, kDebugGraphics, "films pass: %s: after it, %s, leaving for %d, music %s, %u films of which %u ended, %u lines said; screen md5 %s", what,
+		       a.normal ? "the room at rest" : "the room not at rest", a.leave, room.isMusicOn() ? "on" : "off", a.films, a.ended, a.lines, a.screen.c_str());
+		return a;
+	};
+	// Nothing more plays once Escape has been pressed.
+	const auto staysQuiet = [&](MmfwRoom &room) {
+		bool quiet = true;
+		for (uint k = 0; k < 300; k++) {
+			now += 10;
+			room.update(now);
+			for (uint i = 0; i < room.getAvatarCount(); i++)
+				quiet = quiet && !room.getAvatar(i).talking;
+			quiet = quiet && !room.isBusy();
+		}
+		return quiet && room.takeFilms().empty() && room.takeSaidLines().empty();
+	};
+
+	// 1. The first arrival, Escape in its second film: the music, which comes
+	// last but for the lines, is on; neither line is said; the mark is saved.
+	{
+		const char *const what = "the second film";
+		MmfwRoom room(*this, _gameState);
+		if (open(room, what) && runTo(room, what, "film", 2, 1000)) {
+			expect(!room.isMusicOn(), "the music is on during the first arrival's films");
+			const After a = escape(room, what);
+			expect(a.did && a.films == 2 && a.ended == 1 && a.lines == 0, "Escape in the second film didn't stop it there");
+			expect(a.normal && room.isMusicOn() && staysQuiet(room), "Escape in the second film didn't leave the room at rest with its music on");
+		}
+		room.close();
+		saveGen2Player();
+		MmfwGameState back;
+		const Common::String err = readGen2Save(slot, back);
+		expect(err.empty() && back.marks[kSceneGameCenter] == 1, "the mark isn't in the save after Escape");
+	}
+
+	// 2. Escape in the first arrival's first animation, then in its first
+	// line, which is cut off.
+	static const struct {
+		const char *what;
+		const char *wait;
+		uint nth;
+		uint films;
+	} kOthers[] = { { "the animation", "animation", 1, 3 }, { "Fred's line", "talking", 1, 6 } };
+	for (uint k = 0; k < ARRAYSIZE(kOthers); k++) {
+		const char *const what = kOthers[k].what;
+		_gameState.marks[kSceneGameCenter] = 0;
+		MmfwRoom room(*this, _gameState);
+		if (open(room, what) && runTo(room, what, kOthers[k].wait, kOthers[k].nth, 500)) {
+			const After a = escape(room, what);
+			expect(a.did && a.films == kOthers[k].films && a.ended == a.films && a.lines == 0, Common::String("Escape didn't stop ") + what);
+			expect(a.normal && room.isMusicOn() && staysQuiet(room), Common::String("Escape in ") + what + " didn't leave the room at rest with its music on");
+		}
+		room.close();
+	}
+
+	// 3. At rest, Escape does nothing. Then a film alone, and Escape in it.
+	{
+		const char *const what = "at rest";
+		MmfwRoom room(*this, _gameState);
+		if (open(room, what)) {
+			// Its first update starts the idle animations, so compare after it.
+			room.update(now);
+			const Common::String before = screen(room);
+			const After a = escape(room, what);
+			expect(!a.did && a.normal && a.screen == before && a.films == 0, "Escape at rest did something");
+			const MmfwFilms *films = _films.empty() ? nullptr : _films.front();
+			const Common::String fault = films ? room.playFilmAlone(*films, 0, now) : Common::String("there are no films");
+			expect(fault.empty(), "a film alone doesn't play: " + fault);
+			for (uint t = 0; t < 100; t++) {
+				now += 10;
+				room.update(now);
+			}
+			expect(room.isFilmPlaying() && room.hitTest(Common::Point(320, 240)) < 0, "a film alone isn't in the room's place");
+			const After b = escape(room, "a film alone");
+			expect(b.did && b.normal && b.films == 1 && b.ended == 0, "Escape didn't stop a film alone");
+
+			// A stall of kStall ms in a film with a voice all through: it goes
+			// on from where its sound ran out, 0.4 to 1.6 s on, not from where
+			// the clock is, and still plays to its end.
+			const uint32 kStall = 5000;
+			const int index = films ? films->getArchive().findMember("Intro_02.flm") : -1;
+			expect(index >= 0 && room.playFilmAlone(*films, index, now).empty(), "the film to stall doesn't play");
+			for (uint t = 0; t < 1000; t++) {
+				now += 10;
+				room.update(now);
+			}
+			now += kStall;
+			for (const uint32 until = now + 120000; room.isFilmPlaying() && now < until; now += 10)
+				room.update(now);
+			const Common::Array<MmfwRoom::ShownFilm> stalled = room.takeFilms();
+			for (const MmfwRoom::ShownFilm &f : stalled)
+				debugC(3, kDebugGraphics, "films pass: a stall of %u ms: %s; it waited %u ms", kStall, describeFilm(f).c_str(), f.waited);
+			expect(stalled.size() == 1 && stalled[0].ended && stalled[0].waited >= kStall - 1600 && stalled[0].waited <= kStall - 300,
+			       "a stalled film didn't wait for its sound");
+		}
+		room.close();
+	}
+
+	// 4. Escape in the first film of four of the game's sequences. The first
+	// gives its clue before the film and opens Suspects and Clues after it.
+	// The others do all they do after it: a flag and a scene change, an item,
+	// and a clue and a scene change.
+	const auto countClues = [&]() {
+		uint n = 0;
+		for (uint f = 67; f <= 72; f++)
+			n += _gameState.flags[f];
+		return n;
+	};
+	const auto hasItem = [&](uint32 item) { return Common::find(_gameState.set.begin(), _gameState.set.end(), item) != _gameState.set.end(); };
+	static const struct {
+		const char *name;
+		uint cluesBefore, cluesAfter; // given by the film, and by its Escape
+		int flag, item;               // set by Escape, or -1
+		int leave;
+	} kSkipped[] = {
+		{ "theSphinxRearSequenceEnterFromPDAGameGetClueClosed", 1, 1, -1, -1, kSceneSuspects },
+		{ "theBoatTripToDockNothingCollected1Sequence", 0, 0, 59, -1, 28 },
+		{ "thePyramidChaseSequenceEnter", 0, 0, -1, 0, -1 },
+		{ "theSphinxHiddenChamberSequenceLeaveToFinale", 0, 1, -1, -1, kSceneSuspects }
+	};
+	for (uint k = 0; k < ARRAYSIZE(kSkipped); k++) {
+		const char *const what = kSkipped[k].name;
+		MmfwRoom room(*this, _gameState);
+		const int object = _scripts->findObject(what);
+		const uint clues = countClues();
+		if (open(room, what) && object >= 0 && room.playSequenceAlone(object, now).empty() && runTo(room, what, "film", 1, 1000)) {
+			room.takeSaidLines();
+			expect(countClues() == clues + kSkipped[k].cluesBefore && room.getLeaveScene() < 0 && (kSkipped[k].flag < 0 || !_gameState.flags[kSkipped[k].flag]) &&
+			           (kSkipped[k].item < 0 || !hasItem(kSkipped[k].item)),
+			       Common::String(what) + ": what it gives isn't as it should be in its film");
+			const After a = escape(room, what);
+			debugC(3, kDebugGraphics, "films pass: %s: %u clues in, %u before it; %u items", what, countClues(), clues, _gameState.set.size());
+			expect(a.did && a.films == 1 && a.ended == 0 && a.lines == 0, Common::String(what) + ": Escape didn't stop its film");
+			expect(countClues() == clues + kSkipped[k].cluesAfter, Common::String(what) + ": Escape lost its clue");
+			expect(kSkipped[k].flag < 0 || _gameState.flags[kSkipped[k].flag] == 1, Common::String(what) + ": Escape lost its flag");
+			expect(kSkipped[k].item < 0 || hasItem(kSkipped[k].item), Common::String(what) + ": Escape lost its item");
+			expect(a.leave == kSkipped[k].leave, Common::String(what) + ": Escape lost its scene change");
+		} else {
+			expect(false, Common::String(what) + ": it didn't play to its film");
+		}
+		room.close();
+	}
+	finish();
+}
+
 void TerraglyphEngine::runGameCenterCheck() {
 	// The Game Center with no window (WP-157): a new player's level click
 	// opens scene 12, and the first arrival runs on a clock of its own: each
@@ -2900,7 +3243,7 @@ void TerraglyphEngine::runGameCenterCheck() {
 		int32 sequence = -1;
 		int mode = -1, pick = -1;
 		uint32 endedAt = 0;
-		Common::Array<Common::String> films;
+		Common::Array<MmfwRoom::ShownFilm> films;
 		Common::Array<MmfwRoom::SaidLine> said;
 	};
 	// A visit after @p previous: the room built silently and its arrival run
@@ -2939,6 +3282,10 @@ void TerraglyphEngine::runGameCenterCheck() {
 			}
 			lastStep = s.getStep();
 			lastWait = wait;
+			for (const MmfwRoom::ShownFilm &f : room.takeFilms()) {
+				debugC(3, kDebugGraphics, "game center: %s: %s", what, describeFilm(f).c_str());
+				v.films.push_back(f);
+			}
 			for (const MmfwRoom::SaidLine &l : room.takeSaidLines()) {
 				debugC(3, kDebugGraphics, "game center: %s: %s; shown %s, %s", what, l.probe.c_str(), l.shown.c_str(),
 				       l.probe.hasSuffix(" " + l.shown) ? "the same" : "different");
@@ -2953,10 +3300,12 @@ void TerraglyphEngine::runGameCenterCheck() {
 		}
 		v.done = !room.isBusy();
 		v.endedAt = now;
-		v.films = room.getFilmsSkipped();
 		room.compose(frame);
+		uint skipped = 0;
+		for (const MmfwRoom::ShownFilm &f : v.films)
+			skipped += f.frames == 0;
 		debugC(3, kDebugGraphics, "game center: %s: %s at %u ms, %u films skipped, %u lines; screen md5 %s", what,
-		       v.done ? "the arrival done" : "FAIL, the arrival still playing", now, v.films.size(), v.said.size(), hashRgba(frame.rawSurface()).c_str());
+		       v.done ? "the arrival done" : "FAIL, the arrival still playing", now, skipped, v.said.size(), hashRgba(frame.rawSurface()).c_str());
 		room.close();
 		return v;
 	};
@@ -2978,12 +3327,15 @@ void TerraglyphEngine::runGameCenterCheck() {
 		return same && back.marks[kSceneGameCenter] == 1;
 	};
 
-	// 2. The first visit: the first arrival, its films skipped (D1), Fred's
+	// 2. The first visit: the first arrival, its six films (WP-161), Fred's
 	// and Shaggy's lines with their mouths; then the mark, saved.
 	const Visit first = visit(_previousScene, "first visit");
 	expect(first.built && first.first && first.sequence == 50, "the first visit didn't play the first arrival, sequence 50");
 	expect(first.done, "the first arrival didn't end");
-	expect(first.films.size() == 6, Common::String::format("%u films skipped, not the first arrival's 6", first.films.size()));
+	bool filmsRight = first.films.size() == 6;
+	for (const MmfwRoom::ShownFilm &f : first.films)
+		filmsRight = filmsRight && filmRight(f);
+	expect(filmsRight, Common::String::format("the first arrival's 6 films didn't each play to the end (%u shown)", first.films.size()));
 	expect(first.said.size() == 2 && saidRight(first), "the first arrival's two lines didn't show the rule's mouths");
 	expect(readBack("first visit", 0), "the first visit's mark isn't in the save");
 

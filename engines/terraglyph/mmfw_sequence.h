@@ -56,11 +56,17 @@ public:
 	virtual bool say(int32 avatar, MmfwScripts::Resource sound, uint32 now) = 0;
 	/** Op 2: avatar @p avatar plays @p label, after its rest label */
 	virtual void playLabel(int32 avatar, int32 label, uint32 now) = 0;
-	/** Op 4: a film (WP-157 D1: warned of and skipped) */
-	virtual void playFilm(MmfwScripts::Resource film) = 0;
+	/** Op 4: a film in place of the room (WP-161). Returns false, after a warning, if it can't. */
+	virtual bool playFilm(MmfwScripts::Resource film, uint32 now) = 0;
+	virtual bool isFilmPlaying() const = 0;
 	/** Op 5: an Animation full screen. Returns false, after a warning, if it can't. */
 	virtual bool playAnimation(int object, uint32 now) = 0;
 	virtual bool isAnimationPlaying() const = 0;
+	/** Escape (0x4401A0): the film or the animation stopped, and the room back */
+	virtual void stopFilm() = 0;
+	virtual void stopAnimation() = 0;
+	/** Escape, while the sequence waits for the talking: each avatar's line cut off and its label 2 played */
+	virtual void cutLines(uint32 now) = 0;
 	/** Ops 15 and 16: the room's music on, looping, or off */
 	virtual void setMusic(bool on) = 0;
 	virtual MmfwGameState &getGameState() = 0;
@@ -84,7 +90,8 @@ public:
  * 2, 4, 5, 33 and 34. Ops 7, 13 and 14 run (WP-158); 8, 10 and 12, the
  * items and the toolbar, run (WP-159), and 9 and 11, the scene change and
  * the next clue (WP-160). Ops 6, 17-19 and 21-28 aren't built: each is
- * warned of, by name, and skipped.
+ * warned of, by name, and skipped. Escape runs what is left silently
+ * (WP-161).
  */
 class MmfwSequencePlayer {
 public:
@@ -93,6 +100,11 @@ public:
 
 	/** Run steps from where it waits, at @p now, until one waits or the sequence ends */
 	void run(MmfwSequenceHost &host, uint32 now);
+	/**
+	 * Escape (0x4401A0): stop what it waits for, then run the rest silently,
+	 * so that its items, clues, flags and scene changes still happen.
+	 */
+	void skip(MmfwSequenceHost &host, uint32 now);
 	/** A line an op 0 started has ended (0x440320) */
 	void lineEnded();
 
@@ -103,7 +115,7 @@ public:
 	uint getStep() const { return _step; }
 	uint getStepCount() const { return _steps.size(); }
 	int getTalking() const { return _talking; }
-	/** Why it waits: "talking", "delay", "animation", or "" */
+	/** Why it waits: "talking", "delay", "film", "animation", or "" */
 	Common::String getWait() const;
 	/** The lines the steps logged since the last call, one a step */
 	Common::Array<Common::String> takeLog();
@@ -123,6 +135,7 @@ private:
 	uint _step = 0;
 	int _talking = 0;          // +0x34
 	bool _waitTalk = false;    // +0x39
+	bool _waitFilm = false;    // +0x3A
 	bool _waitAnim = false;    // +0x3B
 	uint32 _delayUntil = 0;    // +0x38
 	bool _delaying = false;

@@ -54,6 +54,7 @@ class ArtArchive;
 class Inventory;
 class MmfwArchive;
 class MmfwCursors;
+class MmfwFilms;
 class MmfwPictures;
 class MmfwScripts;
 class MmfwLevelScene;
@@ -127,6 +128,7 @@ private:
 	Common::Array<MmfwArchive *> _mmfw; // Gen 2 archives, by file name order
 	Common::Array<MmfwPictures *> _pictures; // those of them that hold pictures
 	Common::Array<MmfwSounds *> _sounds; // and those that hold sounds
+	Common::Array<MmfwFilms *> _films; // and those that hold films (WP-161)
 	MmfwArchive *_scriptsArchive = nullptr; // the scripts (.mms), opened on their own
 	MmfwScripts *_scripts = nullptr;        // and their objects
 	MmfwCursors *_cursors = nullptr;        // the game's cursors (WP-152)
@@ -172,6 +174,7 @@ private:
 	void runToolbarCheck(); // and its toolbar's (WP-159)
 	void runSuspectsScene();
 	void runSuspectsCheck(); // the Suspects and Clues scene's scripted pass (WP-160)
+	void runFilmCheck(); // the films' and Escape's (WP-161)
 	/** Suspect @p suspect accused: a warning, and the main menu with the player and the save as they were (WP-160 D1) */
 	void accuseSuspect(int suspect);
 	/** The Game Center's room, from the application's offset 0 (0x402939), or -1 */
@@ -437,6 +440,9 @@ public:
 
 	/** The sounds of an open Gen 2 archive, or nullptr */
 	const MmfwSounds *getSounds(const MmfwArchive *archive) const;
+
+	/** The films of an open Gen 2 archive, or nullptr (WP-161) */
+	const MmfwFilms *getFilms(const MmfwArchive *archive) const;
 
 	/** The Gen 2 scripts' objects, or nullptr if there are none (WP-151) */
 	const MmfwScripts *getScripts() const { return _scripts; }

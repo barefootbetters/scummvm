@@ -142,6 +142,8 @@ bool MmfwSequencePlayer::start(const MmfwScripts &sc, int index, bool silent) {
 Common::String MmfwSequencePlayer::getWait() const {
 	if (_delaying)
 		return "delay";
+	if (_waitFilm)
+		return "film";
 	if (_waitAnim)
 		return "animation";
 	if (_waitTalk)
@@ -174,6 +176,25 @@ void MmfwSequencePlayer::lineEnded() {
 		_talking--;
 }
 
+void MmfwSequencePlayer::skip(MmfwSequenceHost &host, uint32 now) {
+	if (!isRunning())
+		return;
+	const Common::String wait = getWait();
+	log(Common::String::format("Escape during the %s: the rest runs silently", wait.empty() ? "steps" : wait.c_str()));
+	// In the game's order. A line is cut off only while the sequence waits
+	// for the talking: one that runs on under a delay or a film isn't.
+	if (_waitTalk)
+		host.cutLines(now);
+	if (_waitFilm)
+		host.stopFilm();
+	if (_waitAnim)
+		host.stopAnimation();
+	_waitTalk = _delaying = _waitFilm = _waitAnim = false;
+	_talking = 0;
+	_silent = true; // +0x4A
+	run(host, now);
+}
+
 void MmfwSequencePlayer::run(MmfwSequenceHost &host, uint32 now) {
 	if (_object < 0 || _done)
 		return;
@@ -181,6 +202,11 @@ void MmfwSequencePlayer::run(MmfwSequenceHost &host, uint32 now) {
 		if (now < _delayUntil)
 			return;
 		_delaying = false;
+	}
+	if (_waitFilm) {
+		if (host.isFilmPlaying())
+			return;
+		_waitFilm = false; // 0x440370
 	}
 	if (_waitAnim) {
 		if (host.isAnimationPlaying())
@@ -224,8 +250,11 @@ void MmfwSequencePlayer::run(MmfwSequenceHost &host, uint32 now) {
 			MmfwScripts::Resource film;
 			film.value = (uint32)v;
 			log(Common::String::format("op 4, film 0x%08x", film.value));
-			host.playFilm(film);
 			_step++;
+			if (host.playFilm(film, now)) {
+				_waitFilm = true; // 0x440F30
+				return;
+			}
 			break;
 		}
 		case 5: {
