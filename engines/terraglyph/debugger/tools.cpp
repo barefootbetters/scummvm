@@ -30,12 +30,12 @@
 #include "common/debug.h"
 #include "common/system.h"
 
-#include "terraglyph/formats/art_archive.h"
+#include "terraglyph/audio/sound.h"
 #include "terraglyph/debugger/tools.h"
 #include "terraglyph/detection.h"
+#include "terraglyph/formats/art_archive.h"
 #include "terraglyph/graphics/inventory.h"
 #include "terraglyph/graphics/room.h"
-#include "terraglyph/audio/sound.h"
 #include "terraglyph/terraglyph.h"
 
 namespace Terraglyph {

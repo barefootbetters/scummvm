@@ -24,9 +24,9 @@
 
 #include "common/str.h"
 
-#include "terraglyph/rooms/phantomknight/doors.h" // JesterControl
 #include "terraglyph/graphics/room.h"
 #include "terraglyph/rooms/class.h"
+#include "terraglyph/rooms/phantomknight/doors.h" // JesterControl
 
 namespace Terraglyph {
 

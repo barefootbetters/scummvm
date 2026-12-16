@@ -25,8 +25,8 @@
 #include "common/stream.h"
 #include "common/textconsole.h"
 
-#include "terraglyph/detection.h"
 #include "terraglyph/audio/sound.h"
+#include "terraglyph/detection.h"
 
 namespace Terraglyph {
 

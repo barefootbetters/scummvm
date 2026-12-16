@@ -32,13 +32,13 @@
 #include "common/ustr.h"
 #include "common/util.h"
 
-#include "terraglyph/formats/art_archive.h"
+#include "terraglyph/audio/sound.h"
 #include "terraglyph/debugger/panel.h"
 #include "terraglyph/debugger/tools.h"
+#include "terraglyph/formats/art_archive.h"
+#include "terraglyph/formats/sound_archive.h"
 #include "terraglyph/graphics/inventory.h"
 #include "terraglyph/graphics/room.h"
-#include "terraglyph/audio/sound.h"
-#include "terraglyph/formats/sound_archive.h"
 #include "terraglyph/terraglyph.h"
 
 namespace Terraglyph {

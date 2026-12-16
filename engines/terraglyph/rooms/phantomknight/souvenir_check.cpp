@@ -22,16 +22,16 @@
 #include "common/config-manager.h"
 #include "common/debug.h"
 
-#include "terraglyph/formats/art_archive.h"
+#include "terraglyph/audio/sound.h"
 #include "terraglyph/character.h"
 #include "terraglyph/detection.h"
+#include "terraglyph/formats/art_archive.h"
 #include "terraglyph/graphics/inventory.h"
 #include "terraglyph/graphics/room.h"
 #include "terraglyph/rooms/class.h"
+#include "terraglyph/rooms/phantomknight/souvenir.h"
 #include "terraglyph/rooms/script.h"
 #include "terraglyph/terraglyph.h"
-#include "terraglyph/audio/sound.h"
-#include "terraglyph/rooms/phantomknight/souvenir.h"
 
 namespace Terraglyph {
 

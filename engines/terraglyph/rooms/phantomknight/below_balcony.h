@@ -22,8 +22,8 @@
 #ifndef TERRAGLYPH_ROOMS_PHANTOMKNIGHT_BELOW_BALCONY_H
 #define TERRAGLYPH_ROOMS_PHANTOMKNIGHT_BELOW_BALCONY_H
 
-#include "terraglyph/rooms/phantomknight/doors.h" // JesterControl
 #include "terraglyph/rooms/class.h"
+#include "terraglyph/rooms/phantomknight/doors.h" // JesterControl
 
 namespace Terraglyph {
 

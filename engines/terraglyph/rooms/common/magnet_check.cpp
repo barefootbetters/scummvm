@@ -33,17 +33,17 @@
 #include "common/debug.h"
 #include "common/system.h"
 
-#include "terraglyph/formats/art_archive.h"
+#include "terraglyph/audio/sound.h"
 #include "terraglyph/detection.h"
-#include "terraglyph/hotspot_magnet/navigation.h"
+#include "terraglyph/formats/art_archive.h"
 #include "terraglyph/graphics/inventory.h"
 #include "terraglyph/graphics/room.h"
+#include "terraglyph/hotspot_magnet/navigation.h"
 #include "terraglyph/rooms/class.h"
+#include "terraglyph/rooms/phantomknight/wfr.h"
 #include "terraglyph/rooms/script.h"
-#include "terraglyph/audio/sound.h"
 #include "terraglyph/terraglyph.h"
 #include "terraglyph/toolbar.h"
-#include "terraglyph/rooms/phantomknight/wfr.h"
 
 namespace Terraglyph {
 

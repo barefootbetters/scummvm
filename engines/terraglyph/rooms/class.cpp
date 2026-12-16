@@ -21,12 +21,12 @@
 
 #include "common/debug.h"
 
+#include "terraglyph/audio/sound.h"
 #include "terraglyph/character.h"
 #include "terraglyph/detection.h"
 #include "terraglyph/graphics/room.h"
 #include "terraglyph/rooms/class.h"
 #include "terraglyph/terraglyph.h"
-#include "terraglyph/audio/sound.h"
 
 namespace Terraglyph {
 

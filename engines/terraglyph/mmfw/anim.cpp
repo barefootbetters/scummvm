@@ -26,11 +26,11 @@
 #include "common/system.h"
 #include "common/textconsole.h"
 
-#include "terraglyph/terraglyph.h"
-#include "terraglyph/mmfw/anim.h"
 #include "terraglyph/formats/mmfw_archive.h"
+#include "terraglyph/mmfw/anim.h"
 #include "terraglyph/mmfw/input.h"
 #include "terraglyph/mmfw/sound.h"
+#include "terraglyph/terraglyph.h"
 
 namespace Terraglyph {
 

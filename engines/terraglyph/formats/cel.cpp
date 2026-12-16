@@ -26,9 +26,9 @@
 #include "common/textconsole.h"
 #include "graphics/surface.h"
 
+#include "terraglyph/detection.h"
 #include "terraglyph/formats/art_archive.h"
 #include "terraglyph/formats/cel.h"
-#include "terraglyph/detection.h"
 
 namespace Terraglyph {
 

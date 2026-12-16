@@ -24,11 +24,11 @@
 #include "common/textconsole.h"
 #include "common/util.h"
 
+#include "terraglyph/audio/sound.h"
 #include "terraglyph/detection.h"
 #include "terraglyph/graphics/inventory.h"
 #include "terraglyph/graphics/room.h"
 #include "terraglyph/rooms/script.h"
-#include "terraglyph/audio/sound.h"
 #include "terraglyph/toolbar.h"
 
 namespace Terraglyph {

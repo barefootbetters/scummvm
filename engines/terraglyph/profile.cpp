@@ -36,15 +36,15 @@
 #include "common/translation.h"
 #include "engines/metaengine.h"
 
-#include "terraglyph/formats/art_archive.h"
+#include "terraglyph/audio/sound.h"
 #include "terraglyph/detection.h"
+#include "terraglyph/formats/art_archive.h"
 #include "terraglyph/graphics/inventory.h"
 #include "terraglyph/graphics/room.h"
 #include "terraglyph/rooms/class.h"
+#include "terraglyph/rooms/common/signin.h"
 #include "terraglyph/rooms/script.h"
 #include "terraglyph/terraglyph.h"
-#include "terraglyph/rooms/common/signin.h"
-#include "terraglyph/audio/sound.h"
 
 namespace Terraglyph {
 

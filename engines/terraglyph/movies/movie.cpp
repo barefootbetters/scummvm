@@ -30,8 +30,8 @@
 #include "graphics/surface.h"
 #include "video/bink_decoder.h"
 
-#include "terraglyph/terraglyph.h"
 #include "terraglyph/audio/sound.h"
+#include "terraglyph/terraglyph.h"
 
 namespace Terraglyph {
 

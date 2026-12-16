@@ -24,12 +24,12 @@
 #include "common/debug.h"
 #include "common/scummsys.h"
 
+#include "terraglyph/audio/sound.h"
 #include "terraglyph/detection.h"
-#include "terraglyph/rooms/phantomknight/maria.h"
 #include "terraglyph/graphics/room.h"
+#include "terraglyph/rooms/phantomknight/maria.h"
 #include "terraglyph/rooms/script.h"
 #include "terraglyph/terraglyph.h"
-#include "terraglyph/audio/sound.h"
 
 namespace Terraglyph {
 

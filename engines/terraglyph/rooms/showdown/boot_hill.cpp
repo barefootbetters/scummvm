@@ -21,14 +21,14 @@
 
 #include "common/debug.h"
 
-#include "terraglyph/rooms/showdown/boot_hill.h"
+#include "terraglyph/audio/sound.h"
 #include "terraglyph/character.h"
 #include "terraglyph/detection.h"
 #include "terraglyph/graphics/inventory.h"
 #include "terraglyph/graphics/room.h"
 #include "terraglyph/rooms/script.h"
+#include "terraglyph/rooms/showdown/boot_hill.h"
 #include "terraglyph/terraglyph.h"
-#include "terraglyph/audio/sound.h"
 
 namespace Terraglyph {
 

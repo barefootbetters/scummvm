@@ -25,8 +25,8 @@
 
 #include "common/translation.h"
 
-#include "terraglyph/metaengine.h"
 #include "terraglyph/detection.h"
+#include "terraglyph/metaengine.h"
 #include "terraglyph/terraglyph.h"
 
 const char *TerraglyphMetaEngine::getName() const {

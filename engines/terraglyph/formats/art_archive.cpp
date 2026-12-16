@@ -24,8 +24,8 @@
 #include "common/substream.h"
 #include "common/textconsole.h"
 
-#include "terraglyph/formats/art_archive.h"
 #include "terraglyph/detection.h"
+#include "terraglyph/formats/art_archive.h"
 
 namespace Terraglyph {
 

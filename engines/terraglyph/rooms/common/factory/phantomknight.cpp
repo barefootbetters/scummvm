@@ -34,16 +34,16 @@
 #include "terraglyph/rooms/phantomknight/kitchen.h"
 #include "terraglyph/rooms/phantomknight/kst.h"
 #include "terraglyph/rooms/phantomknight/maria.h"
-#include "terraglyph/rooms/phantomknight/maze_interior.h"
 #include "terraglyph/rooms/phantomknight/maze.h"
+#include "terraglyph/rooms/phantomknight/maze_interior.h"
 #include "terraglyph/rooms/phantomknight/passage.h"
 #include "terraglyph/rooms/phantomknight/princess.h"
 #include "terraglyph/rooms/phantomknight/souvenir.h"
 #include "terraglyph/rooms/phantomknight/storage.h"
 #include "terraglyph/rooms/phantomknight/throne.h"
 #include "terraglyph/rooms/phantomknight/wfr.h"
-#include "terraglyph/rooms/phantomknight/wizards_bedroom.h"
 #include "terraglyph/rooms/phantomknight/wizards.h"
+#include "terraglyph/rooms/phantomknight/wizards_bedroom.h"
 
 namespace Terraglyph {
 

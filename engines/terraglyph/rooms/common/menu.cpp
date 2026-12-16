@@ -25,11 +25,11 @@
 #include "common/config-manager.h"
 #include "common/debug.h"
 
-#include "terraglyph/detection.h"
-#include "terraglyph/rooms/common/menu.h"
-#include "terraglyph/graphics/room.h"
-#include "terraglyph/terraglyph.h"
 #include "terraglyph/audio/sound.h"
+#include "terraglyph/detection.h"
+#include "terraglyph/graphics/room.h"
+#include "terraglyph/rooms/common/menu.h"
+#include "terraglyph/terraglyph.h"
 
 namespace Terraglyph {
 
