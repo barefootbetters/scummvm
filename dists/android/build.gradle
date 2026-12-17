@@ -61,7 +61,9 @@ android {
     defaultConfig {
         applicationId tvAppId ?: "org.scummvm.scummvm"
 
-        minSdkVersion 16
+        // Android 7.0. Google Play's automatic protection refuses a bundle
+        // whose minimum is below 24, and the app ships through Play.
+        minSdkVersion 24
 
         // Includes the default ProGuard rules files that are packaged with
         // the Android Gradle plugin. To learn more, go to the section about
