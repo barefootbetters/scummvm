@@ -42,7 +42,9 @@
 #include "backends/graphics/android/android-graphics.h"
 #include "backends/platform/android/jni-android.h"
 
+#include "common/config-manager.h"
 #include "common/translation.h"
+#include "common/util.h"
 #include "engines/engine.h"
 
 // floating point. use sparingly
@@ -387,6 +389,17 @@ static const Common::KeyCode jkeymap[] = {
 	Common::KEYCODE_PASTE // AKEYCODE_PASTE
 };
 
+// Whether the running game has Hotspot Assist on, read from the game's own
+// settings only. A value that isn't a bool counts as off, since
+// ConfMan.getBool() would stop the app on it.
+static bool gameTimesRemoteHold() {
+	const Common::String &domain = ConfMan.getActiveDomainName();
+	if (domain.empty() || !ConfMan.hasKey("hotspot_assist", domain))
+		return false;
+	bool on = false;
+	return Common::parseBool(ConfMan.get("hotspot_assist", domain), on) && on;
+}
+
 // A TV remote can't hold OK while an arrow is pressed: OK and the arrows
 // are one pad. So a game's drag, the left button held while the pointer
 // moves, can't be done with it. On a remote-driven device ("gui_dpad_focus"),
@@ -398,12 +411,16 @@ static const Common::KeyCode jkeymap[] = {
 // Some remotes send a press twice, the second some 50 ms after the first
 // comes up. A press that soon after the button is held or let go is dropped.
 //
+// A game with Hotspot Assist on ("hotspot_assist" in its own settings) gets
+// OK untouched: it times OK's hold itself, to switch between moving from
+// hotspot to hotspot and the free pointer, and needs every release.
+//
 // Returns true when the OK event was taken here, and false to handle it as usual.
 bool OSystem_Android::handleRemoteHold(int action, int repeat, int heldMillis) {
 	static const int kHoldMillis = 500;
 	static const uint32 kQuietMillis = 250;
 
-	if (!_remoteHoldEnabled || !_engineRunning || (g_engine && g_engine->isPaused())) {
+	if (!_remoteHoldEnabled || !_engineRunning || (g_engine && g_engine->isPaused()) || gameTimesRemoteHold()) {
 		_remoteHoldLatched = false;
 		_remoteHoldSwallowUp = false;
 		return false;
