@@ -24,9 +24,10 @@
 	<uses-feature
 		android:name="android.hardware.audio.output"
 		android:required="false" />
-	<uses-feature
-		android:name="android.hardware.gamepad"
-		android:required="false" />
+	<!-- Classics: no android.hardware.gamepad uses-feature. Google TV's Play
+		Store labels any app that declares it, even required="false", as
+		"Gamepad required" and asks for a gamepad before install. The app
+		plays with the TV remote; gamepads still work without the line. -->
 	<uses-feature
 		android:name="android.hardware.touchscreen"
 		android:required="false" />
