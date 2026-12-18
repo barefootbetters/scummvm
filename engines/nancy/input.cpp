@@ -236,6 +236,18 @@ void InputManager::initKeymaps(Common::KeymapArray &keymaps, const char *target)
 	// Driven by a TV remote (gui_dpad_focus): OK clicks, the D-pad is left
 	// to the virtual mouse, and BACK does what Esc does
 	const bool remote = ConfMan.getBool("gui_dpad_focus");
+
+	// The default game keymap sends the D-pad as keypad keys and BACK as
+	// Skip; on a remote this keymap alone handles them
+	if (remote) {
+		for (uint i = 0; i < keymaps.size(); ++i) {
+			if (keymaps[i]->getId() == "engine-default") {
+				delete keymaps.remove_at(i);
+				break;
+			}
+		}
+	}
+
 	Keymap *mainKeymap = new Keymap(Keymap::kKeymapTypeGame, "nancy-main", _("Nancy Drew"));
 	Action *act;
 
