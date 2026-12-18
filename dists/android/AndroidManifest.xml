@@ -37,9 +37,12 @@
 	<uses-feature
 		android:name="android.hardware.wifi"
 		android:required="false" />
+	<!-- Classics: the app is for TVs only (WP-084 D8), so Google Play offers
+		it to Android TV and Google TV devices and not to phones or tablets.
+		Upstream has required="false". -->
 	<uses-feature
 		android:name="android.software.leanback"
-		android:required="false" />
+		android:required="true" />
 	<uses-feature
 		android:name="android.software.app_widgets"
 		android:required="false" />
