@@ -97,6 +97,7 @@ public:
 		_inputs(0),
 		_mouseEnabled(true),
 		_isEscEaten(false),
+		_releaseMainMenu(false),
 		_inputBeginState(NancyState::kNone) {}
 
 	void processEvents();
@@ -123,6 +124,9 @@ private:
 	Common::Array<Common::KeyCode> _heldKeys;
 	bool _mouseEnabled;
 	bool _isEscEaten;
+	// A main menu press released in the same poll it began, as Android sends
+	// a short BACK; it's let go in the next poll, so one frame sees it
+	bool _releaseMainMenu;
 	NancyState::NancyState _inputBeginState;
 };
 

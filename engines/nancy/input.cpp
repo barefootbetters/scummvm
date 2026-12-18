@@ -43,6 +43,13 @@ void InputManager::processEvents() {
 	_inputs &= ~(NancyInput::kLeftMouseButtonDown | NancyInput::kLeftMouseButtonUp | NancyInput::kRightMouseButtonDown | NancyInput::kRightMouseButtonUp | NancyInput::kRaycastMap | NancyInput::kMouseWheel);
 	_otherKbdInput.clear();
 
+	if (_releaseMainMenu) {
+		_inputs &= ~NancyInput::kOpenMainMenu;
+		_releaseMainMenu = false;
+	}
+
+	bool mainMenuBegan = false;
+
 	while (g_nancy->getEventManager()->pollEvent(event)) {
 		switch (event.type) {
 		case EVENT_KEYDOWN:
@@ -108,6 +115,7 @@ void InputManager::processEvents() {
 				break;
 			case kNancyActionOpenMainMenu:
 				_inputs |= NancyInput::kOpenMainMenu;
+				mainMenuBegan = true;
 				break;
 			case kNancyActionShowRaycastMap:
 				_inputs |= NancyInput::kRaycastMap;
@@ -143,7 +151,12 @@ void InputManager::processEvents() {
 				_inputs &= ~NancyInput::kMoveFastModifier;
 				break;
 			case kNancyActionOpenMainMenu:
-				_inputs &= ~NancyInput::kOpenMainMenu;
+				if (mainMenuBegan) {
+					// Pressed and let go before anything saw it
+					_releaseMainMenu = true;
+				} else {
+					_inputs &= ~NancyInput::kOpenMainMenu;
+				}
 				break;
 			case kNancyActionShowRaycastMap:
 				_inputs &= ~NancyInput::kRaycastMap;
