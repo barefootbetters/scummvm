@@ -207,6 +207,7 @@ bool MmfwAnimPlayer::load(const MmfwScripts &sc, uint index, TerraglyphEngine &e
 		}
 	}
 	_pictures.clear();
+	_sounds.clear();
 	_keys.clear();
 	_fired.clear();
 	_counter = 4;
@@ -391,10 +392,14 @@ void MmfwAnimPlayer::execute(uint k) {
 		if (_silent) {
 			debugC(2, kDebugAudio, "animation %s, step %u: sound %s on channel %d", _anim.getName().c_str(), k,
 			       _engine->describeResource(s.u, false).c_str(), _channel);
+			if (_keepSounds)
+				_sounds.push_back(s.u);
 			break;
 		}
 		if (!sounds || !_engine->playSound(*sounds, r.getMember(), _handles[_channel]))
 			warnStep(k, Common::String::format("sound 0x%08X can't be played", s.u));
+		else if (_keepSounds)
+			_sounds.push_back(s.u);
 		break;
 	}
 	case MmfwAnimation::kOpKey: {
@@ -415,6 +420,12 @@ void MmfwAnimPlayer::execute(uint k) {
 		warnStep(k, Common::String::format("op %u isn't run yet (WP-153 D2); skipped", s.op));
 		break;
 	}
+}
+
+Common::Array<uint32> MmfwAnimPlayer::takeSounds() {
+	Common::Array<uint32> played;
+	played.swap(_sounds);
+	return played;
 }
 
 Common::String MmfwAnimPlayer::describeSprites() const {

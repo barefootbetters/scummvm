@@ -245,17 +245,32 @@ void MmfwButtonScene::compose(Graphics::ManagedSurface &frame) const {
 
 int MmfwButtonScene::hitTest(const Common::Point &p) const {
 	// Inside the picture, on a pixel the game counts as opaque: its
-	// transparency (0x412E70) at most the threshold at 0x4CD15C, which is 0.
-	for (int i = (int)_buttons.size() - 1; i >= 0; i--) {
+	// transparency (0x412E70) at most the sprite's threshold, here
+	// _hitAlpha (see input.h).
+	int hit = -1;
+	for (int i = (int)_buttons.size() - 1; i >= 0 && hit < 0; i--) {
 		const Button &b = _buttons[i];
 		if (!b.enabled)
 			continue;
 		const Graphics::ManagedSurface &s = *b.pictures[b.state];
 		const int x = p.x - b.record.x, y = p.y - b.record.y;
-		if (x >= 0 && y >= 0 && x < s.w && y < s.h && alphaAt(s, x, y) == 255)
-			return i;
+		if (x >= 0 && y >= 0 && x < s.w && y < s.h && alphaAt(s, x, y) >= _hitAlpha)
+			hit = i;
 	}
-	return -1;
+	if (!_layersBlock)
+		return hit;
+	// A picture drawn over that button, as compose() draws them, opaque
+	// here, answers with nothing (0x412A40, WP-163).
+	Common::Array<Layered> layers;
+	getLayers(layers);
+	for (const Layered &l : layers) {
+		if (!l.surface || (hit >= 0 && l.layer < _buttons[hit].record.layer))
+			continue;
+		const int x = p.x - l.at.x, y = p.y - l.at.y;
+		if (x >= 0 && y >= 0 && x < l.surface->w && y < l.surface->h && alphaAt(*l.surface, x, y) >= _hitAlpha)
+			return -1;
+	}
+	return hit;
 }
 
 bool MmfwButtonScene::findPoint(uint index, Common::Point &p) const {
@@ -272,7 +287,7 @@ bool MmfwButtonScene::findPoint(uint index, Common::Point &p) const {
 			bool opaque = true;
 			for (uint s = 0; s < 3 && opaque; s++) {
 				const Graphics::ManagedSurface &pic = *b.pictures[s];
-				opaque = x < pic.w && y < pic.h && alphaAt(pic, x, y) == 255;
+				opaque = x < pic.w && y < pic.h && alphaAt(pic, x, y) >= _hitAlpha;
 			}
 			const Common::Point at(b.record.x + x, b.record.y + y);
 			if (!opaque || hitTest(at) != (int)index)
@@ -286,7 +301,7 @@ bool MmfwButtonScene::findPoint(uint index, Common::Point &p) const {
 				for (uint s = 0; s < 3 && !covered; s++) {
 					const Graphics::ManagedSurface &pic = *o.pictures[s];
 					const int ox = at.x - o.record.x, oy = at.y - o.record.y;
-					covered = ox >= 0 && oy >= 0 && ox < pic.w && oy < pic.h && alphaAt(pic, ox, oy) == 255;
+					covered = ox >= 0 && oy >= 0 && ox < pic.w && oy < pic.h && alphaAt(pic, ox, oy) >= _hitAlpha;
 				}
 			}
 			if (!covered) {
@@ -1818,6 +1833,294 @@ void MmfwSuspectsScene::getLayers(Common::Array<Layered> &layers) const {
 	l.surface = c.surface.get();
 	l.blend = c.blend;
 	layers.push_back(l);
+}
+
+namespace {
+
+/** A DiaryScene's three object fields, at 4, 8 and 0xC; 0x449E70 doesn't read 0 */
+struct DiaryFields {
+	int buttons = -1;
+	int animation = -1; // an AnimationInstance
+	int pages = -1;     // a PageSetList
+};
+
+/** The AnimationInstance's one record: an Animation, its place and layer */
+struct AnimationInstance {
+	int animation = -1;
+	int16 x = 0, y = 0;
+	uint16 layer = 0;
+};
+
+/**
+ * What is wrong with DiaryScene @p index, or "", with its fields, its
+ * instance, the labels of its pages and the Animation's, as 0x449E70 and
+ * 0x449C50 read them (WP-163).
+ */
+Common::String readDiary(const MmfwScripts &sc, const TerraglyphEngine &engine, uint index, DiaryFields &f, AnimationInstance &inst,
+                         Common::Array<int16> &pages, MmfwAnimation &anim) {
+	const MmfwScripts::Object &o = sc.getObject(index);
+	if (sc.getTypeName(o.type) != "DiaryScene")
+		return Common::String::format("a %s, not a DiaryScene", sc.getTypeName(o.type).c_str());
+	if (sc.getTypeSize(o.type) != 16)
+		return Common::String::format("a DiaryScene of %u bytes, not 16", sc.getTypeSize(o.type));
+	if (o.records != 1)
+		return Common::String::format("%u records, not 1", o.records);
+	const byte *r = sc.getRecord(index, 0);
+	f.buttons = sc.resolveObject((int32)READ_LE_UINT32(r + 4));
+	f.animation = sc.resolveObject((int32)READ_LE_UINT32(r + 8));
+	f.pages = sc.resolveObject((int32)READ_LE_UINT32(r + 12));
+	Common::String fault = checkObjectType(sc, f.buttons, "ThreeStateButton", "buttons");
+	if (fault.empty())
+		fault = checkObjectType(sc, f.animation, "AnimationInstance", "animation");
+	if (fault.empty())
+		fault = checkObjectType(sc, f.pages, "PageSetList", "pages");
+	if (fault.empty() && (f.buttons < 0 || f.animation < 0 || f.pages < 0))
+		fault = Common::String::format("its %s none", f.buttons < 0 ? "buttons are" : f.animation < 0 ? "animation is" : "pages are");
+	if (!fault.empty())
+		return fault;
+	// Buttons 0, the room's picture, and 1, the next page (0x449BC0).
+	Common::Array<MmfwScripts::ThreeStateButton> buttons;
+	sc.getButtons(f.buttons, buttons);
+	Common::Array<uint32> ids;
+	for (const MmfwScripts::ThreeStateButton &b : buttons)
+		ids.push_back(b.id);
+	Common::sort(ids.begin(), ids.end());
+	if (ids.size() != 2 || ids[0] != MmfwDiaryScene::kButtonRoom || ids[1] != MmfwDiaryScene::kButtonNextPage) {
+		Common::String list;
+		for (uint32 id : ids)
+			list += Common::String::format("%s%u", list.empty() ? "" : " ", id);
+		return Common::String::format("its buttons are IDs %s, not 0 and 1", list.empty() ? "none" : list.c_str());
+	}
+	const MmfwScripts::Object &io = sc.getObject(f.animation);
+	if (sc.getTypeSize(io.type) != 10 || io.records != 1)
+		return Common::String::format("its animation, object %d %s, has %u records of %u bytes, not 1 of 10", f.animation, io.name.c_str(), io.records,
+		                              sc.getTypeSize(io.type));
+	const byte *ir = sc.getRecord(f.animation, 0);
+	inst.animation = sc.resolveObject((int32)READ_LE_UINT32(ir));
+	inst.x = (int16)READ_LE_UINT16(ir + 4);
+	inst.y = (int16)READ_LE_UINT16(ir + 6);
+	inst.layer = READ_LE_UINT16(ir + 8);
+	if (inst.animation < 0 || !anim.load(sc, inst.animation, engine.getResourceArchives()) || !anim.getFault().empty())
+		return Common::String::format("its animation instance, object %d %s, names no Animation that passes", f.animation, io.name.c_str());
+	// Each page is a label of the animation, the record's u16 at 2 (0x449C50).
+	const MmfwScripts::Object &po = sc.getObject(f.pages);
+	if (sc.getTypeSize(po.type) != 10)
+		return Common::String::format("its pages, object %d %s, are records of %u bytes, not 10", f.pages, po.name.c_str(), sc.getTypeSize(po.type));
+	if (!po.records)
+		return Common::String::format("its pages, object %d %s, are empty", f.pages, po.name.c_str());
+	pages.clear();
+	for (uint k = 0; k < po.records; k++)
+		pages.push_back((int16)READ_LE_UINT16(sc.getRecord(f.pages, k) + 2));
+	return Common::String();
+}
+
+/** Whether @p anim has a frame with @p label */
+bool hasLabel(const MmfwAnimation &anim, int16 label) {
+	return Common::find(anim.getLabels().begin(), anim.getLabels().end(), label) != anim.getLabels().end();
+}
+
+} // End of anonymous namespace
+
+bool MmfwDiaryScene::load(const MmfwScripts &sc, TerraglyphEngine &engine, const Graphics::ManagedSurface &room, int previous, Common::String &summary) {
+	const Common::String &fn = sc.getArchive().getFileName();
+	const int root = sc.getRoot();
+	if (root < 0 || sc.getTypeName(sc.getObject(root).type) != "MummyApplication") {
+		warning("MMFW %s: object 0 is not a MummyApplication", fn.c_str());
+		return false;
+	}
+	const int index = sc.resolveObject((int32)READ_LE_UINT32(sc.getRecord(root, 0) + kApplicationDiaryScene));
+	if (index < 0) {
+		warning("MMFW %s: the application has no Diary", fn.c_str());
+		return false;
+	}
+	_name = sc.getObject(index).name;
+	DiaryFields f;
+	AnimationInstance inst;
+	MmfwAnimation anim;
+	Common::Array<int16> labels;
+	const Common::String fault = readDiary(sc, engine, index, f, inst, labels, anim);
+	if (!fault.empty()) {
+		warning("MMFW %s: the Diary, object %d %s, can't be built: %s", fn.c_str(), index, _name.c_str(), fault.c_str());
+		return false;
+	}
+	_pages.clear();
+	for (uint k = 0; k < labels.size(); k++) {
+		if (hasLabel(anim, labels[k]))
+			_pages.push_back(labels[k]);
+		else
+			warning("MMFW %s: the Diary's page %u, in object %d %s, names label %d, which %s hasn't; the page is left out", fn.c_str(), k + 1, f.pages,
+			        sc.getObject(f.pages).name.c_str(), labels[k], anim.getName().c_str());
+	}
+	if (_pages.empty()) {
+		warning("MMFW %s: the Diary, object %d %s, has no page to show", fn.c_str(), index, _name.c_str());
+		return false;
+	}
+
+	// The buttons, with no background: button 0 has no pictures in its
+	// record, and the constructor gives it the stage's surface (+0x4FC) for
+	// all three (0x40E2B0, 0x432010). Here that is the room as last drawn.
+	MmfwScripts::Resource none;
+	none.value = 0xFFFFFFFF;
+	Common::Array<MmfwScripts::ThreeStateButton> records;
+	sc.getButtons(f.buttons, records);
+	_buttons.clear();
+	_hovered = -1;
+	_locked = false;
+	_layersBlock = true;
+	_hitAlpha = 1;
+	_backgroundResource = none;
+	Common::SharedPtr<Graphics::ManagedSurface> still(new Graphics::ManagedSurface());
+	still->create(640, 480, Graphics::PixelFormat::createFormatRGBA32());
+	still->clear(still->format.RGBToColor(0, 0, 0));
+	still->blitFrom(room, Common::Point(0, 0));
+	_background = still;
+	_backgroundBlend = false;
+	for (const MmfwScripts::ThreeStateButton &r : records) {
+		Button b;
+		b.record = r;
+		b.state = kAtRest;
+		b.pressed = false;
+		b.enabled = true;
+		for (uint s = 0; s < 3; s++) {
+			b.blend[s] = false;
+			if (r.id == kButtonRoom) {
+				b.pictures[s] = still;
+				continue;
+			}
+			const Common::String wrong = decodeScenePicture(engine, r.pictures[s], b.pictures[s], b.blend[s]);
+			if (wrong.empty())
+				continue;
+			if (s == kAtRest) {
+				warning("MMFW %s: the Diary's button %u, in object %d %s, can't be drawn: %s", fn.c_str(), r.id, f.buttons,
+				        sc.getObject(f.buttons).name.c_str(), wrong.c_str());
+				return false;
+			}
+			warning("MMFW %s: button %u's state %u, %s; it shows its picture at rest", fn.c_str(), r.id, s, wrong.c_str());
+			b.pictures[s] = b.pictures[kAtRest];
+			b.blend[s] = b.blend[kAtRest];
+		}
+		uint at = _buttons.size();
+		while (at > 0 && _buttons[at - 1].record.layer > r.layer)
+			at--;
+		_buttons.insert_at(at, b);
+	}
+
+	// The page player (0x449C50): the instance's animation at its layer, key
+	// 0 registered. The instance's place is (0, 0) in Jinx; the player draws
+	// each sprite where its steps put it.
+	if (inst.x != 0 || inst.y != 0)
+		warning("MMFW %s: the Diary's animation is placed at (%d, %d); it is drawn at (0, 0)", fn.c_str(), inst.x, inst.y);
+	if (!_player.load(sc, inst.animation, engine, (int16)inst.layer))
+		return false;
+	_player.registerKey(kHoldKey);
+	_player.keepSounds(true);
+	_place = 0;
+	_page = 0;
+	_held = false;
+	_previous = previous;
+
+	Common::String list;
+	for (int16 l : _pages)
+		list += Common::String::format("%s%d", list.empty() ? "" : " ", l);
+	summary = Common::String::format("%s: the room's picture as button 0, %s at layer %u, pages at labels %s, back to scene %d", _name.c_str(),
+	                                 anim.getName().c_str(), inst.layer, list.c_str(), previous);
+	return true;
+}
+
+MmfwDiaryScene::Action MmfwDiaryScene::play(const char *how) {
+	// The label at the list's place, from its start (0x4064F0); the place
+	// moves on, and past the end goes back to the first (0x44A690).
+	Action a;
+	a.kind = Action::kPage;
+	a.page = _place + 1;
+	a.label = _pages[_place];
+	_page = a.page;
+	_player.gotoLabel(a.label);
+	_held = false;
+	_place = (_place + 1) % _pages.size();
+	a.what = Common::String::format("%s: page %u, label %d; the next is page %u", how, a.page, a.label, _place + 1);
+	return a;
+}
+
+MmfwDiaryScene::Action MmfwDiaryScene::start() {
+	return play("the first page");
+}
+
+MmfwDiaryScene::Action MmfwDiaryScene::click(uint32 id) {
+	if (id != kButtonRoom)
+		return play(Common::String::format("button %u", id).c_str());
+	// The room's picture: the application's +0x6C with the scene kept at
+	// +0x80, the one the Diary was opened from.
+	Action a;
+	a.kind = Action::kLeave;
+	a.scene = _previous;
+	a.what = Common::String::format("button 0, the room's picture: back to scene %d", _previous);
+	return a;
+}
+
+MmfwDiaryScene::Action MmfwDiaryScene::escape() {
+	Action a;
+	a.kind = Action::kLeave;
+	a.scene = _previous;
+	a.what = Common::String::format("Escape: back to scene %d", _previous);
+	return a;
+}
+
+bool MmfwDiaryScene::update(uint32 now) {
+	const bool ran = _player.update(now);
+	// Key 0's callback holds the animation for ever (0x406530 with 0x7FFFFFFF).
+	for (int32 key = _player.takeFiredKey(); key >= 0; key = _player.takeFiredKey()) {
+		if (key == kHoldKey)
+			_held = true;
+	}
+	return ran;
+}
+
+void MmfwDiaryScene::getLayers(Common::Array<Layered> &layers) const {
+	for (uint i = 0; i < _player.getSpriteCount(); i++) {
+		const MmfwAnimPlayer::Sprite &sp = _player.getSprite(i);
+		if (!sp.visible || !sp.surface)
+			continue;
+		Layered l;
+		l.layer = sp.layer;
+		l.at = sp.at;
+		l.surface = sp.surface.get();
+		l.blend = sp.blend;
+		layers.push_back(l);
+	}
+}
+
+uint checkDiaryObjects(const MmfwScripts &sc, const TerraglyphEngine &engine) {
+	const char *fn = sc.getArchive().getFileName().c_str();
+	uint objects = 0, failed = 0;
+	for (uint i = 0; i < sc.getCount(); i++) {
+		const MmfwScripts::Object &o = sc.getObject(i);
+		if (sc.getTypeName(o.type) != "DiaryScene")
+			continue;
+		objects++;
+		DiaryFields f;
+		AnimationInstance inst;
+		MmfwAnimation anim;
+		Common::Array<int16> pages;
+		Common::String fault = readDiary(sc, engine, i, f, inst, pages, anim);
+		for (uint k = 0; k < pages.size() && fault.empty(); k++) {
+			if (!hasLabel(anim, pages[k]))
+				fault = Common::String::format("page %u names label %d, which %s hasn't", k + 1, pages[k], anim.getName().c_str());
+		}
+		if (!fault.empty()) {
+			debugC(3, kDebugResource, "diary %s %u %s DiaryScene FAIL: %s", fn, i, o.name.c_str(), fault.c_str());
+			failed++;
+			continue;
+		}
+		Common::String labels;
+		for (int16 l : pages)
+			labels += Common::String::format("%s%d", labels.empty() ? "" : " ", l);
+		debugC(3, kDebugResource, "diary %s %u %s DiaryScene buttons %s animation %s, %s at (%d, %d) layer %u pages %s, labels %s", fn, i, o.name.c_str(),
+		       probeObject(sc, f.buttons).c_str(), probeObject(sc, f.animation).c_str(), probeObject(sc, inst.animation).c_str(), inst.x, inst.y,
+		       inst.layer, probeObject(sc, f.pages).c_str(), labels.c_str());
+	}
+	debugC(3, kDebugResource, "diary check %s: %u objects, %u failed", fn, objects, failed);
+	return failed;
 }
 
 uint checkSuspectsObjects(const MmfwScripts &sc, const TerraglyphEngine &engine) {

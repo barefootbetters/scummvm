@@ -35,6 +35,7 @@
 #include "common/stream.h"
 #include "engines/engine.h"
 #include "graphics/hotspot_renderer.h"
+#include "graphics/managed_surface.h"
 #include "graphics/surface.h"
 
 #include "terraglyph/detection.h"
@@ -153,6 +154,7 @@ private:
 		kSceneMainMenu = 8,
 		kSceneSound = 9,
 		kSceneSuspects = 10,
+		kSceneDiary = 11,
 		kSceneGameCenter = 12,
 		kSceneExitGame = 50
 	};
@@ -175,6 +177,10 @@ private:
 	void runSuspectsScene();
 	void runSuspectsCheck(); // the Suspects and Clues scene's scripted pass (WP-160)
 	void runFilmCheck(); // the films' and Escape's (WP-161)
+	void runDiaryScene();
+	void runDiaryCheck(); // the Diary's scripted pass (WP-163)
+	/** The room as runGameCenterScene() last drew it, the Diary's still picture (WP-163) */
+	Graphics::ManagedSurface _roomFrame;
 	/** Suspect @p suspect accused: a warning, and the main menu with the player and the save as they were (WP-160 D1) */
 	void accuseSuspect(int suspect);
 	/** The Game Center's room, from the application's offset 0 (0x402939), or -1 */

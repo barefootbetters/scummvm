@@ -3119,12 +3119,6 @@ int32 MmfwRoom::getRegionHint(const Region &r) const {
 	}
 }
 
-int MmfwRoom::takeUnbuiltScene() {
-	const int s = _unbuilt;
-	_unbuilt = -1;
-	return s;
-}
-
 Common::String MmfwRoom::describeRegion(int k) const {
 	// What region @p k is, as describeClick() gives it at a point of its own.
 	Common::Point q;
@@ -3158,10 +3152,10 @@ Common::String MmfwRoom::clickToolbar(int32 id, uint32 now) {
 		return Common::String::format("Suspects and Clues (ID %d): the application's +0x6C(%d): the room leaves for it", id, kSceneSuspects);
 	}
 	if (id == kIdDiary) {
-		warning("%s: the Diary opens scene %d, which isn't built yet; the room stays (WP-159 D1)", _engine.getGameId().c_str(), kSceneDiary);
-		_unbuilt = kSceneDiary;
-		return Common::String::format("the Diary (ID %d): the application's +0x6C(%d): scene %d isn't built (D1), so a warning and the room stays", id,
-		                              kSceneDiary, kSceneDiary);
+		// WP-163: the Diary is built.
+		_mode = kModeLeave;
+		_leaveScene = kSceneDiary;
+		return Common::String::format("the Diary (ID %d): the application's +0x6C(%d): the room leaves for it", id, kSceneDiary);
 	}
 	resetIdle(now);
 	switch (id) {
