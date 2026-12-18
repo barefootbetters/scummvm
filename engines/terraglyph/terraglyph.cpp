@@ -390,7 +390,7 @@ void TerraglyphEngine::changeScene(int scene) {
 
 bool TerraglyphEngine::isSceneBuilt(int scene) {
 	return scene == kSceneMainMenu || scene == kSceneLevel || scene == kSceneQuit || scene == kSceneSignIn || scene == kSceneSound ||
-	       scene == kSceneSuspects || scene == kSceneGameCenter || scene == kSceneExitGame;
+	       scene == kSceneSuspects || scene == kSceneDiary || scene == kSceneGameCenter || scene == kSceneExitGame;
 }
 
 bool TerraglyphEngine::playResource(uint32 resource, Audio::SoundHandle &handle) {
@@ -1646,6 +1646,12 @@ Common::Error TerraglyphEngine::runGen2() {
 		}
 		if (debugChannelSet(3, kDebugGraphics))
 			runFilmCheck();
+		// The Diary's object and its pass (WP-163), after WP-161's lines so
+		// they stay as they were.
+		if (debugChannelSet(3, kDebugResource) && _scripts)
+			checkDiaryObjects(*_scripts, *this);
+		if (debugChannelSet(3, kDebugGraphics))
+			runDiaryCheck();
 		debugC(3, kDebugScript, "self-test done");
 		// The self-test ends here, before the window's loop. An error return
 		// would open a dialog, which hangs a headless run, so stop cleanly.
@@ -1666,7 +1672,7 @@ Common::Error TerraglyphEngine::runGen2() {
 		if (!menu.load(*_scripts, *this, summary))
 			return Common::Error(Common::kNoGameDataFoundError, "the main menu, from the scripts");
 	}
-	warning("%s: the Gen 2 game is not playable yet; its main menu, Sign In, Level, Quit, Sound and Suspects and Clues scenes and the Game Center are shown, and the menu's other buttons go nowhere",
+	warning("%s: the Gen 2 game is not playable yet; its main menu, Sign In, Level, Quit, Sound, Suspects and Clues and Diary scenes and the Game Center are shown, and the menu's other buttons go nowhere",
 	        getGameId().c_str());
 	CursorMan.showMouse(true);
 	changeScene(kSceneMainMenu);
@@ -1687,6 +1693,8 @@ Common::Error TerraglyphEngine::runGen2() {
 			runGameCenterScene();
 		} else if (_scene == kSceneSuspects) {
 			runSuspectsScene();
+		} else if (_scene == kSceneDiary) {
+			runDiaryScene();
 		} else if (_scene == kSceneExitGame) {
 			// SceneExitGame (0x43AA10) asks the application to end; here that
 			// is ScummVM's own quit (D1).
@@ -2326,6 +2334,8 @@ void TerraglyphEngine::runGameCenterScene() {
 		limiter.startFrame();
 	}
 	const int leave = room.getLeaveScene();
+	// The Diary shows the room as it was last drawn (WP-163).
+	_roomFrame.copyFrom(frame);
 	_gen2Room = nullptr;
 	room.close();
 	if (_playerSlot >= 0)
@@ -2339,12 +2349,107 @@ void TerraglyphEngine::runGameCenterScene() {
 		// (WP-160).
 		debugC(1, kDebugScript, "game center: to scene %d, Suspects and Clues", leave);
 		changeScene(leave);
+	} else if (leave == kSceneDiary) {
+		// The toolbar's Diary button (WP-163).
+		debugC(1, kDebugScript, "game center: to scene %d, the Diary", leave);
+		changeScene(leave);
 	} else if (leave >= 0) {
 		// D1: the scene isn't built, so back to the main menu, signed in.
 		warning("%s: the Game Center's exit leads to scene %d, which isn't built yet, so the main menu comes back with %s signed in",
 		        getGameId().c_str(), leave, _playerName.empty() ? "nobody" : _playerName.c_str());
 		changeScene(kSceneMainMenu);
 	}
+}
+
+void TerraglyphEngine::runDiaryScene() {
+	// DiaryScene (WP-163), from the toolbar's button: the book over the room
+	// as it was last drawn, its first page read at once; button 1 turns to
+	// the next, after the last the first (D1); button 0, the room's picture,
+	// and Escape go back. The room's music plays on (Inferred: the scene
+	// neither starts nor stops any).
+	MmfwDiaryScene scene;
+	Common::String summary;
+	if (_roomFrame.w != 640 || _roomFrame.h != 480) {
+		_roomFrame.create(640, 480, Graphics::PixelFormat::createFormatRGBA32());
+		_roomFrame.clear(_roomFrame.format.RGBToColor(0, 0, 0));
+	}
+	if (!scene.load(*_scripts, *this, _roomFrame, _previousScene, summary)) {
+		warning("%s: the Diary can't be built; back to scene %d", getGameId().c_str(), _previousScene);
+		changeScene(_previousScene);
+		return;
+	}
+	debugC(1, kDebugScript, "diary: %s", summary.c_str());
+
+	Graphics::ManagedSurface frame;
+	const auto show = [&]() {
+		scene.compose(frame);
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
+	};
+	const auto act = [&](const MmfwDiaryScene::Action &a) {
+		if (!a.what.empty())
+			debugC(1, kDebugScript, "diary: %s", a.what.c_str());
+		if (a.kind == MmfwDiaryScene::Action::kLeave) {
+			if (isSceneBuilt(a.scene)) {
+				changeScene(a.scene);
+			} else {
+				warning("%s: the Diary goes back to scene %d, which isn't built yet, so the main menu comes back", getGameId().c_str(), a.scene);
+				changeScene(kSceneMainMenu);
+			}
+		}
+	};
+	act(scene.start());
+	scene.update(getTotalPlayTime());
+	scene.mouseMove(_system->getEventManager()->getMousePos(), false);
+	show();
+	uint32 cursor = scene.getCursorId();
+	showGameCursor(cursor);
+	bool held = false;
+	Common::Event e;
+	Graphics::FrameLimiter limiter(_system, 60, false);
+	while (!shouldQuit() && !_sceneChanged) {
+		while (!_sceneChanged && _system->getEventManager()->pollEvent(e)) {
+			MmfwButtonScene::Changes c;
+			if (e.type == Common::EVENT_MOUSEMOVE) {
+				c = scene.mouseMove(e.mouse, held);
+			} else if (e.type == Common::EVENT_LBUTTONDOWN) {
+				held = true;
+				c = scene.mouseDown(e.mouse);
+			} else if (e.type == Common::EVENT_LBUTTONUP) {
+				held = false;
+				c = scene.mouseUp(e.mouse);
+			} else if (e.type == Common::EVENT_KEYDOWN && e.kbd.keycode == Common::KEYCODE_ESCAPE) {
+				// 0x44A190, the game's code 5.
+				act(scene.escape());
+				continue;
+			} else {
+				continue;
+			}
+			if (c.redraw)
+				show();
+			if (c.clicked >= 0) {
+				act(scene.click(c.clicked));
+				// A new page's first frame runs at once.
+				if (!_sceneChanged && scene.update(getTotalPlayTime()))
+					show();
+			}
+		}
+		if (_sceneChanged)
+			break;
+		if (scene.update(getTotalPlayTime())) {
+			// The mouse may now be over the book, or off it.
+			scene.mouseMove(_system->getEventManager()->getMousePos(), held);
+			show();
+		}
+		if (cursor != scene.getCursorId()) {
+			cursor = scene.getCursorId();
+			showGameCursor(cursor);
+		}
+		animateGameCursor();
+		limiter.delayBeforeSwap();
+		_system->updateScreen();
+		limiter.startFrame();
+	}
+	scene.getPlayer().stopSounds();
 }
 
 void TerraglyphEngine::accuseSuspect(int suspect) {
@@ -3164,6 +3269,328 @@ void TerraglyphEngine::runFilmCheck() {
 	finish();
 }
 
+void TerraglyphEngine::runDiaryCheck() {
+	// The Diary with no window (WP-163), after WP-161's pass, on a clock of
+	// its own, 10 ms a tick: a new player in the Game Center with no Diary;
+	// one of the game's own sequences that gives it (its film, then op 12);
+	// the toolbar's button; page 1 over the room's picture, read to its end;
+	// five clicks on the book's right edge, pages 2 to 5 and page 1 again
+	// (D1); a click during a voice; a click on the book, which does nothing;
+	// a click off it, back with no entrance; opened again at page 1; Escape;
+	// and the save read back. The player is deleted; the save folder must
+	// start empty.
+	typedef MmfwDiaryScene::Action Action;
+	static const uint32 kVoices[] = { 1134, 1135, 1136, 1137, 1138 }; // Mummy.MMA, archive ID 0
+	static const int16 kLabels[] = { 3, 4, 5, 6, 7 };
+	const char *const kSequence = "theServantsChamberSequenceYesDaphneDiarySelected";
+	uint failed = 0, clicks = 0;
+	const auto expect = [&failed](bool ok, const Common::String &what) {
+		if (!ok) {
+			debugC(3, kDebugGraphics, "diary pass: FAIL, %s", what.c_str());
+			failed++;
+		}
+	};
+	if (!_scripts) {
+		debugC(3, kDebugGraphics, "diary pass: FAIL, no scripts");
+		return;
+	}
+	Common::Array<Gen2Player> players;
+	listGen2Players(players);
+	if (!players.empty()) {
+		debugC(3, kDebugGraphics, "diary pass: FAIL, the save folder already holds %u players; the pass needs an empty one", players.size());
+		return;
+	}
+	const bool wasFirst = _firstSignIn;
+	const auto finish = [&]() {
+		listGen2Players(players);
+		for (const Gen2Player &p : players) {
+			debugC(3, kDebugGraphics, "diary pass: delete %s, slot %d", p.name.c_str(), p.slot);
+			deletePlayer(p.slot);
+		}
+		_firstSignIn = wasFirst;
+		_gameState.reset();
+		debugC(3, kDebugGraphics, "diary pass: closed, %u clicks, %u failed", clicks, failed);
+	};
+
+	// 1. A new player, made as Sign In's Play makes one, its mark for the
+	// Game Center set.
+	_scene = _previousScene = 0;
+	changeScene(kSceneMainMenu);
+	changeScene(kSceneSignIn);
+	MmfwSignInScene signIn;
+	Common::String sum;
+	bool made = signIn.load(*_scripts, *this, sum);
+	if (made) {
+		signIn.setPlayers(playerNames(players));
+		_firstSignIn = false;
+		for (const char *c = "diary"; *c; c++) {
+			uint32 id;
+			if (signIn.mapCharacter(*c, id))
+				signIn.edit(id);
+		}
+		made = playSignIn(signIn, players, false).created;
+	}
+	expect(made && _playerSlot >= 0, "no new player");
+	if (!made || _playerSlot < 0) {
+		finish();
+		return;
+	}
+	const int slot = _playerSlot;
+	_gameState.marks[kSceneGameCenter] = 1;
+	_scene = kSceneGameCenter;
+	_previousScene = kSceneLevel;
+
+	uint32 now = 0;
+	Graphics::ManagedSurface frame, roomFrame;
+	const auto roomScreen = [&](const MmfwRoom &room) {
+		room.compose(frame);
+		return hashRgba(frame.rawSurface());
+	};
+	const auto diaryScreen = [&](const MmfwDiaryScene &scene) {
+		scene.compose(frame);
+		return hashRgba(frame.rawSurface());
+	};
+	// The Game Center after the Diary: no entrance.
+	const auto openRoom = [&](MmfwRoom &room, const char *what) {
+		room.setSilent(true);
+		Common::String summary;
+		if (!room.load(*_scripts, findGameCenterRoom(), kSceneGameCenter, summary)) {
+			expect(false, Common::String(what) + ": the room isn't built");
+			return false;
+		}
+		const Common::String chose = room.arrive(kSceneDiary, now);
+		room.seedRandom(163);
+		debugC(3, kDebugGraphics, "diary pass: %s at %u ms: after scene %d, %s; the Diary %s, flag 4 is %u", what, now, kSceneDiary, chose.c_str(),
+		       room.isDiaryShown() ? "shown" : "not shown", _gameState.flags[4]);
+		expect(room.getArrivalSequence() == -1, Common::String(what) + ": an entrance was played");
+		return true;
+	};
+	const auto rest = [&](MmfwRoom &room) {
+		for (const uint32 limit = now + 60000; now < limit && (!room.isQuiet() || room.isToolbarMoving());) {
+			now += 10;
+			room.update(now);
+		}
+	};
+	// The toolbar's button @p id, if it has a point to click.
+	const auto press = [&](MmfwRoom &room, int32 id, const char *what) {
+		for (uint k = 0; k < room.getRegions().size(); k++) {
+			Common::Point p;
+			const MmfwRoom::Region &r = room.getRegions()[k];
+			if (r.kind != MmfwRoom::Region::kToolbar || r.index != id || !room.findPoint(k, p))
+				continue;
+			clicks++;
+			const uint32 cursor = room.getCursorAt(p);
+			debugC(3, kDebugGraphics, "diary pass: click %u, %s, at (%d, %d), cursor %u: %s", clicks, what, p.x, p.y, cursor, room.click(p, now).c_str());
+			return true;
+		}
+		return false;
+	};
+	// The toolbar opened, then the Diary: the room leaves for scene 11, its
+	// picture as last drawn kept.
+	const auto toDiary = [&](MmfwRoom &room, const char *what) {
+		rest(room);
+		if (!room.isToolbarOpen()) {
+			press(room, MmfwRoom::kIdMysteryMachine, "the Mystery Machine");
+			rest(room);
+		}
+		expect(room.isToolbarOpen() && room.isDiaryShown(), Common::String(what) + ": the toolbar isn't open with the Diary");
+		expect(press(room, MmfwRoom::kIdDiary, "the Diary"), Common::String(what) + ": the Diary has no point to click");
+		const Common::String md5 = roomScreen(room);
+		roomFrame.copyFrom(frame);
+		debugC(3, kDebugGraphics, "diary pass: %s: the room leaves for scene %d; its picture, screen md5 %s", what, room.getLeaveScene(), md5.c_str());
+		expect(room.getLeaveScene() == kSceneDiary, Common::String(what) + ": the room doesn't leave for scene 11");
+		room.close();
+		saveGen2Player();
+		return md5;
+	};
+	// A page from its start, run until it holds: its label, its one voice,
+	// and that the voice ends before the hold.
+	const auto runPage = [&](MmfwDiaryScene &scene, const Action &a, uint page, const Common::String &what) {
+		const uint32 from = now;
+		uint32 voiceAt = 0;
+		Common::Array<uint32> voices;
+		scene.update(now);
+		for (const uint32 limit = now + 40000; !scene.isHeld() && now < limit;) {
+			Common::Array<uint32> played = scene.getPlayer().takeSounds();
+			if (!played.empty() && voices.empty())
+				voiceAt = now;
+			voices.push_back(played);
+			now += 10;
+			scene.update(now);
+		}
+		voices.push_back(scene.getPlayer().takeSounds());
+		const MmfwScripts::Resource r = { voices.empty() ? 0xFFFFFFFF : voices[0] };
+		const MmfwArchive *archive = voices.empty() ? nullptr : MmfwScripts::findResource(getResourceArchives(), r, false);
+		const MmfwSounds *sounds = archive ? getSounds(archive) : nullptr;
+		const uint32 length = sounds && r.getMember() < sounds->getCount() ? sounds->getLengthMs(r.getMember()) : 0;
+		debugC(3, kDebugGraphics, "diary pass: %s, %u ms: %s; label %d runs; voice %s, %u ms, from %u ms; %s at %u ms; screen md5 %s", what.c_str(), from,
+		       a.what.c_str(), scene.getPlayer().getLabel(), voices.empty() ? "none" : describeResource(voices[0], false).c_str(), length, voiceAt,
+		       scene.isHeld() ? "held" : "not held", now, diaryScreen(scene).c_str());
+		expect(a.kind == Action::kPage && a.page == page && a.label == kLabels[page - 1] && scene.getPlayer().getLabel() == kLabels[page - 1],
+		       Common::String::format("%s: not page %u, label %d", what.c_str(), page, kLabels[page - 1]));
+		expect(voices.size() == 1 && voices[0] == kVoices[page - 1], Common::String::format("%s: the voice isn't Mummy.MMA %u alone", what.c_str(), kVoices[page - 1]));
+		expect(scene.isHeld() && length > 0 && voiceAt + length <= now, what + ": the page doesn't hold after its voice's end");
+	};
+	// The mouse to button @p id, pressed and let go.
+	const auto clickButton = [&](MmfwDiaryScene &scene, uint32 id, const Common::String &what) {
+		const int k = scene.findButton(id);
+		Common::Point p;
+		if (k < 0 || !scene.findPoint(k, p)) {
+			expect(false, Common::String::format("%s: button %u has no point to click", what.c_str(), id));
+			return Action();
+		}
+		clicks++;
+		scene.mouseMove(p, false);
+		const uint32 cursor = scene.getCursorId();
+		scene.mouseDown(p);
+		const int clicked = scene.mouseUp(p).clicked;
+		expect(clicked == (int)id, what + ": the click didn't reach the button");
+		const Action a = clicked >= 0 ? scene.click(clicked) : Action();
+		debugC(3, kDebugGraphics, "diary pass: click %u, %s, button %u at (%d, %d), cursor %u, %u ms: %s", clicks, what.c_str(), id, p.x, p.y, cursor, now,
+		       a.what.empty() ? "nothing" : a.what.c_str());
+		return a;
+	};
+	// Scene 11 over @p room's picture, opened from the Game Center.
+	const auto openDiary = [&](MmfwDiaryScene &scene, const Common::String &roomMd5, const char *what) {
+		Common::String summary;
+		if (!scene.load(*_scripts, *this, roomFrame, kSceneGameCenter, summary)) {
+			expect(false, Common::String(what) + ": the Diary isn't built");
+			return false;
+		}
+		const int room = scene.findButton(MmfwDiaryScene::kButtonRoom);
+		const Common::String still = room >= 0 && scene.getButton(room).pictures[0] ? hashRgba(scene.getButton(room).pictures[0]->rawSurface()) : "-";
+		debugC(3, kDebugGraphics, "diary pass: %s: %s; button 0's picture md5 %s", what, summary.c_str(), still.c_str());
+		expect(still == roomMd5, Common::String(what) + ": button 0's picture isn't the room as last drawn");
+		return true;
+	};
+
+	// 2. The Game Center with flag 4 clear: no Diary in the toolbar.
+	{
+		MmfwRoom room(*this, _gameState);
+		if (openRoom(room, "the Game Center")) {
+			rest(room);
+			press(room, MmfwRoom::kIdMysteryMachine, "the Mystery Machine");
+			rest(room);
+			expect(room.isToolbarOpen(), "the toolbar isn't open");
+			const bool none = !room.isDiaryShown() && !press(room, MmfwRoom::kIdDiary, "the Diary");
+			debugC(3, kDebugGraphics, "diary pass: the toolbar open with flag 4 at %u: the Diary %s; screen md5 %s", _gameState.flags[4],
+			       none ? "isn't there" : "is there", roomScreen(room).c_str());
+			expect(none && _gameState.flags[4] == 0, "the Diary is in the toolbar with flag 4 clear");
+
+			// 3. The game's sequence that gives the Diary, as seq_play runs it:
+			// its film, then op 12, flag 4 and the toolbar with the Diary.
+			const int object = _scripts->findObject(kSequence);
+			expect(object >= 0 && room.playSequenceAlone(object, now).empty(), Common::String(kSequence) + " didn't play");
+			for (const uint32 until = now + 60000; now < until && (room.getSequence().isRunning() || !room.isQuiet() || room.isToolbarMoving());) {
+				now += 10;
+				room.update(now);
+			}
+			const Common::Array<MmfwRoom::ShownFilm> films = room.takeFilms();
+			for (const MmfwRoom::ShownFilm &f : films)
+				debugC(3, kDebugGraphics, "diary pass: %s: %s", kSequence, describeFilm(f).c_str());
+			expect(films.size() == 1 && filmRight(films[0]), "the sequence's film didn't play to the end");
+			for (const Common::String &line : room.getSequence().takeLog())
+				debugC(3, kDebugGraphics, "diary pass: %s: %s", kSequence, line.c_str());
+			debugC(3, kDebugGraphics, "diary pass: the sequence ended at %u ms: flag 4 is %u, the Diary %s, the toolbar %s; screen md5 %s", now,
+			       _gameState.flags[4], room.isDiaryShown() ? "shown" : "not shown", room.isToolbarOpen() ? "open" : "shut", roomScreen(room).c_str());
+			expect(_gameState.flags[4] == 1 && room.isDiaryShown(), "the sequence didn't set flag 4 and show the Diary");
+			toDiary(room, "the Diary from the toolbar");
+		}
+	}
+
+	// 4. Page 1 over the room, then five clicks on the right edge: pages 2
+	// to 5, and page 1 again.
+	const Common::String firstRoom = hashRgba(roomFrame.rawSurface());
+	{
+		MmfwDiaryScene scene;
+		if (openDiary(scene, firstRoom, "opened")) {
+			runPage(scene, scene.start(), 1, "opened");
+			// The cursors: the room's picture, the book, the right edge.
+			Common::Point onRoom, onBook, onEdge;
+			const bool points = scene.findPoint(scene.findButton(MmfwDiaryScene::kButtonRoom), onRoom) && scene.findOffPoint(onBook) &&
+			                    scene.findPoint(scene.findButton(MmfwDiaryScene::kButtonNextPage), onEdge);
+			expect(points, "no point on the room's picture, the book and the right edge");
+			if (points) {
+				scene.mouseMove(onRoom, false);
+				const uint32 c0 = scene.getCursorId();
+				scene.mouseMove(onBook, false);
+				const uint32 c1 = scene.getCursorId();
+				scene.mouseMove(onEdge, false);
+				const uint32 c2 = scene.getCursorId();
+				debugC(3, kDebugGraphics, "diary pass: the cursor on the room's picture at (%d, %d) %u, on the book at (%d, %d) %u, on the right edge at (%d, %d) %u",
+				       onRoom.x, onRoom.y, c0, onBook.x, onBook.y, c1, onEdge.x, onEdge.y, c2);
+				expect(c0 == 154 && c1 == MmfwButtonScene::kBackgroundCursor && c2 == 159, "the cursors aren't 154, 100 and 159");
+			}
+			for (uint n = 2; n <= 6; n++) {
+				const uint page = n <= 5 ? n : 1;
+				const Common::String what = Common::String::format("the right edge, turn %u", n - 1);
+				runPage(scene, clickButton(scene, MmfwDiaryScene::kButtonNextPage, what), page, what);
+			}
+
+			// 5. A click during the voice: the next page at once.
+			const Action a = clickButton(scene, MmfwDiaryScene::kButtonNextPage, "the right edge, turn 6");
+			for (const uint32 until = now + 3000; now < until;) {
+				now += 10;
+				scene.update(now);
+			}
+			Common::Array<uint32> mid = scene.getPlayer().takeSounds();
+			debugC(3, kDebugGraphics, "diary pass: 3000 ms into page %u: label %d, voice %s; screen md5 %s", a.page, scene.getPlayer().getLabel(),
+			       mid.empty() ? "none" : describeResource(mid[0], false).c_str(), diaryScreen(scene).c_str());
+			expect(a.page == 2 && mid.size() == 1 && mid[0] == kVoices[1] && !scene.isHeld(), "page 2's voice doesn't play 3000 ms in");
+			runPage(scene, clickButton(scene, MmfwDiaryScene::kButtonNextPage, "the right edge during page 2's voice"), 3,
+			        "the right edge during page 2's voice");
+
+			// 6. A click on the book does nothing; one off it goes back.
+			if (points) {
+				clicks++;
+				scene.mouseMove(onBook, false);
+				scene.mouseDown(onBook);
+				const int clicked = scene.mouseUp(onBook).clicked;
+				scene.update(now);
+				debugC(3, kDebugGraphics, "diary pass: click %u, the book at (%d, %d): hits %d, clicks %d; page %u, label %d", clicks, onBook.x, onBook.y,
+				       scene.hitTest(onBook), clicked, scene.getPage(), scene.getPlayer().getLabel());
+				expect(clicked < 0 && scene.getPage() == 3, "a click on the book did something");
+			}
+			const Action back = clickButton(scene, MmfwDiaryScene::kButtonRoom, "the room's picture");
+			expect(back.kind == Action::kLeave && back.scene == kSceneGameCenter, "the room's picture doesn't go back to scene 12");
+		}
+	}
+
+	// 7. Back in the Game Center: no entrance, the Diary still there. Opened
+	// again, it starts at page 1; Escape goes back.
+	{
+		MmfwRoom room(*this, _gameState);
+		if (openRoom(room, "back in the Game Center")) {
+			expect(room.isDiaryShown(), "the Diary isn't in the toolbar after it");
+			const Common::String md5 = toDiary(room, "the Diary again");
+			MmfwDiaryScene scene;
+			if (openDiary(scene, md5, "opened again")) {
+				runPage(scene, scene.start(), 1, "opened again");
+				const Action esc = scene.escape();
+				debugC(3, kDebugGraphics, "diary pass: Escape, %u ms: %s", now, esc.what.c_str());
+				expect(esc.kind == Action::kLeave && esc.scene == kSceneGameCenter, "Escape doesn't go back to scene 12");
+			}
+		}
+	}
+	{
+		MmfwRoom room(*this, _gameState);
+		if (openRoom(room, "back in the Game Center after Escape")) {
+			expect(room.isDiaryShown(), "the Diary isn't in the toolbar after Escape");
+			room.close();
+			saveGen2Player();
+		}
+	}
+
+	// 8. The save read back: flag 4 kept.
+	MmfwGameState back;
+	const Common::String err = readGen2Save(slot, back);
+	listGen2Players(players);
+	debugC(3, kDebugGraphics, "diary pass: the save read back from slot %d: %s, %u players; flag 4 is %u", slot, err.empty() ? "read" : err.c_str(),
+	       players.size(), back.flags[4]);
+	expect(err.empty() && players.size() == 1 && back.flags[4] == 1, "the save doesn't keep flag 4");
+	finish();
+}
+
 void TerraglyphEngine::runGameCenterCheck() {
 	// The Game Center with no window (WP-157): a new player's level click
 	// opens scene 12, and the first arrival runs on a clock of its own: each
@@ -3903,13 +4330,12 @@ void TerraglyphEngine::runToolbarCheck() {
 	}
 	expect(mouthsRight, "Scrappy's line didn't show the rule's mouths");
 
-	// 7. The Diary (op 12 shows it): D1, the room stays.
+	// 7. The Diary (op 12 shows it). Its click leaves the room since WP-163,
+	// so the Diary's pass makes it.
 	const Common::String diary = room.showDiary();
 	debugC(3, kDebugGraphics, "toolbar pass: op 12's handler: %s", diary.c_str());
 	settle(room, "the Diary shown");
 	expect(room.isDiaryShown() && _gameState.flags[4] == 1, "the Diary isn't shown with flag 4");
-	button(room, MmfwRoom::kIdDiary, "the Diary");
-	expect(room.takeUnbuiltScene() == 11 && room.getMode() == MmfwRoom::kModeNormal, "the Diary didn't warn of scene 11 and stay");
 
 	// 8. Two snacks: one to Fred, the wrong item's line; one to Scooby.
 	_gameState.slots[0] = 2;

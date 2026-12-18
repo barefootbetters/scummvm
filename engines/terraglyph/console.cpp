@@ -875,6 +875,17 @@ bool Console::Cmd_mmsInfo(int argc, const char **argv) {
 			debugPrintf("  idle        %s, with the final clue %s, after %u ms\n", objectName((int32)READ_LE_UINT32(r + 20)).c_str(),
 			            objectName((int32)READ_LE_UINT32(r + 24)).c_str(), s.idleTime);
 		}
+	} else if (type == "DiaryScene" && sc->getTypeSize(o.type) == 16 && o.records == 1) {
+		// WP-163: DiaryScene's fields (0x449E70), which doesn't read 0.
+		const byte *r = sc->getRecord(index, 0);
+		debugPrintf("  0x00        0x%08X (not read)\n", READ_LE_UINT32(r));
+		debugPrintf("  buttons     %s\n", objectName((int32)READ_LE_UINT32(r + 4)).c_str());
+		debugPrintf("  animation   %s\n", objectName((int32)READ_LE_UINT32(r + 8)).c_str());
+		debugPrintf("  pages       %s\n", objectName((int32)READ_LE_UINT32(r + 12)).c_str());
+	} else if (type == "PageSetList" && sc->getTypeSize(o.type) == 10) {
+		// WP-163: the page player reads each record's u16 at 2 as a label (0x449C50).
+		for (uint k = 0; k < o.records; k++)
+			debugPrintf("  page %u  label %d\n", k + 1, (int16)READ_LE_UINT16(sc->getRecord(index, k) + 2));
 	} else if (isRoomType(type)) {
 		// WP-157: each record as the probe's -Name prints it.
 		for (uint r = 0; r < o.records && r < 200; r++)

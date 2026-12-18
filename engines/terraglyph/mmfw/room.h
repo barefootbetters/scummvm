@@ -233,8 +233,6 @@ public:
 	bool isQuiet() const;
 	/** What keeps it from being quiet */
 	Common::String describeUnquiet() const;
-	/** The scene a button sent the player to that isn't built (D1), since the last call; else -1 */
-	int takeUnbuiltScene();
 	/** The scene an exit leaves for, once the room is in the leave state; else -1 */
 	int getLeaveScene() const { return _mode == kModeLeave ? _leaveScene : -1; }
 	/** When the idle timer's next tick is due, or 0 if it isn't running */
@@ -562,7 +560,6 @@ private:
 	uint _wrongNext = 0;                       // +0x130
 	uint32 _soundUntil = 0;                    // the main menu's sound's end
 	Audio::SoundHandle _effect;
-	int _unbuilt = -1;
 };
 
 } // End of namespace Terraglyph

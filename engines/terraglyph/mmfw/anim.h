@@ -170,6 +170,10 @@ public:
 	const Sprite &getSprite(uint index) const { return _sprites[index]; }
 	/** The shown sprites, as the self-test logs them */
 	Common::String describeSprites() const;
+	/** Keep the sounds op 9 plays, or logs while silent, for takeSounds() (WP-163) */
+	void keepSounds(bool keep) { _keepSounds = keep; }
+	/** The sounds kept since the last call */
+	Common::Array<uint32> takeSounds();
 
 	void stopSounds();
 
@@ -190,6 +194,8 @@ private:
 	Common::Array<Audio::SoundHandle> _handles;
 	Common::Array<bool> _warned;
 	Common::HashMap<uint32, Sprite> _pictures; // decoded, by resource
+	Common::Array<uint32> _sounds;             // played by op 9, for takeSounds()
+	bool _keepSounds = false;
 
 	uint _counter = 4;
 	int _sprite = -1, _channel = -1;

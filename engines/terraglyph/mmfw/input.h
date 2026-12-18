@@ -121,7 +121,11 @@ public:
 	/** The scene as it now looks, 640x480, over black. */
 	void compose(Graphics::ManagedSurface &frame) const;
 
-	/** The top button with an opaque pixel at @p p, by index, or -1 (0x425040). */
+	/**
+	 * The top button with an opaque pixel at @p p, by index, or -1 (0x425040).
+	 * In a scene whose pictures block (WP-163), one of them opaque at @p p
+	 * above that button takes the point instead, and it is -1.
+	 */
 	int hitTest(const Common::Point &p) const;
 	/** An opaque point of button @p index that no button above covers */
 	bool findPoint(uint index, Common::Point &p) const;
@@ -187,6 +191,26 @@ protected:
 	Common::Array<Button> _buttons; // in drawing order, by layer
 	int _hovered = -1;
 	bool _locked = false;
+	/**
+	 * Whether getLayers()' pictures take the mouse as the buttons do. The
+	 * game's dispatcher (0x40D450) asks the stage's sprites from the top
+	 * layer down (0x4103E0); the first opaque one under the mouse answers
+	 * (0x424B10), and one with no mouse region, an animation's, answers with
+	 * nothing (0x412A40), so no button under it hears the click (WP-163).
+	 * Only the Diary sets it; the other scenes keep their own tests.
+	 */
+	bool _layersBlock = false;
+	/**
+	 * The least alpha a pixel needs to take the mouse. A sprite's hit test
+	 * (0x425040) hits where the pixel's transparency is at most the sprite's
+	 * +0x18, which its constructor (0x425210, 0x425270) copies from the
+	 * global at 0x4CD15C. That is 0 in the file, but the application's
+	 * constructor (0x402480, through 0x43C650) sets it to 0xFE with
+	 * 0x4251C0 before any sprite is made: so any pixel not wholly clear
+	 * hits, alpha 1 and up (WP-163). The Diary's button 1 has no opaque
+	 * pixel and needs it. The other scenes keep 255, as before.
+	 */
+	uint8 _hitAlpha = 255;
 
 private:
 	Changes noChanges() const;
@@ -700,6 +724,90 @@ private:
 	bool _final = false;
 	bool _waiting = false;
 };
+
+/**
+ * Jinx's Diary, scene 11, as DiaryScene builds it (0x449E70, WP-163): a still
+ * picture of the room as last drawn, which is button 0, under the book's
+ * page player (0x449C50) on the AnimationInstance, and button 1 along the
+ * book's right edge. The first page plays at once; button 1 plays the next,
+ * after the last the first again (D1); button 0 and Escape go back to the
+ * scene it was opened from (0x449BC0, 0x44A190). It says what to do; the
+ * engine does it.
+ */
+class MmfwDiaryScene : public MmfwButtonScene {
+public:
+	/** MummyApplication: offset 0xA0 is the Diary, scene 11 (0x403690). */
+	static const uint kApplicationDiaryScene = 0xA0;
+	/** The buttons' IDs (0x449BC0) */
+	enum {
+		kButtonRoom = 0,
+		kButtonNextPage = 1
+	};
+	/** The page player's one key: its callback holds the page (0x449E60 -> 0x406530) */
+	static const int32 kHoldKey = 0;
+
+	struct Action {
+		enum Kind {
+			kNone,
+			kPage, // label plays, from its start
+			kLeave // back to scene, with no entrance
+		};
+		Kind kind = kNone;
+		int16 label = 0;
+		uint page = 0; // 1 to the page count
+		int scene = -1;
+		Common::String what; // for the log
+	};
+
+	/**
+	 * Read the application's Diary, decode its pictures and load its page
+	 * player, with @p room the screen as last drawn and @p previous the scene
+	 * it was opened from. Returns false, after a warning naming the object,
+	 * if it can't be built. A page whose label its animation hasn't is
+	 * warned of, naming it, and left out. Else @p summary says what it shows.
+	 */
+	bool load(const MmfwScripts &scripts, TerraglyphEngine &engine, const Graphics::ManagedSurface &room, int previous, Common::String &summary);
+
+	/** The first page, as the page player's constructor plays it */
+	Action start();
+	/** A click on the button with ID @p id (0x449BC0) */
+	Action click(uint32 id);
+	/** Escape, the game's key code 5 (0x44A190) */
+	Action escape();
+	/** Run the page player at @p now. Returns true if a frame ran. */
+	bool update(uint32 now);
+	/** Whether the page holds: its frames run, and its key 0 fired */
+	bool isHeld() const { return _held; }
+
+	MmfwAnimPlayer &getPlayer() { return _player; }
+	const MmfwAnimPlayer &getPlayer() const { return _player; }
+	const Common::Array<int16> &getPages() const { return _pages; }
+	/** The page the next click on button 1 plays, 0 to the page count - 1 */
+	uint getPlace() const { return _place; }
+	/** The page that plays, 1 to the page count, or 0 */
+	uint getPage() const { return _page; }
+
+protected:
+	void getLayers(Common::Array<Layered> &layers) const override;
+
+private:
+	Action play(const char *how);
+
+	MmfwAnimPlayer _player;
+	Common::String _name;
+	Common::Array<int16> _pages; // the PageSetList's labels
+	uint _place = 0;
+	uint _page = 0;
+	int _previous = -1;
+	bool _held = false;
+};
+
+/**
+ * Log every DiaryScene of @p scripts at resource level 3, as
+ * tools/Get-MmfwScript.ps1 writes its diary CSV (WP-163). Returns how many
+ * failed.
+ */
+uint checkDiaryObjects(const MmfwScripts &scripts, const TerraglyphEngine &engine);
 
 /**
  * Log every SuspectsAndCluesScene of @p scripts at resource level 3, as
