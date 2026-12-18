@@ -1722,7 +1722,9 @@ void TerraglyphEngine::runMainMenuScene() {
 	showGameCursor(menu.getCursorId());
 
 	Common::Event e;
-	Graphics::FrameLimiter limiter(_system, 60);
+	// Every loop limits itself, even with vsync on: updateScreen() swaps, and so
+	// waits for vsync, only when the screen has changed.
+	Graphics::FrameLimiter limiter(_system, 60, false);
 	bool held = false;
 	while (!shouldQuit() && !_sceneChanged) {
 		while (!_sceneChanged && _system->getEventManager()->pollEvent(e)) {
@@ -1795,7 +1797,7 @@ void TerraglyphEngine::runQuitScene() {
 	showGameCursor(quit.getCursorId());
 
 	Common::Event e;
-	Graphics::FrameLimiter limiter(_system, 60);
+	Graphics::FrameLimiter limiter(_system, 60, false);
 	bool held = false;
 	while (!shouldQuit() && !_sceneChanged) {
 		bool redraw = false;
@@ -1875,7 +1877,7 @@ void TerraglyphEngine::runSoundScene() {
 	Audio::SoundHandle sample;
 	bool changed = false;
 	Common::Event e;
-	Graphics::FrameLimiter limiter(_system, 60);
+	Graphics::FrameLimiter limiter(_system, 60, false);
 	bool held = false;
 	while (!shouldQuit() && !_sceneChanged) {
 		bool redraw = false;
@@ -2028,7 +2030,7 @@ void TerraglyphEngine::runSignInScene() {
 	};
 
 	Common::Event e;
-	Graphics::FrameLimiter limiter(_system, 60);
+	Graphics::FrameLimiter limiter(_system, 60, false);
 	bool held = false;
 	while (!shouldQuit() && !_sceneChanged) {
 		while (!_sceneChanged && _system->getEventManager()->pollEvent(e)) {
@@ -2152,7 +2154,7 @@ void TerraglyphEngine::runLevelScene() {
 	showGameCursor(scene.getCursorId());
 
 	Common::Event e;
-	Graphics::FrameLimiter limiter(_system, 60);
+	Graphics::FrameLimiter limiter(_system, 60, false);
 	bool held = false;
 	while (!shouldQuit() && !_sceneChanged) {
 		while (!_sceneChanged && _system->getEventManager()->pollEvent(e)) {
@@ -2293,7 +2295,7 @@ void TerraglyphEngine::runGameCenterScene() {
 	Common::Point mouse = _system->getEventManager()->getMousePos();
 	showGameCursor(room.getCursorAt(mouse));
 	Common::Event e;
-	Graphics::FrameLimiter limiter(_system, 60);
+	Graphics::FrameLimiter limiter(_system, 60, false);
 	// The cursor follows the room's mode and what is under it (WP-159: an
 	// item's, a snack's, help's), so it is set whenever it changes.
 	uint32 cursor = room.getCursorAt(mouse);
@@ -2399,7 +2401,7 @@ void TerraglyphEngine::runSuspectsScene() {
 	showGameCursor(cursor);
 
 	Common::Event e;
-	Graphics::FrameLimiter limiter(_system, 60);
+	Graphics::FrameLimiter limiter(_system, 60, false);
 	bool held = false;
 	while (!shouldQuit() && !_sceneChanged) {
 		while (!_sceneChanged && _system->getEventManager()->pollEvent(e)) {
@@ -4147,7 +4149,7 @@ Common::Error TerraglyphEngine::run() {
 #endif
 
 	Common::Event e;
-	Graphics::FrameLimiter limiter(g_system, 60);
+	Graphics::FrameLimiter limiter(g_system, 60, false);
 	uint32 lastLog = 0;
 	uint32 soundLog = 0;
 	bool soundWasPlaying = false;
