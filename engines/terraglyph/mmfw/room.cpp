@@ -1779,6 +1779,10 @@ void MmfwRoom::buildRegions() {
 }
 
 int MmfwRoom::hitTest(const Common::Point &p) const {
+	// Only regions are asked: every sprite the room draws while it takes
+	// clicks has a region (0x406440 puts one into each animation's
+	// sprites) or never hits, so none blocks one under it (WP-165). The
+	// film player has none, but the room takes no clicks while it plays.
 	if (isHidden())
 		return -1;
 	for (uint k = 0; k < _regions.size(); k++) {

@@ -160,6 +160,16 @@ protected:
 		Common::Point at;
 		const Graphics::ManagedSurface *surface;
 		bool blend;
+		/**
+		 * Whether the game's sprite has no mouse region, so it takes the
+		 * point (WP-165). The game's dispatcher (0x40D450) asks the stage's
+		 * sprites from the top layer down (0x4103E0); the first whose hit
+		 * test hits answers (0x424B10), and one with no region (+0x10)
+		 * answers with nothing (0x412A40), so no button under it hears the
+		 * click. False for one with its own region, or of a class that
+		 * never hits (NeverOnPictureVisual, 0x4470D0).
+		 */
+		bool blocks = false;
 	};
 
 	/**
@@ -192,15 +202,6 @@ protected:
 	Common::Array<Button> _buttons; // in drawing order, by layer
 	int _hovered = -1;
 	bool _locked = false;
-	/**
-	 * Whether getLayers()' pictures take the mouse as the buttons do. The
-	 * game's dispatcher (0x40D450) asks the stage's sprites from the top
-	 * layer down (0x4103E0); the first one the mouse hits answers
-	 * (0x424B10), and one with no mouse region, an animation's, answers with
-	 * nothing (0x412A40), so no button under it hears the click (WP-163).
-	 * Only the Diary sets it; the other scenes keep their own tests.
-	 */
-	bool _layersBlock = false;
 
 private:
 	Changes noChanges() const;
