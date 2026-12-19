@@ -1143,6 +1143,9 @@ protected:
 	void build() override;
 	void handleTickle() override;
 	void reflowLayout() override;
+#ifdef ANDROID_BACKEND
+	void addGame() override;
+#endif
 private:
 	GridWidget       *_grid;
 	SliderWidget     *_gridItemSizeSlider;
@@ -2161,6 +2164,20 @@ void LauncherGrid::openSelectedListing() {
 	debug(1, "Store: opening the Google Play listing of %s", _playIds[sel].c_str());
 	g_system->openUrl("market://details?id=" + _playIds[sel]);
 }
+
+#ifdef ANDROID_BACKEND
+void LauncherGrid::addGame() {
+	LauncherDialog::addGame();
+	// Add Game's list is where a game code is entered or removed, which
+	// rewrites or deletes available.json: list again as the browser closes,
+	// so the Get tiles are there at once (CL-010)
+	const Common::String stamp = availableStamp();
+	debug(1, "CL-010: Add Game closed; the package list %s", stamp != _availableStamp ? "changed" : "is unchanged");
+	updateListing();
+	_grid->reflowLayout();
+	g_gui.scheduleTopDialogRedraw();
+}
+#endif
 
 void LauncherGrid::handleTickle() {
 	LauncherDialog::handleTickle();
