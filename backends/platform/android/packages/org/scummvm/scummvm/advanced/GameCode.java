@@ -12,6 +12,7 @@ import android.util.TypedValue;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -106,12 +107,18 @@ public final class GameCode {
 			public void onShow(DialogInterface dialog) {
 				final Button add = d.getButton(AlertDialog.BUTTON_POSITIVE);
 				final Button cancel = d.getButton(AlertDialog.BUTTON_NEGATIVE);
-				// The TV keyboard's Done hands focus to Add, so OK sends the code
+				// The TV keyboard's Done closes it and hands focus to Add, so
+				// OK sends the code. Left to itself, the TV keyboard stays up
+				// over the buttons, and BACK then closes the whole dialog.
 				field.setOnEditorActionListener(new TextView.OnEditorActionListener() {
 					@Override
 					public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+						InputMethodManager imm = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
+						if (imm != null) {
+							imm.hideSoftInputFromWindow(field.getWindowToken(), 0);
+						}
 						add.requestFocus();
-						return false;
+						return true;
 					}
 				});
 				add.setOnClickListener(new View.OnClickListener() {
