@@ -356,6 +356,7 @@ endif
 ifeq ($(BACKEND),android)
 MODULE_OBJS += \
 	fs/android/android-fs-factory.o \
+	fs/android/android-gamecode-fs.o \
 	fs/android/android-posix-fs.o \
 	fs/android/android-receive-fs.o \
 	fs/android/android-saf-fs.o \

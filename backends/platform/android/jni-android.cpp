@@ -104,6 +104,8 @@ jmethodID JNI::_MID_getScummVMLogPath;
 jmethodID JNI::_MID_setCurrentGame = 0;
 jmethodID JNI::_MID_installPackage = 0;
 jmethodID JNI::_MID_receiveGames = 0;
+jmethodID JNI::_MID_hasGameCode = 0;
+jmethodID JNI::_MID_gameCodeDialog = 0;
 jmethodID JNI::_MID_notifyHTTPService = 0;
 jmethodID JNI::_MID_getTTSManager = 0;
 jmethodID JNI::_MID_getMIDIDevices = 0;
@@ -647,6 +649,36 @@ Common::String JNI::receiveGames() {
 	return path;
 }
 
+bool JNI::hasGameCode() {
+	JNIEnv *env = JNI::getEnv();
+
+	bool stored = env->CallBooleanMethod(_jobj, _MID_hasGameCode);
+
+	if (env->ExceptionCheck()) {
+		LOGE("Failed to look for a game code");
+
+		env->ExceptionDescribe();
+		env->ExceptionClear();
+
+		return false;
+	}
+
+	return stored;
+}
+
+void JNI::gameCodeDialog(bool remove) {
+	JNIEnv *env = JNI::getEnv();
+
+	env->CallVoidMethod(_jobj, _MID_gameCodeDialog, (jboolean)remove);
+
+	if (env->ExceptionCheck()) {
+		LOGE("Failed to show the game code dialog");
+
+		env->ExceptionDescribe();
+		env->ExceptionClear();
+	}
+}
+
 void JNI::notifyHTTPService(int localPort, bool minimal) {
 	JNIEnv *env = JNI::getEnv();
 
@@ -878,6 +910,8 @@ void JNI::create(JNIEnv *env, jobject self, jobject asset_manager,
 	FIND_METHOD(, setCurrentGame, "(Ljava/lang/String;)V");
 	FIND_METHOD(, installPackage, "(Ljava/lang/String;)V");
 	FIND_METHOD(, receiveGames, "()Ljava/lang/String;");
+	FIND_METHOD(, hasGameCode, "()Z");
+	FIND_METHOD(, gameCodeDialog, "(Z)V");
 	FIND_METHOD(, notifyHTTPService, "(IZ)V");
 	FIND_METHOD(, getTTSManager, "()Lorg/scummvm/scummvm/TextToSpeechManager;");
 	FIND_METHOD(, getMIDIDevices, "()[Ljava/lang/String;");

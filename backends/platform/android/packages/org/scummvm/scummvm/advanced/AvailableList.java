@@ -1,3 +1,5 @@
+// Classics (CL-010): compiled into both builds, from packages/. The Java
+// package stays .advanced, which the test build's advanced mode shares.
 package org.scummvm.scummvm.advanced;
 
 import android.content.Context;
@@ -184,10 +186,10 @@ final class AvailableList {
 			@Override
 			public void run() {
 				PackageStore store = new PackageStore(app);
-				String url = app.getSharedPreferences(PackagesActivity.PREFS, Context.MODE_PRIVATE)
-					.getString(PackagesActivity.PREF_MANIFEST_URL, "");
+				String url = app.getSharedPreferences(Packages.PREFS, Context.MODE_PRIVATE)
+					.getString(Packages.PREF_MANIFEST_URL, "");
 				if (!PackageManifest.isHttpsUrl(url)) {
-					Log.i(AdvancedMode.TAG, "Launch fetch: no manifest URL stored");
+					Log.i(Packages.TAG, "Launch fetch: no manifest URL stored");
 					return;
 				}
 				String host = "?";

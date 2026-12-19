@@ -1,3 +1,5 @@
+// Classics (CL-010): compiled into both builds, from packages/. The Java
+// package stays .advanced, which the test build's advanced mode shares.
 package org.scummvm.scummvm.advanced;
 
 import android.app.Activity;
@@ -220,7 +222,7 @@ public class InstallActivity extends Activity {
 	}
 
 	private void install() {
-		String url = getSharedPreferences(PackagesActivity.PREFS, MODE_PRIVATE).getString(PackagesActivity.PREF_MANIFEST_URL, "");
+		String url = getSharedPreferences(Packages.PREFS, MODE_PRIVATE).getString(Packages.PREF_MANIFEST_URL, "");
 		if (!PackageManifest.isHttpsUrl(url)) {
 			fail("This test build has no game server set.");
 			return;
@@ -326,7 +328,7 @@ public class InstallActivity extends Activity {
 				@Override
 				public void run() {
 					Intent i = new Intent(InstallActivity.this, ScummVMActivity.class);
-					i.putExtra(AdvancedMode.EXTRA_RESTART, true);
+					i.putExtra(Packages.EXTRA_RESTART, true);
 					i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 					startActivity(i);
 					finish();

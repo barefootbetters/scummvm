@@ -1,3 +1,5 @@
+// Classics (CL-010): compiled into both builds, from packages/. The Java
+// package stays .advanced, which the test build's advanced mode shares.
 package org.scummvm.scummvm.advanced;
 
 import org.json.JSONArray;

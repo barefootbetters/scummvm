@@ -1,3 +1,5 @@
+// Classics (CL-010): compiled into both builds, from packages/. The Java
+// package stays .advanced, which the test build's advanced mode shares.
 package org.scummvm.scummvm.advanced;
 
 import android.content.Context;
@@ -129,7 +131,7 @@ final class PackageStore {
 	 * kept a zero-filled tail).
 	 */
 	synchronized void log(String message) {
-		Log.i(AdvancedMode.TAG, message);
+		Log.i(Packages.TAG, message);
 		try {
 			_root.mkdirs();
 			FileOutputStream out = new FileOutputStream(new File(_root, "store.log"), true);
@@ -226,7 +228,7 @@ final class PackageStore {
 			StorageManager sm = (StorageManager) _context.getSystemService(Context.STORAGE_SERVICE);
 			return sm.getAllocatableBytes(sm.getUuidForPath(_filesDir));
 		} catch (IOException | RuntimeException e) {
-			Log.w(AdvancedMode.TAG, "getAllocatableBytes failed: " + e);
+			Log.w(Packages.TAG, "getAllocatableBytes failed: " + e);
 			return -1;
 		}
 	}
@@ -1106,7 +1108,7 @@ final class PackageStore {
 		try {
 			return new JSONObject(new String(readFully(new FileInputStream(f), MAX_MANIFEST_BYTES), "UTF-8"));
 		} catch (IOException | JSONException e) {
-			Log.w(AdvancedMode.TAG, "Unreadable " + f.getName() + ": " + e);
+			Log.w(Packages.TAG, "Unreadable " + f.getName() + ": " + e);
 			return new JSONObject();
 		}
 	}
@@ -1146,7 +1148,7 @@ final class PackageStore {
 				Os.close(fd);
 			}
 		} catch (ErrnoException e) {
-			Log.w(AdvancedMode.TAG, "fsync of " + dir.getName() + " failed: " + e);
+			Log.w(Packages.TAG, "fsync of " + dir.getName() + " failed: " + e);
 		}
 	}
 

@@ -85,6 +85,8 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.RequiresApi;
 
+import org.scummvm.scummvm.advanced.GameCode;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -919,8 +921,7 @@ public class ScummVMActivity extends Activity {
 
 		@Override
 		protected void installPackage(final String id) {
-			// A test build's library asks for a package (WP-145); the release
-			// build's stub does nothing
+			// The library asks for a package (WP-145); both builds since CL-010
 			runOnUiThread(new Runnable() {
 				public void run() {
 					TestFeatures.installPackage(ScummVMActivity.this, id);
@@ -944,6 +945,46 @@ public class ScummVMActivity extends Activity {
 			}
 			receiveGamesWithDialog(dir);
 			return dir.getPath();
+		}
+
+		@Override
+		protected boolean hasGameCode() {
+			return GameCode.isStored(ScummVMActivity.this);
+		}
+
+		@Override
+		protected void gameCodeDialog(final boolean remove) {
+			// A packaged app's "Enter a game code" or "Remove the game code"
+			// entry (CL-010). Called on ScummVM's thread, which waits here
+			// until the dialog closes, as for the receive dialog.
+			final Object lock = new Object();
+			final boolean[] closed = { false };
+			final Runnable onClosed = new Runnable() {
+				public void run() {
+					synchronized (lock) {
+						closed[0] = true;
+						lock.notifyAll();
+					}
+				}
+			};
+			runOnUiThread(new Runnable() {
+				public void run() {
+					if (remove) {
+						GameCode.showRemoveDialog(ScummVMActivity.this, onClosed);
+					} else {
+						GameCode.showEnterDialog(ScummVMActivity.this, onClosed);
+					}
+				}
+			});
+			synchronized (lock) {
+				while (!closed[0]) {
+					try {
+						lock.wait();
+					} catch (InterruptedException e) {
+						break;
+					}
+				}
+			}
 		}
 
 		@Override

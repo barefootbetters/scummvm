@@ -1956,8 +1956,8 @@ void LauncherGrid::updateListing(int selPos) {
 }
 
 #ifdef ANDROID_BACKEND
-// A test build's list of packages (WP-145): the package store's own folder,
-// written by its Java side; it never exists in a release build
+// The list of packages a game code gives (WP-145; both builds since CL-010):
+// the package store's own folder, written by its Java side
 static Common::String packagesFolder() {
 	return JNI::getScummVMBasePath() + "/packages/";
 }
