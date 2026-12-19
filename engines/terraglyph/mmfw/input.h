@@ -122,12 +122,13 @@ public:
 	void compose(Graphics::ManagedSurface &frame) const;
 
 	/**
-	 * The top button with an opaque pixel at @p p, by index, or -1 (0x425040).
-	 * In a scene whose pictures block (WP-163), one of them opaque at @p p
-	 * above that button takes the point instead, and it is -1.
+	 * The top button that @p p hits, by index, or -1: the game's test,
+	 * mmfwPixelHits() (0x425040). In a scene whose pictures block (WP-163),
+	 * one of them hit at @p p above that button takes the point instead,
+	 * and it is -1.
 	 */
 	int hitTest(const Common::Point &p) const;
-	/** An opaque point of button @p index that no button above covers */
+	/** A point that hits button @p index in all three states, which no button above covers */
 	bool findPoint(uint index, Common::Point &p) const;
 	/** A point over no button */
 	bool findOffPoint(Common::Point &p) const;
@@ -194,23 +195,12 @@ protected:
 	/**
 	 * Whether getLayers()' pictures take the mouse as the buttons do. The
 	 * game's dispatcher (0x40D450) asks the stage's sprites from the top
-	 * layer down (0x4103E0); the first opaque one under the mouse answers
+	 * layer down (0x4103E0); the first one the mouse hits answers
 	 * (0x424B10), and one with no mouse region, an animation's, answers with
 	 * nothing (0x412A40), so no button under it hears the click (WP-163).
 	 * Only the Diary sets it; the other scenes keep their own tests.
 	 */
 	bool _layersBlock = false;
-	/**
-	 * The least alpha a pixel needs to take the mouse. A sprite's hit test
-	 * (0x425040) hits where the pixel's transparency is at most the sprite's
-	 * +0x18, which its constructor (0x425210, 0x425270) copies from the
-	 * global at 0x4CD15C. That is 0 in the file, but the application's
-	 * constructor (0x402480, through 0x43C650) sets it to 0xFE with
-	 * 0x4251C0 before any sprite is made: so any pixel not wholly clear
-	 * hits, alpha 1 and up (WP-163). The Diary's button 1 has no opaque
-	 * pixel and needs it. The other scenes keep 255, as before.
-	 */
-	uint8 _hitAlpha = 255;
 
 private:
 	Changes noChanges() const;
@@ -338,9 +328,9 @@ public:
 	const Graphics::ManagedSurface &getKnob() const { return *_knob; }
 	bool getKnobBlend() const { return _blend; }
 
-	/** Whether @p p is on an opaque pixel of the knob (Inferred: the buttons' hit test) */
+	/** Whether @p p hits the knob: the game's test, mmfwPixelHits(), as the knob's sprite is a picture's (0x425270) */
 	bool hitKnob(const Common::Point &p) const;
-	/** An opaque point of the knob, nearest its middle row */
+	/** A point that hits the knob, nearest its middle row */
 	bool findKnobPoint(Common::Point &p) const;
 
 	/** A press on the knob keeps its offset from the mouse (0x4333E0). */

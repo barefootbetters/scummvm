@@ -279,4 +279,14 @@ Common::String hashRgba(const Graphics::Surface &s) {
 	return Common::computeStreamMD5AsString(stream);
 }
 
+bool mmfwPixelHits(const Graphics::ManagedSurface &surface, bool masked, int x, int y) {
+	if (x < 0 || y < 0 || x >= surface.w || y >= surface.h)
+		return false;
+	if (!masked)
+		return true;
+	uint8 a, r, g, b;
+	surface.format.colorToARGB(surface.getPixel(x, y), a, r, g, b);
+	return a != 0;
+}
+
 } // End of namespace Terraglyph
