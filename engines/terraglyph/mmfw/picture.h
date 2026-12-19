@@ -104,6 +104,19 @@ private:
  */
 Common::String hashRgba(const Graphics::Surface &s);
 
+/**
+ * Whether a sprite showing decoded picture @p surface takes the mouse at
+ * its pixel (@p x, @p y): the game's hit test (0x425040), for every Gen 2
+ * scene. The point must be inside the picture, on a pixel whose
+ * transparency (0x412E70) is at most the sprite's threshold. The stage sets
+ * that threshold to 0xFE (0x43C650 -> 0x4251C0) before any sprite is made,
+ * so any pixel not wholly clear hits: alpha 1 and up. 0x412E70 returns 0, opaque,
+ * for a picture whose alpha flags are 0, so a picture without
+ * @p masked hits anywhere in it. See docs/formats/mmfw-scripts.md in the
+ * TerraGlyph repository.
+ */
+bool mmfwPixelHits(const Graphics::ManagedSurface &surface, bool masked, int x, int y);
+
 } // End of namespace Terraglyph
 
 #endif // TERRAGLYPH_MMFW_PICTURE_H

@@ -45,13 +45,6 @@ Common::String probeName(const TerraglyphEngine &engine, MmfwScripts::Resource r
 	return a ? Common::String::format("%s %u", a->getFileName().c_str(), r.getMember()) : Common::String::format("0x%08x", r.value);
 }
 
-/** The alpha of a decoded picture's pixel */
-uint8 alphaAt(const Graphics::ManagedSurface &s, int x, int y) {
-	uint8 a, r, g, b;
-	s.format.colorToARGB(s.getPixel(x, y), a, r, g, b);
-	return a;
-}
-
 /**
  * Draw @p src at @p at, over what is there if it @p blend s. ScummVM's
  * blendBlitFrom() takes only BlendBlit's own byte order, which isn't the
@@ -244,37 +237,34 @@ void MmfwButtonScene::compose(Graphics::ManagedSurface &frame) const {
 }
 
 int MmfwButtonScene::hitTest(const Common::Point &p) const {
-	// Inside the picture, on a pixel the game counts as opaque: its
-	// transparency (0x412E70) at most the sprite's threshold, here
-	// _hitAlpha (see input.h).
+	// The game's test, mmfwPixelHits(): inside the picture, on a pixel
+	// that isn't wholly clear.
 	int hit = -1;
 	for (int i = (int)_buttons.size() - 1; i >= 0 && hit < 0; i--) {
 		const Button &b = _buttons[i];
 		if (!b.enabled)
 			continue;
 		const Graphics::ManagedSurface &s = *b.pictures[b.state];
-		const int x = p.x - b.record.x, y = p.y - b.record.y;
-		if (x >= 0 && y >= 0 && x < s.w && y < s.h && alphaAt(s, x, y) >= _hitAlpha)
+		if (mmfwPixelHits(s, b.blend[b.state], p.x - b.record.x, p.y - b.record.y))
 			hit = i;
 	}
 	if (!_layersBlock)
 		return hit;
-	// A picture drawn over that button, as compose() draws them, opaque
-	// here, answers with nothing (0x412A40, WP-163).
+	// A picture drawn over that button, as compose() draws them, that hits
+	// here answers with nothing (0x412A40, WP-163).
 	Common::Array<Layered> layers;
 	getLayers(layers);
 	for (const Layered &l : layers) {
 		if (!l.surface || (hit >= 0 && l.layer < _buttons[hit].record.layer))
 			continue;
-		const int x = p.x - l.at.x, y = p.y - l.at.y;
-		if (x >= 0 && y >= 0 && x < l.surface->w && y < l.surface->h && alphaAt(*l.surface, x, y) >= _hitAlpha)
+		if (mmfwPixelHits(*l.surface, l.blend, p.x - l.at.x, p.y - l.at.y))
 			return -1;
 	}
 	return hit;
 }
 
 bool MmfwButtonScene::findPoint(uint index, Common::Point &p) const {
-	// Opaque in all three states, nearest the middle row first.
+	// Hit in all three states, nearest the middle row first.
 	const Button &b = _buttons[index];
 	if (!b.enabled)
 		return false;
@@ -284,13 +274,11 @@ bool MmfwButtonScene::findPoint(uint index, Common::Point &p) const {
 		if (y < 0 || y >= h)
 			continue;
 		for (int x = 0; x < w; x++) {
-			bool opaque = true;
-			for (uint s = 0; s < 3 && opaque; s++) {
-				const Graphics::ManagedSurface &pic = *b.pictures[s];
-				opaque = x < pic.w && y < pic.h && alphaAt(pic, x, y) >= _hitAlpha;
-			}
+			bool hits = true;
+			for (uint s = 0; s < 3 && hits; s++)
+				hits = mmfwPixelHits(*b.pictures[s], b.blend[s], x, y);
 			const Common::Point at(b.record.x + x, b.record.y + y);
-			if (!opaque || hitTest(at) != (int)index)
+			if (!hits || hitTest(at) != (int)index)
 				continue;
 			// Covered by no button above in any state.
 			bool covered = false;
@@ -298,11 +286,8 @@ bool MmfwButtonScene::findPoint(uint index, Common::Point &p) const {
 				const Button &o = _buttons[j];
 				if (!o.enabled)
 					continue;
-				for (uint s = 0; s < 3 && !covered; s++) {
-					const Graphics::ManagedSurface &pic = *o.pictures[s];
-					const int ox = at.x - o.record.x, oy = at.y - o.record.y;
-					covered = ox >= 0 && oy >= 0 && ox < pic.w && oy < pic.h && alphaAt(pic, ox, oy) >= _hitAlpha;
-				}
+				for (uint s = 0; s < 3 && !covered; s++)
+					covered = mmfwPixelHits(*o.pictures[s], o.blend[s], at.x - o.record.x, at.y - o.record.y);
 			}
 			if (!covered) {
 				p = at;
@@ -632,8 +617,9 @@ void MmfwSlider::setValue(int value) {
 bool MmfwSlider::hitKnob(const Common::Point &p) const {
 	if (!_knob)
 		return false;
-	const int x = p.x - _x, y = p.y - _record.y0;
-	return x >= 0 && y >= 0 && x < _knob->w && y < _knob->h && alphaAt(*_knob, x, y) == 255;
+	// The knob is a picture sprite (0x425270, from the slider's
+	// constructor 0x433150), so it takes the game's test, as a button does.
+	return mmfwPixelHits(*_knob, _blend, p.x - _x, p.y - _record.y0);
 }
 
 bool MmfwSlider::findKnobPoint(Common::Point &p) const {
@@ -645,7 +631,7 @@ bool MmfwSlider::findKnobPoint(Common::Point &p) const {
 		if (y < 0 || y >= h)
 			continue;
 		for (int x = _knob->w / 2; x < _knob->w; x++) {
-			if (alphaAt(*_knob, x, y) == 255) {
+			if (mmfwPixelHits(*_knob, _blend, x, y)) {
 				p = Common::Point(_x + x, _record.y0 + y);
 				return true;
 			}
@@ -1967,7 +1953,6 @@ bool MmfwDiaryScene::load(const MmfwScripts &sc, TerraglyphEngine &engine, const
 	_hovered = -1;
 	_locked = false;
 	_layersBlock = true;
-	_hitAlpha = 1;
 	_backgroundResource = none;
 	Common::SharedPtr<Graphics::ManagedSurface> still(new Graphics::ManagedSurface());
 	still->create(640, 480, Graphics::PixelFormat::createFormatRGBA32());

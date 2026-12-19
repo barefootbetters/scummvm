@@ -1790,15 +1790,9 @@ int MmfwRoom::hitTest(const Common::Point &p) const {
 
 namespace {
 
-/** Whether @p p is on an opaque pixel of @p surface, drawn at @p at */
-bool opaqueAt(const Graphics::ManagedSurface &surface, bool blend, const Common::Point &at, const Common::Point &p) {
-	if (!Common::Rect(at.x, at.y, at.x + surface.w, at.y + surface.h).contains(p))
-		return false;
-	if (!blend)
-		return true;
-	uint8 a, r, g, b;
-	surface.format.colorToARGB(surface.getPixel(p.x - at.x, p.y - at.y), a, r, g, b);
-	return a != 0;
+/** Whether @p p hits @p surface, drawn at @p at: the game's test, mmfwPixelHits() */
+bool hitsAt(const Graphics::ManagedSurface &surface, bool blend, const Common::Point &at, const Common::Point &p) {
+	return mmfwPixelHits(surface, blend, p.x - at.x, p.y - at.y);
 }
 
 } // End of anonymous namespace
@@ -1806,16 +1800,17 @@ bool opaqueAt(const Graphics::ManagedSurface &surface, bool blend, const Common:
 bool MmfwRoom::spriteHit(const MmfwAnimPlayer &player, const Common::Point &origin, const Common::Point &p) const {
 	for (uint s = 0; s < player.getSpriteCount(); s++) {
 		const MmfwAnimPlayer::Sprite &sp = player.getSprite(s);
-		if (sp.visible && sp.surface && opaqueAt(*sp.surface, sp.blend, origin + sp.at, p))
+		if (sp.visible && sp.surface && hitsAt(*sp.surface, sp.blend, origin + sp.at, p))
 			return true;
 	}
 	return false;
 }
 
 bool MmfwRoom::regionHit(const Region &r, const Common::Point &p) const {
-	// A click lands on a shown sprite's opaque pixels, not its box's empty
-	// corners (Inferred, WP-158: else a gang member's box hides the
-	// clickables before it); an exit is its rectangle.
+	// A click lands on the pixels of a shown sprite that the game's test
+	// takes (mmfwPixelHits(), 0x425040), not its box's empty corners
+	// (WP-158: else a gang member's box hides the clickables before it); an
+	// exit is its rectangle (Inferred).
 	switch (r.kind) {
 	case Region::kAvatar:
 		return spriteHit(*_avatars[r.index]->player, _avatars[r.index]->origin, p);
@@ -1824,7 +1819,7 @@ bool MmfwRoom::regionHit(const Region &r, const Common::Point &p) const {
 	case Region::kAnimation:
 		return spriteHit(*_animations[r.index].player, Common::Point(0, 0), p);
 	case Region::kPicture:
-		return opaqueAt(*_stills[r.index].surface, _stills[r.index].blend, _stills[r.index].at, p);
+		return hitsAt(*_stills[r.index].surface, _stills[r.index].blend, _stills[r.index].at, p);
 	case Region::kToolbar:
 		return toolbarHit(r.index, p);
 	default:
@@ -3091,21 +3086,21 @@ bool MmfwRoom::toolbarBounds(int32 id, Common::Rect &out) const {
 }
 
 bool MmfwRoom::toolbarHit(int32 id, const Common::Point &p) const {
-	// A button's opaque pixels within the viewport (Inferred, as the room's).
+	// A button's pixels within the viewport, by the game's test (mmfwPixelHits()).
 	const Toolbar &tb = _toolbar;
 	if (!barClip().contains(p))
 		return false;
 	const Common::Point o = barOrigin();
 	switch (id) {
-	case kIdMainMenu: return opaqueAt(*tb.mainMenu.surface, tb.mainMenu.blend, o + tb.mainMenu.at, p);
-	case kIdSuspects: return opaqueAt(*tb.suspects.surface, tb.suspects.blend, o + tb.suspects.at, p);
-	case kIdDiary: return tb.diary.shown && opaqueAt(*tb.diary.surface, tb.diary.blend, o + tb.diary.at, p);
+	case kIdMainMenu: return hitsAt(*tb.mainMenu.surface, tb.mainMenu.blend, o + tb.mainMenu.at, p);
+	case kIdSuspects: return hitsAt(*tb.suspects.surface, tb.suspects.blend, o + tb.suspects.at, p);
+	case kIdDiary: return tb.diary.shown && hitsAt(*tb.diary.surface, tb.diary.blend, o + tb.diary.at, p);
 	case kIdMysteryMachine: return spriteHit(*tb.van, o + tb.vanAt, p);
 	case kIdSnackBox: return spriteHit(*tb.snackBox, o + tb.snackAt, p);
 	case kIdScrappy: return tb.scrappy && spriteHit(*tb.scrappy->player, o + tb.scrappy->origin, p);
 	default: {
 		const Slot &s = tb.slots[id - kIdSlot0];
-		return s.picture.shown && s.picture.surface && opaqueAt(*s.picture.surface, s.picture.blend, o + s.picture.at, p);
+		return s.picture.shown && s.picture.surface && hitsAt(*s.picture.surface, s.picture.blend, o + s.picture.at, p);
 	}
 	}
 }
