@@ -248,14 +248,13 @@ int MmfwButtonScene::hitTest(const Common::Point &p) const {
 		if (mmfwPixelHits(s, b.blend[b.state], p.x - b.record.x, p.y - b.record.y))
 			hit = i;
 	}
-	if (!_layersBlock)
-		return hit;
-	// A picture drawn over that button, as compose() draws them, that hits
-	// here answers with nothing (0x412A40, WP-163).
+	// A picture with no mouse region drawn over that button, as compose()
+	// draws them, that hits here answers with nothing (0x412A40, WP-163,
+	// WP-165).
 	Common::Array<Layered> layers;
 	getLayers(layers);
 	for (const Layered &l : layers) {
-		if (!l.surface || (hit >= 0 && l.layer < _buttons[hit].record.layer))
+		if (!l.blocks || !l.surface || (hit >= 0 && l.layer < _buttons[hit].record.layer))
 			continue;
 		if (mmfwPixelHits(*l.surface, l.blend, p.x - l.at.x, p.y - l.at.y))
 			return -1;
@@ -787,6 +786,9 @@ void MmfwSoundScene::getLayers(Common::Array<Layered> &layers) const {
 		l.at = _sliders[k].getKnobAt();
 		l.surface = &_sliders[k].getKnob();
 		l.blend = _sliders[k].getKnobBlend();
+		// The knob has its own region (0x433150), which the scene's own
+		// test answers.
+		l.blocks = false;
 		layers.push_back(l);
 	}
 }
@@ -1294,6 +1296,9 @@ void MmfwSignInScene::textLayers(const Common::Array<uint32> &ids, const MmfwFon
 		l.at = s.at;
 		l.surface = s.surface;
 		l.blend = s.blend;
+		// A letter has no region (0x432440); a row's region is a box 10
+		// layers above its letters, which hitRow() asks first.
+		l.blocks = true;
 		layers.push_back(l);
 	}
 }
@@ -1310,6 +1315,8 @@ void MmfwSignInScene::getLayers(Common::Array<Layered> &layers) const {
 			l.at = Common::Point(r.record.barX, r.record.barY);
 			l.surface = r.bar.get();
 			l.blend = r.barBlend;
+			// No region: the row's is the box above it.
+			l.blocks = true;
 			layers.push_back(l);
 		}
 		const int player = _offset + (int)k;
@@ -1355,6 +1362,8 @@ void MmfwQuitScene::getLayers(Common::Array<Layered> &layers) const {
 		l.at = s.at;
 		l.surface = s.surface.get();
 		l.blend = s.blend;
+		// Scooby's animation (0x455F10) has no region.
+		l.blocks = true;
 		layers.push_back(l);
 	}
 }
@@ -1818,6 +1827,8 @@ void MmfwSuspectsScene::getLayers(Common::Array<Layered> &layers) const {
 	l.at = Common::Point(c.text.x, c.text.y);
 	l.surface = c.surface.get();
 	l.blend = c.blend;
+	// A NeverOnPictureVisual (0x45EB08): it never hits (0x4470D0).
+	l.blocks = false;
 	layers.push_back(l);
 }
 
@@ -1952,7 +1963,6 @@ bool MmfwDiaryScene::load(const MmfwScripts &sc, TerraglyphEngine &engine, const
 	_buttons.clear();
 	_hovered = -1;
 	_locked = false;
-	_layersBlock = true;
 	_backgroundResource = none;
 	Common::SharedPtr<Graphics::ManagedSurface> still(new Graphics::ManagedSurface());
 	still->create(640, 480, Graphics::PixelFormat::createFormatRGBA32());
@@ -2071,6 +2081,8 @@ void MmfwDiaryScene::getLayers(Common::Array<Layered> &layers) const {
 		l.at = sp.at;
 		l.surface = sp.surface.get();
 		l.blend = sp.blend;
+		// TDdiary's pages have no region: they block button 0 (WP-163).
+		l.blocks = true;
 		layers.push_back(l);
 	}
 }
