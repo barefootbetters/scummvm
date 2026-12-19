@@ -101,10 +101,14 @@ public:
 	static Common::String getScummVMLogPath();
 	static jint getAndroidSDKVersionId();
 	static void setCurrentGame(const Common::String &target);
-	// A test build installs or updates a package; the release build ignores it (WP-145)
+	// The library installs or updates a package (WP-145; both builds since CL-010)
 	static void installPackage(const Common::String &id);
 	/** Shows the receive-games dialog; returns the folder the games are saved in, or empty */
 	static Common::String receiveGames();
+	/** Whether a game code is stored (CL-010) */
+	static bool hasGameCode();
+	/** Shows the enter or remove game code dialog, and waits until it closes (CL-010) */
+	static void gameCodeDialog(bool remove);
 	static void notifyHTTPService(int localPort, bool minimal);
 	static jobject getTTSManager();
 	static Common::Array<Common::String> getMIDIDevices();
@@ -169,6 +173,8 @@ private:
 	static jmethodID _MID_setCurrentGame;
 	static jmethodID _MID_installPackage;
 	static jmethodID _MID_receiveGames;
+	static jmethodID _MID_hasGameCode;
+	static jmethodID _MID_gameCodeDialog;
 	static jmethodID _MID_notifyHTTPService;
 	static jmethodID _MID_getTTSManager;
 	static jmethodID _MID_getMIDIDevices;

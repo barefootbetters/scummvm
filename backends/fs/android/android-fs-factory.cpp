@@ -25,6 +25,7 @@
 #include "backends/fs/android/android-posix-fs.h"
 #include "backends/fs/android/android-saf-fs.h"
 #include "backends/fs/android/android-receive-fs.h"
+#include "backends/fs/android/android-gamecode-fs.h"
 
 namespace Common {
 DECLARE_SINGLETON(AndroidFilesystemFactory);
@@ -105,6 +106,14 @@ bool AndroidFilesystemFactory::Config::getDrives(AbstractFSList &list, bool hidd
 	// For TVs with no folder picker, in a packaged app
 	if (ReceiveGamesFakeNode::isWanted()) {
 		list.push_back(new ReceiveGamesFakeNode());
+	}
+
+	// Classics (CL-010): game codes, for the games a tester may download
+	if (GameCodeFakeNode::isWanted(false)) {
+		list.push_back(new GameCodeFakeNode(false));
+	}
+	if (GameCodeFakeNode::isWanted(true)) {
+		list.push_back(new GameCodeFakeNode(true));
 	}
 
 	list.reserve(list.size() + _storages.size() / 2);

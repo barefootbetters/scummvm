@@ -5,13 +5,17 @@ import android.content.Context;
 import android.content.Intent;
 import android.view.KeyEvent;
 
+import org.scummvm.scummvm.advanced.Packages;
+
 import java.io.File;
 
 /**
  * Release-build stand-in for the test-build features (see
  * backends/platform/android/advanced/). The release build compiles this file
- * instead, so it carries none of the test-package code. Every method is a
- * no-op that leaves ScummVM's behaviour unchanged.
+ * instead, so it carries none of the advanced mode: its gesture never
+ * matches. The game downloads both builds have (CL-010: game codes, Get and
+ * Update tiles, the install screen) are forwarded to Packages, in
+ * backends/platform/android/packages/.
  */
 public final class TestFeatures {
 	private TestFeatures() {
@@ -27,19 +31,21 @@ public final class TestFeatures {
 
 	/** @return true when the intent asks ScummVMActivity to restart the ScummVM thread. */
 	public static boolean isRestartRequest(Intent intent) {
-		return false;
+		return Packages.isRestartRequest(intent);
 	}
 
 	/** Runs before each start of the ScummVM thread; may replace its arguments. */
 	public static String[] beforeScummVMStart(Context context, File configFile, String[] args) {
-		return args;
+		return Packages.beforeScummVMStart(context, configFile, args);
 	}
 
 	/** Runs once when the app starts, beside the first beforeScummVMStart; must not block. */
 	public static void onAppStart(Context context) {
+		Packages.onAppStart(context);
 	}
 
-	/** The library asks to install or update a test package (a Get tile, a tray's Update). */
+	/** The library asks to install or update a package (a Get tile, a tray's Update). */
 	public static void installPackage(Activity activity, String id) {
+		Packages.installPackage(activity, id);
 	}
 }
