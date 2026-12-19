@@ -94,6 +94,7 @@ void TerraglyphEngine::checkIdles() {
 			}
 			_currentRoom->tick();
 			_script->tick();
+			_sound->tickClock();
 			for (uint k = 0; k < log.size(); k++)
 				debugC(3, kDebugScript, "idle check %s tick %u: %s", name.c_str(), t, log[k].c_str());
 			log.clear();
