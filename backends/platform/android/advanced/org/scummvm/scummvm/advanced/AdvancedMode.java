@@ -1,24 +1,20 @@
 package org.scummvm.scummvm.advanced;
 
 import android.app.Activity;
-import android.content.Context;
 import android.content.Intent;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.KeyEvent;
 
-import java.io.File;
-
 /**
- * Entry points of the hidden advanced mode (test builds only).
+ * Entry points of the hidden advanced mode (test builds only). The downloads
+ * both builds have are in Packages (packages/).
  *
  * The mode opens with a D-pad sequence: up, down, up, down, left, right, left,
  * right, within ten seconds. A TV remote, a gamepad's D-pad and a keyboard's
  * arrow keys all send these keys, so no computer is needed.
  */
 public final class AdvancedMode {
-	static final String TAG = "TVPackages";
-	static final String EXTRA_RESTART = "org.scummvm.scummvm.advanced.RESTART";
 	static final String EXTRA_ENGINE_VERSION = "org.scummvm.scummvm.advanced.ENGINE_VERSION";
 
 	// No key follows itself, so a press the remote reports twice (seen on the
@@ -66,7 +62,7 @@ public final class AdvancedMode {
 			_gesturePos++;
 			if (_gesturePos == GESTURE.length) {
 				_gesturePos = 0;
-				Log.i(TAG, "Advanced mode gesture recognized");
+				Log.i(Packages.TAG, "Advanced mode gesture recognized");
 				return true;
 			}
 		} else {
@@ -81,31 +77,5 @@ public final class AdvancedMode {
 		Intent intent = new Intent(activity, PackagesActivity.class);
 		intent.putExtra(EXTRA_ENGINE_VERSION, engineVersion);
 		activity.startActivity(intent);
-	}
-
-	public static boolean isRestartRequest(Intent intent) {
-		return intent != null && intent.getBooleanExtra(EXTRA_RESTART, false);
-	}
-
-	/** Starts the launch-time manifest fetch that feeds the library's Get and Update tiles. */
-	public static void onAppStart(Context context) {
-		AvailableList.fetchInBackground(context);
-	}
-
-	/** Opens the one-package install screen for a Get tile or a tray's Update. */
-	public static void installPackage(Activity activity, String id) {
-		Log.i(TAG, "Install requested from the library for " + id);
-		Intent intent = new Intent(activity, InstallActivity.class);
-		intent.putExtra(InstallActivity.EXTRA_PACKAGE_ID, id);
-		activity.startActivity(intent);
-	}
-
-	public static String[] beforeScummVMStart(Context context, File configFile, String[] args) {
-		try {
-			return new PackageStore(context).applyPending(configFile, args);
-		} catch (Exception e) {
-			Log.e(TAG, "Applying the pending package operation failed", e);
-			return args;
-		}
 	}
 }

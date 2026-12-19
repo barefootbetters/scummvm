@@ -34,10 +34,6 @@ import java.util.Locale;
  * resources; every control is a focusable button, so a D-pad can reach it.
  */
 public class PackagesActivity extends Activity {
-	/** Preferences key for the last manifest URL (also the release-build check's sentinel). */
-	static final String PREF_MANIFEST_URL = "TVPKG_MANIFEST_URL";
-	/** The preferences file that holds it. */
-	static final String PREFS = "tv_packages";
 
 	private PackageStore _store;
 	private File _configFile;
@@ -80,7 +76,7 @@ public class PackagesActivity extends Activity {
 
 		_urlField = new EditText(this);
 		_urlField.setSingleLine(true);
-		_urlField.setText(prefs().getString(PREF_MANIFEST_URL, "https://"));
+		_urlField.setText(prefs().getString(Packages.PREF_MANIFEST_URL, "https://"));
 		col.addView(_urlField, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
 		LinearLayout row = new LinearLayout(this);
@@ -141,7 +137,7 @@ public class PackagesActivity extends Activity {
 	}
 
 	private SharedPreferences prefs() {
-		return getSharedPreferences(PREFS, MODE_PRIVATE);
+		return getSharedPreferences(Packages.PREFS, MODE_PRIVATE);
 	}
 
 	private void setStatus(final String s) {
@@ -238,7 +234,7 @@ public class PackagesActivity extends Activity {
 			return;
 		}
 		final String url = _urlField.getText().toString().trim();
-		prefs().edit().putString(PREF_MANIFEST_URL, url).apply();
+		prefs().edit().putString(Packages.PREF_MANIFEST_URL, url).apply();
 		_busy = true;
 		setStatus("Loading the manifest...");
 		new Thread(new Runnable() {
@@ -378,7 +374,7 @@ public class PackagesActivity extends Activity {
 
 	private void restartScummVM() {
 		Intent i = new Intent(this, ScummVMActivity.class);
-		i.putExtra(AdvancedMode.EXTRA_RESTART, true);
+		i.putExtra(Packages.EXTRA_RESTART, true);
 		i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 		startActivity(i);
 		finish();

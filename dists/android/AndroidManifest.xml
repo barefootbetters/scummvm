@@ -24,9 +24,10 @@
 	<uses-feature
 		android:name="android.hardware.audio.output"
 		android:required="false" />
-	<uses-feature
-		android:name="android.hardware.gamepad"
-		android:required="false" />
+	<!-- Classics: no android.hardware.gamepad uses-feature. Google TV's Play
+		Store labels any app that declares it, even required="false", as
+		"Gamepad required" and asks for a gamepad before install. The app
+		plays with the TV remote; gamepads still work without the line. -->
 	<uses-feature
 		android:name="android.hardware.touchscreen"
 		android:required="false" />
@@ -36,9 +37,12 @@
 	<uses-feature
 		android:name="android.hardware.wifi"
 		android:required="false" />
+	<!-- Classics: the app is for TVs only (WP-084 D8), so Google Play offers
+		it to Android TV and Google TV devices and not to phones or tablets.
+		Upstream has required="false". -->
 	<uses-feature
 		android:name="android.software.leanback"
-		android:required="false" />
+		android:required="true" />
 	<uses-feature
 		android:name="android.software.app_widgets"
 		android:required="false" />
@@ -102,6 +106,14 @@
 			android:launchMode="singleInstance"
 			android:theme="@style/AppTheme"
 			android:windowSoftInputMode="adjustResize" />
+		<!-- Classics (CL-010): the one-package install screen, opened from the
+			library's Get and Update tiles, in both builds (WP-145) -->
+		<activity
+			android:name="org.scummvm.scummvm.advanced.InstallActivity"
+			android:configChanges="orientation|keyboard|keyboardHidden|navigation|screenSize|smallestScreenSize|screenLayout"
+			android:exported="false"
+			android:launchMode="singleTop"
+			android:theme="@android:style/Theme.DeviceDefault" />
 		<activity
 			android:name=".ShortcutCreatorActivity"
 			android:exported="true"

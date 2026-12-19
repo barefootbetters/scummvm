@@ -43,6 +43,13 @@ void InputManager::processEvents() {
 	_inputs &= ~(NancyInput::kLeftMouseButtonDown | NancyInput::kLeftMouseButtonUp | NancyInput::kRightMouseButtonDown | NancyInput::kRightMouseButtonUp | NancyInput::kRaycastMap | NancyInput::kMouseWheel);
 	_otherKbdInput.clear();
 
+	if (_releaseMainMenu) {
+		_inputs &= ~NancyInput::kOpenMainMenu;
+		_releaseMainMenu = false;
+	}
+
+	bool mainMenuBegan = false;
+
 	while (g_nancy->getEventManager()->pollEvent(event)) {
 		switch (event.type) {
 		case EVENT_KEYDOWN:
@@ -108,6 +115,7 @@ void InputManager::processEvents() {
 				break;
 			case kNancyActionOpenMainMenu:
 				_inputs |= NancyInput::kOpenMainMenu;
+				mainMenuBegan = true;
 				break;
 			case kNancyActionShowRaycastMap:
 				_inputs |= NancyInput::kRaycastMap;
@@ -143,7 +151,12 @@ void InputManager::processEvents() {
 				_inputs &= ~NancyInput::kMoveFastModifier;
 				break;
 			case kNancyActionOpenMainMenu:
-				_inputs &= ~NancyInput::kOpenMainMenu;
+				if (mainMenuBegan) {
+					// Pressed and let go before anything saw it
+					_releaseMainMenu = true;
+				} else {
+					_inputs &= ~NancyInput::kOpenMainMenu;
+				}
 				break;
 			case kNancyActionShowRaycastMap:
 				_inputs &= ~NancyInput::kRaycastMap;
@@ -233,6 +246,21 @@ void InputManager::initKeymaps(Common::KeymapArray &keymaps, const char *target)
 	using namespace Nancy;
 
 	Common::String gameId = ConfMan.get("gameid", target);
+	// Driven by a TV remote (gui_dpad_focus): OK clicks, the D-pad is left
+	// to the virtual mouse, and BACK does what Esc does
+	const bool remote = ConfMan.getBool("gui_dpad_focus");
+
+	// The default game keymap sends the D-pad as keypad keys and BACK as
+	// Skip; on a remote this keymap alone handles them
+	if (remote) {
+		for (uint i = 0; i < keymaps.size(); ++i) {
+			if (keymaps[i]->getId() == "engine-default") {
+				delete keymaps.remove_at(i);
+				break;
+			}
+		}
+	}
+
 	Keymap *mainKeymap = new Keymap(Keymap::kKeymapTypeGame, "nancy-main", _("Nancy Drew"));
 	Action *act;
 
@@ -241,6 +269,10 @@ void InputManager::initKeymaps(Common::KeymapArray &keymaps, const char *target)
 	act->setCustomEngineActionEvent(kNancyActionLeftClick);
 	act->addDefaultInputMapping("MOUSE_LEFT");
 	act->addDefaultInputMapping("JOY_A");
+	if (remote) {
+		// The D-pad's center button, a TV remote's OK
+		act->addDefaultInputMapping("JOY_CENTER");
+	}
 	mainKeymap->addAction(act);
 
 	act = new Action(kStandardActionRightClick, _("Right click"));
@@ -250,28 +282,38 @@ void InputManager::initKeymaps(Common::KeymapArray &keymaps, const char *target)
 	act->addDefaultInputMapping("JOY_B");
 	mainKeymap->addAction(act);
 
+	// On a remote the D-pad moves the pointer instead: pointing at an edge
+	// of the view and pressing OK turns, as the mouse does
 	act = new Action(kStandardActionMoveUp, _("Move up"));
 	act->setCustomEngineActionEvent(kNancyActionMoveUp);
-	act->addDefaultInputMapping("UP");
-	act->addDefaultInputMapping("JOY_UP");
+	if (!remote) {
+		act->addDefaultInputMapping("UP");
+		act->addDefaultInputMapping("JOY_UP");
+	}
 	mainKeymap->addAction(act);
 
 	act = new Action(kStandardActionMoveDown, _("Move down"));
 	act->setCustomEngineActionEvent(kNancyActionMoveDown);
-	act->addDefaultInputMapping("DOWN");
-	act->addDefaultInputMapping("JOY_DOWN");
+	if (!remote) {
+		act->addDefaultInputMapping("DOWN");
+		act->addDefaultInputMapping("JOY_DOWN");
+	}
 	mainKeymap->addAction(act);
 
 	act = new Action(kStandardActionMoveLeft, _("Move left"));
 	act->setCustomEngineActionEvent(kNancyActionMoveLeft);
-	act->addDefaultInputMapping("LEFT");
-	act->addDefaultInputMapping("JOY_LEFT");
+	if (!remote) {
+		act->addDefaultInputMapping("LEFT");
+		act->addDefaultInputMapping("JOY_LEFT");
+	}
 	mainKeymap->addAction(act);
 
 	act = new Action(kStandardActionMoveRight, _("Move right"));
 	act->setCustomEngineActionEvent(kNancyActionMoveRight);
-	act->addDefaultInputMapping("RIGHT");
-	act->addDefaultInputMapping("JOY_RIGHT");
+	if (!remote) {
+		act->addDefaultInputMapping("RIGHT");
+		act->addDefaultInputMapping("JOY_RIGHT");
+	}
 	mainKeymap->addAction(act);
 
 	act = new Action("FASTM", _("Fast move modifier"));
@@ -284,6 +326,10 @@ void InputManager::initKeymaps(Common::KeymapArray &keymaps, const char *target)
 	act->setCustomEngineActionEvent(kNancyActionOpenMainMenu);
 	act->addDefaultInputMapping("ESCAPE");
 	act->addDefaultInputMapping("JOY_START");
+	if (remote) {
+		// The remote's BACK: skips a line or a movie, else opens the menu
+		act->addDefaultInputMapping("AC_BACK");
+	}
 	mainKeymap->addAction(act);
 
 	keymaps.push_back(mainKeymap);
