@@ -978,6 +978,9 @@ void GridWidget::destroyItems() {
 	}
 
 	_gridItems.clear();
+	// The item under the mouse was one of them: applyScrollPos() would call
+	// into the freed item
+	_highlightedItem = nullptr;
 }
 
 void GridWidget::move(int x, int y) {
