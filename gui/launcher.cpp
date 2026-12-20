@@ -1920,6 +1920,7 @@ void LauncherGrid::updateListing(int selPos) {
 		valid_path = (!curDomain.domain->tryGetVal("path", path) || !Common::FSNode(Common::Path::fromConfig(path)).isDirectory()) ? false : true;
 		canLoad = !Common::checkGameGUIOption(GUIO_NOLAUNCHLOAD, guioptions);
 		gridList.push_back(GridItemInfo(k++, engineid, gameid, gridTitle(curDomain), curDomain.title, extra, Common::parseLanguage(language), Common::parsePlatform(platform), valid_path, canLoad));
+		gridList.back().setTarget(curDomain.key);
 		_domains.push_back(curDomain.key);
 		_domainTitles.push_back(curDomain.description); // Store the game description (user's name for it)
 		_packageIds.push_back(Common::String());

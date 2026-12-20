@@ -894,8 +894,17 @@ void GridWidget::reloadThumbnails() {
 
 		if (!_loadedSurfaces.contains(entry->thumbPath)) {
 			_loadedSurfaces[entry->thumbPath].reset();
-			Common::String path = Common::String::format("icons/%s-%s.png", entry->engineid.c_str(), entry->gameid.c_str());
-			Common::SharedPtr<Graphics::ManagedSurface> surf = loadSurfaceFromFile(path);
+			Common::String path;
+			Common::SharedPtr<Graphics::ManagedSurface> surf;
+			// The entry's own icon first (GridItemInfo::setTarget), then the game's
+			if (!entry->target.empty()) {
+				path = entry->thumbPath;
+				surf = loadSurfaceFromFile(path);
+			}
+			if (!surf) {
+				path = Common::String::format("icons/%s-%s.png", entry->engineid.c_str(), entry->gameid.c_str());
+				surf = loadSurfaceFromFile(path);
+			}
 			if (!surf) {
 				path = Common::String::format("icons/%s.png", entry->engineid.c_str());
 				if (!_loadedSurfaces.contains(path)) {

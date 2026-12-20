@@ -75,6 +75,8 @@ struct GridItemInfo {
 	Common::String 		title;
 	Common::String		description;
 	Common::String		extra;
+	// The library entry's config domain; empty for package and store tiles
+	Common::String		target;
 	Common::String 		thumbPath;
 	// Generic attribute value, may be any piece of metadata
 	Common::String		attribute;
@@ -88,6 +90,15 @@ struct GridItemInfo {
 		const Common::String &d, const Common::String &e, Common::Language l, Common::Platform p, bool v, bool cl)
 		: entryID(id), gameid(gid), engineid(eid), title(t), description(d), extra(e), language(l), platform(p), validEntry(v), canLoadGame(cl), isHeader(false) {
 		thumbPath = Common::String::format("icons/%s-%s.png", engineid.c_str(), gameid.c_str());
+	}
+
+	// Classics: an icon of the entry's own, icons/targets/<target>.png, is
+	// tried before the game's, so two entries of one game (BASS and BASS HD)
+	// can differ. Its own folder, since a target named after the engine
+	// ("sky") would read the engine's icons/sky.png.
+	void setTarget(const Common::String &t) {
+		target = t;
+		thumbPath = Common::String::format("icons/targets/%s.png", t.c_str());
 	}
 
 	GridItemInfo(const Common::String &groupHeader, int groupID) : title(groupHeader), description(groupHeader),
