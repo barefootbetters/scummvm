@@ -3003,6 +3003,10 @@ public class ScummVMActivity extends Activity {
 	// region Start of SAF enabled code
 	// -------------------------------------------------------------------------------------------
 	public void onActivityResult(int requestCode, int resultCode, Intent resultData) {
+		// The game code's account chooser (CL-011) opens the PIN entry
+		if (GameCode.onActivityResult(this, requestCode, resultCode, resultData)) {
+			return;
+		}
 		//noinspection SynchronizeOnNonFinalField
 		synchronized(safSyncObject) {
 			safRequestCode = requestCode;
