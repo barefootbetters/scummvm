@@ -158,6 +158,7 @@ private:
 		kSceneGameCenter = 12,
 		kScenePyramidInterior = 16,
 		kSceneServantsChamber = 18,
+		kSceneTown = 21,
 		kSceneExitGame = 50
 	};
 	int _scene = 0;
@@ -183,6 +184,7 @@ private:
 	void runDiaryScene();
 	void runDiaryCheck(); // the Diary's scripted pass (WP-163)
 	void runServantsChamberCheck(); // the Servants Chamber's (WP-167)
+	void runTownCheck(); // the Town's (WP-168)
 	/** The room as runRoomScene() last drew it, the Diary's still picture (WP-163) */
 	Graphics::ManagedSurface _roomFrame;
 	/** Suspect @p suspect accused: a warning, and the main menu with the player and the save as they were (WP-160 D1) */
@@ -191,11 +193,12 @@ private:
 	int findGameCenterRoom() const;
 	/**
 	 * A built GenericScene's room (WP-167): the application's field for
-	 * @p scene, by the flag its case reads, then the GenericScene's one field.
+	 * @p scene, by the flag its case reads if any (WP-168: scene 21 reads
+	 * none), then the GenericScene's one field.
 	 * -1, with @p why, if the scene isn't one or the objects don't land.
 	 */
 	int findGenericRoom(int scene, Common::String &why) const;
-	/** Whether @p scene is a GenericScene's room the engine builds: 18 (WP-167) */
+	/** Whether @p scene is a GenericScene's room the engine builds: 18 (WP-167) and 21 (WP-168) */
 	static bool isGenericSceneBuilt(int scene);
 	uint32 _musicResource = 0xFFFFFFFF; // what playGen2Music() started
 	MmfwRoom *_gen2Room = nullptr;      // the room runRoomScene() runs, for the console

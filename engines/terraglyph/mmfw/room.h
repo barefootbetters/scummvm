@@ -91,6 +91,14 @@ uint checkGenericScenes(const MmfwScripts &scripts);
 /** GenericScene @p index's line, its room in @p room or -1 if it fails */
 Common::String describeGenericScene(const MmfwScripts &scripts, uint index, int &room);
 
+/**
+ * Log the clickables' chance of tag 7's sequence (WP-168) at resource level
+ * 3: theCommonApplicationData's offsets 4, 8 and 12, the stage's +0x4F0 to
+ * +0x4F8 (0x43C650), by level, as tools/Get-MmfwScript.ps1's Chances column
+ * gives them; or "FAIL: " and why. Gen 2 only. Returns how many failed.
+ */
+uint checkChances(const MmfwScripts &scripts);
+
 /** Whether @p type is one of the rooms' 17 types */
 bool isRoomType(const Common::String &type);
 /** A record of a room type as the probe's -Name prints it, or "FAIL: " and what is wrong */
@@ -258,6 +266,22 @@ public:
 	uint getClickableCount() const { return _clickables.size(); }
 	/** Clickable @p index's animation's label now */
 	int16 getClickableLabel(uint index) const { return _clickables[index].player->getLabel(); }
+	/** Animation object @p id's label now, or -1 if the room hasn't it */
+	int16 getAnimationLabel(int32 id) const;
+	/**
+	 * The chance, 0 to 100, that a click on a clickable plays tag 7's
+	 * sequence (0x43CFE0, WP-168): the stage's +0x4F0, +0x4F4 or +0x4F8 for
+	 * slot 3, the level, at 0, 1 or else. -1 if theCommonApplicationData
+	 * wasn't read.
+	 */
+	int32 getChance() const;
+	/** The chance at level @p level, 0 to 2, or -1 if it wasn't read */
+	int32 getChanceAt(uint level) const { return level < 3 ? _chances[level] : -1; }
+	/**
+	 * A test hook for the self-test (WP-168): the room's next draw returns
+	 * @p value instead of the generator's, which isn't drawn from.
+	 */
+	void forceNextDraw(int32 value) { _forcedDraw = value; }
 
 	// WP-159: the toolbar.
 	bool hasToolbar() const { return _toolbar.built; }
@@ -354,6 +378,7 @@ public:
 	MmfwGameState &getGameState() override { return _state; }
 	Common::String giveItem(int32 item) override;
 	bool showObject(int32 id, bool show) override;
+	bool playObjectLabel(int32 id, int32 label) override;
 	bool addIdleSequence(int32 id) override {
 		_idleList.push_back(id);
 		return findSequence(id) >= 0;
@@ -573,6 +598,8 @@ private:
 	Toolbar _toolbar;
 	int32 _held = -1;                          // the inventory state's +0x18
 	int32 _menuSound = -1;                     // the stage's +0x500 (theCommonApplicationData +0x10)
+	int32 _chances[3] = { -1, -1, -1 };        // the stage's +0x4F0 to +0x4F8 (+4, +8, +0xC; WP-168)
+	int32 _forcedDraw = -1;                    // forceNextDraw()'s, for one draw
 	Common::Array<int32> _noSnackSounds;       // the stage's +0x4DC
 	uint _noSnackNext = 0;
 	Common::Array<int32> _wrongAvatars, _wrongSounds; // tag 12 (+0xFC)

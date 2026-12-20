@@ -268,6 +268,21 @@ void MmfwSequencePlayer::run(MmfwSequenceHost &host, uint32 now) {
 			}
 			break;
 		}
+		case 6: {
+			// 0x440740 (WP-168): the room's animation object by ID (0x437D20)
+			// to the next step's label, op 3 (0x4064C0); the op 3 is passed,
+			// and nothing waits. The game calls through the 0 an ID the room
+			// hasn't returns (undefined); here it warns and does nothing.
+			const int32 label = valueAfter(_step, 3);
+			if (host.playObjectLabel(v, label)) {
+				log(Common::String::format("op 6, animation object %d plays label %d", v, label));
+			} else {
+				log(Common::String::format("op 6, animation object %d plays label %d: the room has no animation object with it, nothing", v, label));
+				warning("MMFW: sequence %s, step %u: op 6 names animation object %d, which the room hasn't; nothing played", _name.c_str(), _step, v);
+			}
+			_step += 2;
+			break;
+		}
 		case 7:
 			// 0x401EC0, the room's vtable +0x38 (WP-158).
 			log(Common::String::format("op 7, item %d: %s", v, host.giveItem(v).c_str()));

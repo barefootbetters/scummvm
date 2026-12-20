@@ -970,6 +970,46 @@ uint checkGenericScenes(const MmfwScripts &sc) {
 	return failed;
 }
 
+uint checkChances(const MmfwScripts &sc) {
+	// 0x43C650 reads offsets 4, 8 and 12 of theCommonApplicationData into the
+	// stage's +0x4F0 to +0x4F8; 0x43CFE0 picks one by level; 0x43E6B0 plays
+	// tag 7's sequence when a draw of 0 to 100 is under it (WP-168).
+	const char *fn = sc.getArchive().getFileName().c_str();
+	bool gen2 = false;
+	for (uint t = 0; t < sc.getTypeCount(); t++)
+		gen2 = gen2 || sc.getTypeName(t) == "MummyApplication" || sc.getTypeName(t) == "BonusApplication";
+	if (!gen2) {
+		debugC(3, kDebugResource, "chance check %s: not a Gen 2 application, not checked", fn);
+		return 0;
+	}
+	uint objects = 0, failed = 0;
+	for (uint i = 0; i < sc.getCount(); i++) {
+		const MmfwScripts::Object &o = sc.getObject(i);
+		if (sc.getTypeName(o.type) != "CommonApplicationData")
+			continue;
+		objects++;
+		Common::String line;
+		if (sc.getTypeSize(o.type) < 20 || o.records < 1) {
+			line = Common::String::format("FAIL: %u records of %u bytes, not one of 20", o.records, sc.getTypeSize(o.type));
+		} else {
+			const byte *p = sc.getRecord(i, 0);
+			const int32 c[3] = { s32At(p, 4), s32At(p, 8), s32At(p, 12) };
+			line = Common::String::format("Spooky %d, Spookier %d, Spooktacular %d", c[0], c[1], c[2]);
+			for (uint k = 0; k < 3; k++) {
+				if (c[k] < 0 || c[k] > 100) {
+					line = Common::String::format("FAIL: the chance at level %u is %d, not 0 to 100; ", k, c[k]) + line;
+					break;
+				}
+			}
+		}
+		if (line.hasPrefix("FAIL"))
+			failed++;
+		debugC(3, kDebugResource, "chance %s %u %s CommonApplicationData %s", fn, i, o.name.c_str(), line.c_str());
+	}
+	debugC(3, kDebugResource, "chance check %s: %u objects, %u failed", fn, objects, failed);
+	return failed;
+}
+
 bool isRoomType(const Common::String &type) {
 	for (uint k = 0; k < ARRAYSIZE(kRoomTypes); k++) {
 		if (type == kRoomTypes[k])
@@ -2093,6 +2133,11 @@ void MmfwRoom::seedRandom(int32 seed) {
 
 int32 MmfwRoom::draw(int32 lo, int32 hi) {
 	// The room's generator (+0x140), seeded by seedRandom(); 1 if it wasn't.
+	if (_forcedDraw >= 0) {
+		const int32 v = _forcedDraw;
+		_forcedDraw = -1;
+		return v;
+	}
 	if (!_random)
 		_random.reset(new MmfwGenerator(1));
 	return _random->draw(lo, hi);
@@ -2417,8 +2462,22 @@ Common::String MmfwRoom::clickClickable(uint index, uint32 now) {
 	Placed &c = _clickables[index];
 	const Common::String who = Common::String::format("clickable %d %s (0x43E6B0): ", c.id, c.name.c_str());
 	const int32 r = draw(0, 100);
-	if (hasTag(7))
-		warning("MMFW: %s has tag 7, sequence %d, but the stage's chance (0x43CFE0) isn't read; the clickable plays", _name.c_str(), findTagged(7));
+	// The room's +0xC8, tag 7, is -1 when it has none. Under the chance its
+	// sequence plays through the sequence state (0x43E180), the clickable at
+	// rest or not (WP-168).
+	if (hasTag(7) && findTagged(7) != -1) {
+		const int32 chance = getChance();
+		if (r < chance) {
+			const int32 seq = findTagged(7);
+			if (startSequence(seq, now, false, -1))
+				return who + Common::String::format("draw %d, under the chance %d for level %u; tag 7: sequence %d", r, chance, _state.slots[3], seq);
+			// The game would play nothing it could find; here the click
+			// goes on as if the draw were above the chance.
+		}
+		if (chance < 0)
+			warning("MMFW: %s has tag 7, sequence %d, but theCommonApplicationData's chances weren't read; the clickable plays", _name.c_str(),
+			        findTagged(7));
+	}
 	resetIdle(now);
 	if (!c.player->isHeld())
 		return who + Common::String::format("draw %d; not at rest, nothing", r);
@@ -2539,6 +2598,32 @@ bool MmfwRoom::showObject(int32 id, bool show) {
 		}
 	}
 	return false;
+}
+
+bool MmfwRoom::playObjectLabel(int32 id, int32 label) {
+	// 0x437D20: the animations (+0xEC), pairs of ID and player; 0x4064C0 sends
+	// the player to the label, as a clickable's click label (0x431CF0).
+	for (Placed &p : _animations) {
+		if (p.id == id) {
+			p.player->gotoLabel((int16)label);
+			return true;
+		}
+	}
+	return false;
+}
+
+int16 MmfwRoom::getAnimationLabel(int32 id) const {
+	for (const Placed &p : _animations) {
+		if (p.id == id)
+			return p.player->getLabel();
+	}
+	return -1;
+}
+
+int32 MmfwRoom::getChance() const {
+	// 0x43CFE0: slot 3 (0x430E50), the level.
+	const uint32 level = _state.slots[3];
+	return _chances[level == 0 ? 0 : level == 1 ? 1 : 2];
 }
 
 bool MmfwRoom::isObjectShown(int32 id) const {
@@ -2950,9 +3035,11 @@ bool MmfwRoom::loadToolbar(int32 value, Common::String &wrong) {
 
 void MmfwRoom::readApplicationData() {
 	// theCommonApplicationData, read by the stage (0x43C650): +0 the no-snack
-	// lines (+0x4DC), +0x10 the main menu's sound (+0x500).
+	// lines (+0x4DC), +4 to +0xC the clickables' chances by level (+0x4F0 to
+	// +0x4F8, WP-168), +0x10 the main menu's sound (+0x500).
 	_noSnackSounds.clear();
 	_menuSound = -1;
+	_chances[0] = _chances[1] = _chances[2] = -1;
 	for (uint i = 0; i < _scripts->getCount(); i++) {
 		if (_scripts->getTypeName(_scripts->getObject(i).type) != "CommonApplicationData" || _scripts->getTypeSize(_scripts->getObject(i).type) < 20 ||
 		    _scripts->getObject(i).records < 1)
@@ -2963,6 +3050,11 @@ void MmfwRoom::readApplicationData() {
 		if (pool >= 0 && _scripts->getSounds(pool, sounds)) {
 			for (const MmfwScripts::Resource &s : sounds)
 				_noSnackSounds.push_back((int32)s.value);
+		}
+		for (uint k = 0; k < 3; k++) {
+			_chances[k] = s32At(p, 4 + 4 * k);
+			if (_chances[k] < 0 || _chances[k] > 100)
+				warning("MMFW: %s's chance at level %u is %d, not 0 to 100", _scripts->getObject(i).name.c_str(), k, _chances[k]);
 		}
 		const int32 menu = s32At(p, 16);
 		// The field is a member of Mummy.MMA, the application's own sounds.
