@@ -383,11 +383,16 @@ public final class GameCode {
 			return UNREACHABLE;
 		}
 		store.log("Game code: " + HOST + " gave this TV a key");
+		String before = storedKey(context);
 		int games = check(context, key);
 		if (games < 0) {
 			// Don't keep the TV's place on the server for a key we didn't store
 			giveBack(store, key);
 			return UNREACHABLE;
+		}
+		if (before != null && !before.equals(key)) {
+			// The key this one replaces frees its place under the TV limit
+			giveBack(store, before);
 		}
 		return games;
 	}
@@ -534,17 +539,22 @@ public final class GameCode {
 		d.show();
 	}
 
+	/** The key in the stored manifest URL, or null. */
+	private static String storedKey(Context context) {
+		String url = Packages.prefs(context).getString(Packages.PREF_MANIFEST_URL, null);
+		return url != null && url.startsWith(MANIFEST_PREFIX)
+			? normalize(url.substring(MANIFEST_PREFIX.length())) : null;
+	}
+
 	private static void remove(Context context) {
 		final PackageStore store = new PackageStore(context.getApplicationContext());
-		String url = Packages.prefs(context).getString(Packages.PREF_MANIFEST_URL, null);
+		final String key = storedKey(context);
 		Packages.prefs(context).edit().remove(Packages.PREF_MANIFEST_URL).commit();
 		AvailableList.delete(store, "the player removed the game code");
 		store.log("Game code removed; installed games are kept");
 		// A device key goes back to the server, freeing this TV's place under
 		// the PIN's limit. The server leaves a long code (a tester's own key)
 		// alone.
-		final String key = url != null && url.startsWith(MANIFEST_PREFIX)
-			? normalize(url.substring(MANIFEST_PREFIX.length())) : null;
 		if (key != null) {
 			new Thread(new Runnable() {
 				@Override
