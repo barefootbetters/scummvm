@@ -383,16 +383,11 @@ public final class GameCode {
 			return UNREACHABLE;
 		}
 		store.log("Game code: " + HOST + " gave this TV a key");
-		String before = storedKey(context);
 		int games = check(context, key);
 		if (games < 0) {
 			// Don't keep the TV's place on the server for a key we didn't store
 			giveBack(store, key);
 			return UNREACHABLE;
-		}
-		if (before != null && !before.equals(key)) {
-			// The key this one replaces frees its place under the TV limit
-			giveBack(store, before);
 		}
 		return games;
 	}
@@ -477,7 +472,12 @@ public final class GameCode {
 			store.log("Game code not checked, " + HOST + " unreachable (" + ex.getClass().getSimpleName() + "); nothing stored");
 			return UNREACHABLE;
 		}
+		String before = storedKey(context);
 		Packages.prefs(context).edit().putString(Packages.PREF_MANIFEST_URL, url).commit();
+		if (before != null && !before.equals(code)) {
+			// The key this one replaces frees its place under the TV limit
+			giveBack(store, before);
+		}
 		int games = 0;
 		for (PackageManifest.Entry e : m.entries) {
 			if (e.engineId != null && e.gameId != null) {
