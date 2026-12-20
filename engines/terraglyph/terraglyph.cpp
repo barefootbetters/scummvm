@@ -390,7 +390,11 @@ void TerraglyphEngine::changeScene(int scene) {
 
 bool TerraglyphEngine::isSceneBuilt(int scene) {
 	return scene == kSceneMainMenu || scene == kSceneLevel || scene == kSceneQuit || scene == kSceneSignIn || scene == kSceneSound ||
-	       scene == kSceneSuspects || scene == kSceneDiary || scene == kSceneGameCenter || scene == kSceneExitGame;
+	       scene == kSceneSuspects || scene == kSceneDiary || scene == kSceneGameCenter || scene == kSceneExitGame || isGenericSceneBuilt(scene);
+}
+
+bool TerraglyphEngine::isGenericSceneBuilt(int scene) {
+	return scene == kSceneServantsChamber;
 }
 
 bool TerraglyphEngine::playResource(uint32 resource, Audio::SoundHandle &handle) {
@@ -1652,6 +1656,12 @@ Common::Error TerraglyphEngine::runGen2() {
 			checkDiaryObjects(*_scripts, *this);
 		if (debugChannelSet(3, kDebugGraphics))
 			runDiaryCheck();
+		// The GenericScenes and the Servants Chamber's pass (WP-167), after
+		// WP-163's lines so they stay as they were.
+		if (debugChannelSet(3, kDebugResource) && _scripts)
+			checkGenericScenes(*_scripts);
+		if (debugChannelSet(3, kDebugGraphics))
+			runServantsChamberCheck();
 		debugC(3, kDebugScript, "self-test done");
 		// The self-test ends here, before the window's loop. An error return
 		// would open a dialog, which hangs a headless run, so stop cleanly.
@@ -1672,7 +1682,7 @@ Common::Error TerraglyphEngine::runGen2() {
 		if (!menu.load(*_scripts, *this, summary))
 			return Common::Error(Common::kNoGameDataFoundError, "the main menu, from the scripts");
 	}
-	warning("%s: the Gen 2 game is not playable yet; its main menu, Sign In, Level, Quit, Sound, Suspects and Clues and Diary scenes and the Game Center are shown, and the menu's other buttons go nowhere",
+	warning("%s: the Gen 2 game is not playable yet; its main menu, Sign In, Level, Quit, Sound, Suspects and Clues and Diary scenes, the Game Center and the Servants Chamber are shown, and the menu's other buttons go nowhere",
 	        getGameId().c_str());
 	CursorMan.showMouse(true);
 	changeScene(kSceneMainMenu);
@@ -1689,8 +1699,8 @@ Common::Error TerraglyphEngine::runGen2() {
 			runSignInScene();
 		} else if (_scene == kSceneLevel) {
 			runLevelScene();
-		} else if (_scene == kSceneGameCenter) {
-			runGameCenterScene();
+		} else if (_scene == kSceneGameCenter || isGenericSceneBuilt(_scene)) {
+			runRoomScene();
 		} else if (_scene == kSceneSuspects) {
 			runSuspectsScene();
 		} else if (_scene == kSceneDiary) {
@@ -2266,7 +2276,64 @@ int TerraglyphEngine::findGameCenterRoom() const {
 	return _scripts->resolveObject((int32)READ_LE_UINT32(_scripts->getRecord(scene, 0)));
 }
 
-void TerraglyphEngine::runGameCenterScene() {
+int TerraglyphEngine::findGenericRoom(int scene, Common::String &why) const {
+	// The application's switch (0x403D30) builds a GenericScene (0x44DF40)
+	// from one of its fields: scene 18's case (0x402BA3) reads flag 78,
+	// Daphne lost: set, 0x30; clear, 0x2C (WP-167).
+	static const struct {
+		int scene;
+		uint flag;
+		uint32 clear, set;
+	} kGeneric[] = {
+		{ kSceneServantsChamber, 78, 0x2C, 0x30 }
+	};
+	const int root = _scripts ? _scripts->getRoot() : -1;
+	if (root < 0 || _scripts->getTypeName(_scripts->getObject(root).type) != "MummyApplication") {
+		why = "the application isn't Jinx's";
+		return -1;
+	}
+	for (uint k = 0; k < ARRAYSIZE(kGeneric); k++) {
+		if (kGeneric[k].scene != scene)
+			continue;
+		const bool flag = _gameState.flags[kGeneric[k].flag] != 0;
+		const uint32 offset = flag ? kGeneric[k].set : kGeneric[k].clear;
+		const int32 v = (int32)READ_LE_UINT32(_scripts->getRecord(root, 0) + offset);
+		const int g = _scripts->resolveObject(v);
+		if (g < 0 || _scripts->getTypeName(_scripts->getObject(g).type) != "GenericScene") {
+			why = Common::String::format("flag %u is %u, and the application's field 0x%02X (%d) isn't a GenericScene", kGeneric[k].flag, flag ? 1 : 0,
+			                             offset, v);
+			return -1;
+		}
+		int room;
+		const Common::String line = describeGenericScene(*_scripts, g, room);
+		if (room < 0) {
+			why = Common::String::format("flag %u is %u: object %d %s, %s", kGeneric[k].flag, flag ? 1 : 0, g, _scripts->getObject(g).name.c_str(),
+			                             line.c_str());
+			return -1;
+		}
+		why = Common::String::format("flag %u is %u: object %d %s, %s", kGeneric[k].flag, flag ? 1 : 0, g, _scripts->getObject(g).name.c_str(),
+		                             line.c_str());
+		return room;
+	}
+	why = Common::String::format("scene %d isn't a GenericScene the engine builds", scene);
+	return -1;
+}
+
+Common::String TerraglyphEngine::debugGoScene(int scene, int from) {
+	// D1 (WP-167): the open room closes, as for any scene change, and the
+	// scene opens with @p from as the scene before (the application's +0x188).
+	if (!_gen2Room)
+		return "no room is open: scene_go works from a room, the Game Center or a built GenericScene's";
+	if (!isSceneBuilt(scene) || scene == kSceneExitGame)
+		return Common::String::format("scene %d isn't one the engine builds", scene);
+	debugC(1, kDebugScript, "Debug: scene_go %d from %d, from %s", scene, from, _gen2Room->getName().c_str());
+	_scene = scene;
+	_previousScene = from;
+	_sceneChanged = true;
+	return Common::String();
+}
+
+void TerraglyphEngine::runRoomScene() {
 	// SceneGameCenter (WP-157): theGenterCommonInfo as scene 12, its music
 	// and gang, and its arrival. WP-158: its clicks and the idle timer. An
 	// exit's sequence ends in the leave state; WP-160: so does an op 9, or
@@ -2276,19 +2343,32 @@ void TerraglyphEngine::runGameCenterScene() {
 	// sets its mark. WP-161: its films, and Escape, which skips the rest of
 	// the sequence that plays.
 	//
+	// WP-167: a GenericScene (0x44DF40) is the same room base, with no
+	// Scooby Snack rule on its exits and no flag 5 for a snack. Scene 18's
+	// room is picked by flag 78. Its exit to 16, which isn't built, leaves as
+	// the Game Center's do: the main menu, signed in (D2).
+	//
 	// The room's clock stops while the engine is paused, as the mixer does:
 	// a film's picture must keep with its sound.
+	const bool center = _scene == kSceneGameCenter;
+	const int scene = _scene;
+	Common::String why;
+	const int object = center ? findGameCenterRoom() : findGenericRoom(scene, why);
+	const Common::String label = center ? Common::String("game center") : Common::String::format("scene %d", scene);
+	const Common::String where = center ? Common::String("the Game Center") : Common::String::format("scene %d", scene);
 	MmfwRoom room(*this, _gameState);
 	Common::String summary;
-	if (!room.load(*_scripts, findGameCenterRoom(), kSceneGameCenter, summary)) {
-		warning("%s: the Game Center can't be built; back to the main menu", getGameId().c_str());
+	if (object < 0 || !room.load(*_scripts, object, scene, summary)) {
+		warning("%s: %s can't be built%s%s; back to the main menu", getGameId().c_str(), where.c_str(), why.empty() ? "" : ": ", why.c_str());
 		changeScene(kSceneMainMenu);
 		return;
 	}
-	debugC(1, kDebugScript, "game center: %s; %s signed in", summary.c_str(), _playerName.empty() ? "nobody" : _playerName.c_str());
+	if (!why.empty())
+		debugC(1, kDebugScript, "%s: %s", label.c_str(), why.c_str());
+	debugC(1, kDebugScript, "%s: %s; %s signed in", label.c_str(), summary.c_str(), _playerName.empty() ? "nobody" : _playerName.c_str());
 	playGen2Music(room.getMusic().value, false);
 	const Common::String chose = room.arrive(_previousScene, getTotalPlayTime());
-	debugC(1, kDebugScript, "game center: after scene %d, %s", _previousScene, chose.c_str());
+	debugC(1, kDebugScript, "%s: after scene %d, %s", label.c_str(), _previousScene, chose.c_str());
 	// The room's generator, which Jinx seeds from its clock: here from the
 	// engine's random source, as WP-156 D1 seeds the mystery's.
 	room.seedRandom((int32)(1 + getRandomNumber(0x7FFFFFFD)));
@@ -2342,21 +2422,25 @@ void TerraglyphEngine::runGameCenterScene() {
 		saveGen2Player();
 	if (leave == kSceneMainMenu) {
 		// The toolbar's main menu button (WP-159): scene 8, built.
-		debugC(1, kDebugScript, "game center: the main menu button: scene %d, %s signed in", leave, _playerName.empty() ? "nobody" : _playerName.c_str());
+		debugC(1, kDebugScript, "%s: the main menu button: scene %d, %s signed in", label.c_str(), leave, _playerName.empty() ? "nobody" : _playerName.c_str());
 		changeScene(kSceneMainMenu);
 	} else if (leave == kSceneSuspects) {
 		// The toolbar's Suspects and Clues button, or a sequence's op 9
 		// (WP-160).
-		debugC(1, kDebugScript, "game center: to scene %d, Suspects and Clues", leave);
+		debugC(1, kDebugScript, "%s: to scene %d, Suspects and Clues", label.c_str(), leave);
 		changeScene(leave);
 	} else if (leave == kSceneDiary) {
 		// The toolbar's Diary button (WP-163).
-		debugC(1, kDebugScript, "game center: to scene %d, the Diary", leave);
+		debugC(1, kDebugScript, "%s: to scene %d, the Diary", label.c_str(), leave);
+		changeScene(leave);
+	} else if (leave >= 0 && leave != kSceneExitGame && isSceneBuilt(leave)) {
+		debugC(1, kDebugScript, "%s: to scene %d", label.c_str(), leave);
 		changeScene(leave);
 	} else if (leave >= 0) {
-		// D1: the scene isn't built, so back to the main menu, signed in.
-		warning("%s: the Game Center's exit leads to scene %d, which isn't built yet, so the main menu comes back with %s signed in",
-		        getGameId().c_str(), leave, _playerName.empty() ? "nobody" : _playerName.c_str());
+		// WP-158 D1, WP-167 D2: the scene isn't built, so back to the main
+		// menu, signed in.
+		warning("%s: %s's exit leads to scene %d, which isn't built yet, so the main menu comes back with %s signed in", getGameId().c_str(),
+		        center ? "the Game Center" : room.getName().c_str(), leave, _playerName.empty() ? "nobody" : _playerName.c_str());
 		changeScene(kSceneMainMenu);
 	}
 }
@@ -3588,6 +3672,383 @@ void TerraglyphEngine::runDiaryCheck() {
 	debugC(3, kDebugGraphics, "diary pass: the save read back from slot %d: %s, %u players; flag 4 is %u", slot, err.empty() ? "read" : err.c_str(),
 	       players.size(), back.flags[4]);
 	expect(err.empty() && players.size() == 1 && back.flags[4] == 1, "the save doesn't keep flag 4");
+	finish();
+}
+
+void TerraglyphEngine::runServantsChamberCheck() {
+	// The Servants Chamber with no window (WP-167), after WP-163's pass, on a
+	// clock of its own, 10 ms a tick, the room's generator seeded with kSeed.
+	// Scene 18 after scene 16, as scene_go opens it (D1): flag 78 clear, the
+	// room with Daphne, its entrance and the idle timer with no sequences; the
+	// face, the sky and the vase; Daphne; the map with nothing, twice; the
+	// charcoal and the rubbing given and held on the map, which empties and
+	// refills the idle sequences (ops 19 and 17); an idle tick that draws one;
+	// the Diary; Daphne twice; the exit to 16 (D2); the room again. Then a
+	// new player with flag 78 set: the room without Daphne, its idle timer
+	// with no lines, Fred and the Diary. The saves are read back and every
+	// player made is deleted; the save folder must start empty.
+	const int32 kSeed = 167;
+	const int32 kMap = 2, kDiary = 0, kDaphne = 3;
+	const char *const kWith = "theServantsChamberWithDaphneCommonInfo";
+	const char *const kWithout = "theServantsChamberWithoutDaphneCommonInfo";
+	uint failed = 0, clicks = 0;
+	const auto expect = [&failed](bool ok, const Common::String &what) {
+		if (!ok) {
+			debugC(3, kDebugGraphics, "servants chamber pass: FAIL, %s", what.c_str());
+			failed++;
+		}
+	};
+	if (!_scripts) {
+		debugC(3, kDebugGraphics, "servants chamber pass: FAIL, no scripts");
+		return;
+	}
+	Common::Array<Gen2Player> players;
+	listGen2Players(players);
+	if (!players.empty()) {
+		debugC(3, kDebugGraphics, "servants chamber pass: FAIL, the save folder already holds %u players; the pass needs an empty one", players.size());
+		return;
+	}
+	const bool wasFirst = _firstSignIn;
+	const auto finish = [&]() {
+		listGen2Players(players);
+		for (const Gen2Player &p : players) {
+			debugC(3, kDebugGraphics, "servants chamber pass: delete %s, slot %d", p.name.c_str(), p.slot);
+			deletePlayer(p.slot);
+		}
+		_firstSignIn = wasFirst;
+		_gameState.reset();
+		debugC(3, kDebugGraphics, "servants chamber pass: closed, %u clicks, %u failed", clicks, failed);
+	};
+	// A new player, made as Sign In's Play makes one.
+	const auto makePlayer = [&](const char *name) {
+		listGen2Players(players);
+		_scene = _previousScene = 0;
+		changeScene(kSceneMainMenu);
+		changeScene(kSceneSignIn);
+		MmfwSignInScene signIn;
+		Common::String sum;
+		bool made = signIn.load(*_scripts, *this, sum);
+		if (made) {
+			signIn.setPlayers(playerNames(players));
+			_firstSignIn = false;
+			for (const char *c = name; *c; c++) {
+				uint32 id;
+				if (signIn.mapCharacter(*c, id))
+					signIn.edit(id);
+			}
+			made = playSignIn(signIn, players, false).created;
+		}
+		expect(made && _playerSlot >= 0, Common::String::format("no new player %s", name));
+		_scene = kSceneServantsChamber;
+		_previousScene = kScenePyramidInterior;
+		return made && _playerSlot >= 0;
+	};
+
+	uint32 now = 0;
+	Graphics::ManagedSurface frame;
+	const auto screen = [&](const MmfwRoom &room) {
+		room.compose(frame);
+		return hashRgba(frame.rawSurface());
+	};
+	const auto idleList = [](const MmfwRoom &room) {
+		Common::String s;
+		for (int32 id : room.getIdleSequences())
+			s += Common::String::format("%s%d", s.empty() ? "" : " ", id);
+		return s.empty() ? Common::String("none") : s;
+	};
+	const auto held = [&](int32 item) {
+		return Common::find(_gameState.set.begin(), _gameState.set.end(), (uint32)item) != _gameState.set.end();
+	};
+	// Scene 18 after scene 16, its room by flag 78, silent.
+	const auto open = [&](MmfwRoom &room, const char *what) {
+		room.setSilent(true);
+		Common::String why, summary;
+		const int object = findGenericRoom(kSceneServantsChamber, why);
+		debugC(3, kDebugGraphics, "servants chamber pass: %s: scene %d, %s", what, kSceneServantsChamber, why.c_str());
+		// The warning runRoomScene gives when the room can't be built.
+		if (object < 0)
+			warning("%s: scene %d can't be built: %s; back to the main menu", getGameId().c_str(), kSceneServantsChamber, why.c_str());
+		if (object < 0 || !room.load(*_scripts, object, kSceneServantsChamber, summary)) {
+			expect(false, Common::String(what) + ": the room isn't built");
+			return false;
+		}
+		const Common::String chose = room.arrive(kScenePyramidInterior, now);
+		room.seedRandom(kSeed);
+		debugC(3, kDebugGraphics, "servants chamber pass: %s at %u ms: %s; after scene %d, %s; idle sequences %s; music %s; screen md5 %s", what, now,
+		       summary.c_str(), kScenePyramidInterior, chose.c_str(), idleList(room).c_str(), room.isMusicOn() ? "on" : "off", screen(room).c_str());
+		return true;
+	};
+	// What the room has done since the last call, logged.
+	bool mouthsRight = true;
+	Common::Array<MmfwRoom::ShownFilm> films;
+	Common::Array<Common::String> ticks;
+	const auto drain = [&](MmfwRoom &room, const char *what) {
+		for (const Common::String &s : room.takeStarted())
+			debugC(3, kDebugGraphics, "servants chamber pass: %s: sequence %s started at %u ms", what, s.c_str(), now);
+		for (const Common::String &l : room.getSequence().takeLog())
+			debugC(3, kDebugGraphics, "servants chamber pass: %s: %s", what, l.c_str());
+		for (const MmfwRoom::SaidLine &l : room.takeSaidLines()) {
+			const bool same = !l.shown.empty() && l.probe.hasSuffix(" " + l.shown);
+			mouthsRight = mouthsRight && same;
+			debugC(3, kDebugGraphics, "servants chamber pass: %s: %s; shown %s, %s", what, l.probe.c_str(), l.shown.c_str(), same ? "the same" : "different");
+		}
+		for (const Common::String &t : room.takeIdleTicks()) {
+			ticks.push_back(t);
+			debugC(3, kDebugGraphics, "servants chamber pass: %s: %s at %u ms, screen md5 %s", what, t.c_str(), now, screen(room).c_str());
+		}
+		for (const MmfwRoom::ShownFilm &f : room.takeFilms()) {
+			films.push_back(f);
+			debugC(3, kDebugGraphics, "servants chamber pass: %s: %s", what, describeFilm(f).c_str());
+		}
+	};
+	// Run the clock until the room is quiet, or leaves: each wait with the
+	// screen's MD5.
+	const auto settle = [&](MmfwRoom &room, const char *what) {
+		const uint32 kLimit = now + 120 * 1000;
+		uint lastStep = 0xFFFFFFFF;
+		Common::String lastWait;
+		drain(room, what);
+		while ((!room.isQuiet() || room.isToolbarMoving()) && room.getMode() != MmfwRoom::kModeLeave && now < kLimit) {
+			now += 10;
+			room.update(now);
+			const MmfwSequencePlayer &s = room.getSequence();
+			const Common::String wait = s.isRunning() ? s.getWait() : Common::String();
+			if (!wait.empty() && (s.getStep() != lastStep || wait != lastWait))
+				debugC(3, kDebugGraphics, "servants chamber pass: %s: %s, step %u of %u waits for the %s at %u ms, screen md5 %s", what, s.getName().c_str(),
+				       s.getStep(), s.getStepCount(), wait.c_str(), now, screen(room).c_str());
+			lastStep = s.getStep();
+			lastWait = wait;
+			drain(room, what);
+		}
+		debugC(3, kDebugGraphics, "servants chamber pass: %s: %s at %u ms; idle sequences %s; screen md5 %s", what,
+		       room.getMode() == MmfwRoom::kModeLeave ? Common::String::format("leaving for scene %d", room.getLeaveScene()).c_str() :
+		       room.isQuiet() ? "at rest" : ("FAIL, still playing: " + room.describeUnquiet()).c_str(),
+		       now, idleList(room).c_str(), screen(room).c_str());
+		expect(room.isQuiet() || room.getMode() == MmfwRoom::kModeLeave, Common::String(what) + ": the room didn't come to rest");
+	};
+	// The idle timer, run until a tick's text has @p want, at most @p limit ticks.
+	const auto idleUntil = [&](MmfwRoom &room, const char *what, const char *want, uint limit) {
+		ticks.clear();
+		const uint32 kLimit = now + (limit + 1) * 60 * 1000;
+		Common::String found;
+		while (found.empty() && ticks.size() < limit && now < kLimit) {
+			now += 10;
+			room.update(now);
+			drain(room, what);
+			for (const Common::String &t : ticks) {
+				if (found.empty() && t.contains(want))
+					found = t;
+			}
+		}
+		expect(!found.empty(), Common::String::format("%s: no idle tick in %u has \"%s\"", what, limit, want));
+		settle(room, what);
+		return found;
+	};
+	// The region of @p kind whose avatar ID, picture ID or exit scene is @p which.
+	const auto clickOn = [&](MmfwRoom &room, MmfwRoom::Region::Kind kind, int32 which, const char *what) {
+		const Common::Array<MmfwRoom::Region> &regions = room.getRegions();
+		for (uint k = 0; k < regions.size(); k++) {
+			const MmfwRoom::Region &r = regions[k];
+			if (r.kind != kind)
+				continue;
+			const int32 target = kind == MmfwRoom::Region::kAvatar ? room.getAvatar(r.index).id : kind == MmfwRoom::Region::kClickable ||
+			                     kind == MmfwRoom::Region::kToolbar ? r.index : room.getRegionTarget(r);
+			Common::Point p;
+			if (target != which || !room.findPoint(k, p))
+				continue;
+			clicks++;
+			const uint32 cursor = room.getCursorAt(p);
+			const Common::String did = room.click(p, now);
+			debugC(3, kDebugGraphics, "servants chamber pass: click %u, %s, at (%d, %d), cursor %u, %u ms: %s", clicks, what, p.x, p.y, cursor, now, did.c_str());
+			return did;
+		}
+		expect(false, Common::String(what) + ": no region to click");
+		return Common::String();
+	};
+	// Item @p item given as op 7 gives it, as item_give does.
+	const auto give = [&](MmfwRoom &room, int32 item, const char *what) {
+		debugC(3, kDebugGraphics, "servants chamber pass: item_give %d, %s: %s", item, what, room.giveItem(item).c_str());
+		settle(room, what);
+	};
+	// Item @p item picked up from the open toolbar, then clicked on picture @p id.
+	const auto use = [&](MmfwRoom &room, int32 item, int32 id, const char *what) {
+		if (!room.isToolbarOpen()) {
+			clickOn(room, MmfwRoom::Region::kToolbar, MmfwRoom::kIdMysteryMachine, "the Mystery Machine");
+			settle(room, "the toolbar opening");
+		}
+		int slot = -1;
+		for (uint k = 0; k < 4 && slot < 0; k++)
+			slot = room.getSlotItem(k) == item ? (int)k : -1;
+		expect(slot >= 0, Common::String::format("%s: item %d isn't in a slot", what, item));
+		if (slot < 0)
+			return Common::String();
+		const Common::String up = clickOn(room, MmfwRoom::Region::kToolbar, MmfwRoom::kIdSlot0 + slot, "its slot");
+		expect(room.getHeldItem() == item, Common::String::format("%s: item %d isn't held", what, item));
+		return clickOn(room, MmfwRoom::Region::kPicture, id, what);
+	};
+	// Film @p member played to its end, alone. SCfirstEntry (16) ends on the
+	// picture it starts on, so its last frame is held to the one
+	// tools/Get-MmfwFilm.ps1 gives (its Last) instead of to a change.
+	const auto filmIs = [&](uint32 member, const char *what, const char *last) {
+		bool one = films.size() == 1 && films[0].name.hasPrefix(Common::String::format("Mummy_01.MMF %u ", member));
+		if (one && last) {
+			const uint32 took = films[0].endedAt - films[0].startedAt;
+			one = films[0].ended && films[0].frames > 0 && films[0].waited == 0 && took >= films[0].length && took < films[0].length + 10 &&
+			      films[0].last == last;
+		} else if (one) {
+			one = filmRight(films[0]);
+		}
+		expect(one, Common::String::format("%s: Mummy_01.MMF %u didn't play to its end, alone", what, member));
+		films.clear();
+	};
+
+	// 1. A new player; scene 18 after 16 with flag 78 clear: the room with
+	// Daphne, its music, entrance 222 the first time (flag 35).
+	if (!makePlayer("servants")) {
+		finish();
+		return;
+	}
+	const int slot = _playerSlot;
+	{
+		MmfwRoom room(*this, _gameState);
+		if (!open(room, "the room with Daphne")) {
+			finish();
+			return;
+		}
+		expect(room.getName() == kWith && room.getAvatarCount() == 2 && room.getMusic().value == 1147 && room.isMusicOn(),
+		       "the room isn't the one with Daphne, two avatars and Mummy.MMA 1147");
+		expect(room.getArrivalSequence() == 222 && _gameState.flags[35] == 1, "the first entrance isn't 222 with flag 35");
+		settle(room, "the entrance");
+		expect(mouthsRight, "the entrance's lines didn't show the rule's mouths");
+
+		// 2. The idle timer before op 17: lines, and no sequences to draw.
+		idleUntil(room, "the idle timer before the map", "no sequences", 60);
+
+		// 3. The face, the sky and the vase: label 2 each.
+		static const char *const kClickables[] = { "the face", "the sky", "the vase" };
+		for (uint c = 0; c < ARRAYSIZE(kClickables); c++) {
+			const Common::String did = clickOn(room, MmfwRoom::Region::kClickable, c, kClickables[c]);
+			expect(did.hasSuffix("; label 2"), Common::String(kClickables[c]) + " didn't play label 2");
+			settle(room, kClickables[c]);
+		}
+
+		// 4. Daphne before the Diary: her answer.
+		const Common::String answer = clickOn(room, MmfwRoom::Region::kAvatar, kDaphne, "Daphne before the Diary");
+		expect((answer.contains(" says ") || answer.contains("fidgets")) && !answer.contains("sequence"), "Daphne didn't answer");
+		settle(room, "Daphne's answer");
+
+		// 5. The map with nothing: 224, flag 38, film 16; again, 227.
+		expect(clickOn(room, MmfwRoom::Region::kPicture, kMap, "the map").contains("sequence 224"), "the map didn't play 224");
+		settle(room, "the map");
+		filmIs(16, "the map", "8a8b75c96b31385289bf37af18a5746c");
+		expect(_gameState.flags[38] == 1, "224 didn't set flag 38");
+		expect(clickOn(room, MmfwRoom::Region::kPicture, kMap, "the map again").contains("sequence 227"), "the map again didn't play 227");
+		settle(room, "the map again");
+
+		// 6. Charcoal given and held on the map: 230.
+		give(room, 2, "the charcoal");
+		expect(use(room, 2, kMap, "the charcoal on the map").contains("sequence 230"), "the charcoal on the map didn't play 230");
+		settle(room, "the charcoal on the map");
+
+		// 7. The rubbing given and held on the map: 234. The idle sequences
+		// emptied, then 235 and 236; the map hidden and given; the rubbing
+		// gone; flag 1.
+		give(room, 6, "the rubbing");
+		expect(use(room, 6, kMap, "the rubbing on the map").contains("sequence 234"), "the rubbing on the map didn't play 234");
+		settle(room, "the rubbing on the map");
+		filmIs(15, "the rubbing on the map", nullptr);
+		debugC(3, kDebugGraphics, "servants chamber pass: after 234: idle sequences %s; the map %s; item 10 %s, item 6 %s; flag 1 is %u",
+		       idleList(room).c_str(), room.isObjectShown(kMap) ? "shown" : "hidden", held(10) ? "held" : "not held", held(6) ? "held" : "not held",
+		       _gameState.flags[1]);
+		expect(idleList(room) == "235 236", "op 19 and op 17 didn't leave the idle sequences 235 and 236");
+		expect(!room.isObjectShown(kMap) && held(10) && !held(6) && _gameState.flags[1] == 1, "234 didn't take the map");
+
+		// 8. An idle tick that draws a sequence: 235 or 236.
+		const Common::String drew = idleUntil(room, "the idle timer after the map", "sequence 23", 60);
+		expect(drew.contains("sequence 235") || drew.contains("sequence 236"), "the idle tick didn't draw 235 or 236");
+
+		// 9. The Diary: 237, film 13, flag 4, the toolbar's Diary.
+		expect(clickOn(room, MmfwRoom::Region::kPicture, kDiary, "the Diary").contains("sequence 237"), "the Diary didn't play 237");
+		settle(room, "the Diary");
+		filmIs(13, "the Diary", nullptr);
+		debugC(3, kDebugGraphics, "servants chamber pass: after 237: flag 4 is %u, the Diary %s, in the toolbar %s, the music %s", _gameState.flags[4],
+		       room.isObjectShown(kDiary) ? "shown" : "hidden", room.isDiaryShown() ? "shown" : "not shown", room.isMusicOn() ? "on" : "off");
+		expect(_gameState.flags[4] == 1 && !room.isObjectShown(kDiary) && room.isDiaryShown() && room.isMusicOn(), "237 didn't give the Diary");
+
+		// 10. Daphne: 238, then 239.
+		expect(clickOn(room, MmfwRoom::Region::kAvatar, kDaphne, "Daphne").contains("sequence 238"), "Daphne didn't play 238");
+		settle(room, "Daphne");
+		expect(clickOn(room, MmfwRoom::Region::kAvatar, kDaphne, "Daphne again").contains("sequence 239"), "Daphne again didn't play 239");
+		settle(room, "Daphne again");
+		expect(_gameState.flags[36] == 1 && _gameState.flags[37] == 1, "Daphne's sequences didn't set flags 36 and 37");
+		expect(mouthsRight, "a line didn't show the rule's mouths");
+
+		// 11. The exit: 243 or 244, then the main menu (D2), the mark for 18.
+		const Common::String out = clickOn(room, MmfwRoom::Region::kExit, kScenePyramidInterior, "the exit to 16");
+		expect(out.contains("sequence 243") || out.contains("sequence 244"), "the exit didn't play 243 or 244");
+		settle(room, "the exit to 16");
+		expect(room.getLeaveScene() == kScenePyramidInterior, "the exit didn't leave for scene 16");
+		room.close();
+		saveGen2Player();
+		debugC(3, kDebugGraphics, "servants chamber pass: D2: scene %d isn't built, so the main menu would come back, %s signed in; the mark for %d is %u",
+		       room.getLeaveScene(), _playerName.c_str(), kSceneServantsChamber, _gameState.marks[kSceneServantsChamber]);
+		expect(_gameState.marks[kSceneServantsChamber] == 1, "the room's mark isn't set");
+	}
+
+	// 12. Scene 18 again: entrance 223, the map and the Diary hidden, the
+	// idle sequences 235 and 236.
+	{
+		MmfwRoom room(*this, _gameState);
+		if (open(room, "the room again")) {
+			expect(room.getArrivalSequence() == 223 && !room.isObjectShown(kMap) && !room.isObjectShown(kDiary) && idleList(room) == "235 236",
+			       "the room again isn't entrance 223 with the map and the Diary hidden and the idle sequences 235 and 236");
+			settle(room, "the room again");
+			room.close();
+			saveGen2Player();
+		}
+	}
+	MmfwGameState back;
+	Common::String err = readGen2Save(slot, back);
+	const bool map = err.empty() && Common::find(back.set.begin(), back.set.end(), 10u) != back.set.end();
+	const bool rubbing = err.empty() && Common::find(back.set.begin(), back.set.end(), 6u) != back.set.end();
+	debugC(3, kDebugGraphics, "servants chamber pass: the save read back from slot %d: %s; mark %u, item 10 %s, item 6 %s, flags 1 %u, 4 %u, 35 %u, 36 %u, "
+	       "37 %u, 38 %u, 78 %u", slot, err.empty() ? "read" : err.c_str(), back.marks[kSceneServantsChamber], map ? "held" : "not held",
+	       rubbing ? "held" : "not held", back.flags[1], back.flags[4], back.flags[35], back.flags[36], back.flags[37], back.flags[38], back.flags[78]);
+	expect(err.empty() && back.marks[kSceneServantsChamber] == 1 && map && !rubbing && back.flags[1] == 1 && back.flags[4] == 1 && back.flags[35] == 1 &&
+	       back.flags[36] == 1 && back.flags[37] == 1 && back.flags[38] == 1 && back.flags[78] == 0, "the save doesn't keep the room's mark, items and flags");
+
+	// 13. A new player with flag 78 set: the room without Daphne, entrance
+	// 216 or 217, Fred alone; its idle timer with no lines; Fred's click
+	// (no dialog); the Diary, 220 and film 14.
+	if (!makePlayer("nodaphne")) {
+		finish();
+		return;
+	}
+	const int slot2 = _playerSlot;
+	_gameState.flags[78] = 1;
+	{
+		MmfwRoom room(*this, _gameState);
+		if (open(room, "the room without Daphne")) {
+			expect(room.getName() == kWithout && room.getAvatarCount() == 1 && room.getAvatar(0).id == 2,
+			       "the room isn't the one without Daphne, with Fred alone");
+			expect(room.getArrivalSequence() == 216 || room.getArrivalSequence() == 217, "the entrance isn't 216 or 217");
+			settle(room, "the entrance without Daphne");
+			idleUntil(room, "the idle timer without Daphne", "no lines", 60);
+			const Common::String fred = clickOn(room, MmfwRoom::Region::kAvatar, 2, "Fred");
+			expect(fred.contains("fidgets") && !fred.contains(" says "), "Fred, with no dialog, didn't fidget");
+			settle(room, "Fred");
+			expect(clickOn(room, MmfwRoom::Region::kPicture, kDiary, "the Diary without Daphne").contains("sequence 220"), "the Diary didn't play 220");
+			settle(room, "the Diary without Daphne");
+			filmIs(14, "the Diary without Daphne", nullptr);
+			expect(_gameState.flags[4] == 1 && room.isDiaryShown(), "220 didn't give the Diary");
+			room.close();
+			saveGen2Player();
+		}
+	}
+	err = readGen2Save(slot2, back);
+	debugC(3, kDebugGraphics, "servants chamber pass: the save read back from slot %d: %s; mark %u, flags 4 %u, 78 %u", slot2,
+	       err.empty() ? "read" : err.c_str(), back.marks[kSceneServantsChamber], back.flags[4], back.flags[78]);
+	expect(err.empty() && back.marks[kSceneServantsChamber] == 1 && back.flags[4] == 1 && back.flags[78] == 1, "the second save doesn't keep flags 4 and 78");
 	finish();
 }
 

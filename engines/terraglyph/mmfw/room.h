@@ -81,6 +81,16 @@ uint checkClickObjects(const MmfwScripts &scripts, const TerraglyphEngine &engin
  */
 uint checkToolbarObjects(const MmfwScripts &scripts, const TerraglyphEngine &engine);
 
+/**
+ * Check each GenericScene (WP-167), the other 28 rooms' scene type, and log
+ * one line for each at resource level 3 as tools/Get-MmfwScript.ps1's
+ * generic CSV gives it: "room object <n> <name>", or "FAIL: " and why. Gen 2
+ * only. Returns how many failed.
+ */
+uint checkGenericScenes(const MmfwScripts &scripts);
+/** GenericScene @p index's line, its room in @p room or -1 if it fails */
+Common::String describeGenericScene(const MmfwScripts &scripts, uint index, int &room);
+
 /** Whether @p type is one of the rooms' 17 types */
 bool isRoomType(const Common::String &type);
 /** A record of a room type as the probe's -Name prints it, or "FAIL: " and what is wrong */
@@ -344,6 +354,14 @@ public:
 	MmfwGameState &getGameState() override { return _state; }
 	Common::String giveItem(int32 item) override;
 	bool showObject(int32 id, bool show) override;
+	bool addIdleSequence(int32 id) override {
+		_idleList.push_back(id);
+		return findSequence(id) >= 0;
+	}
+	bool removeIdleSequence(int32 id) override;
+	void clearIdleSequences() override { _idleList.clear(); }
+	/** The idle sequences the timer draws from first (+0x124): tag 17's, as ops 17 to 19 change them (WP-167) */
+	const Common::Array<int32> &getIdleSequences() const { return _idleList; }
 	Common::String takeItem(int32 item) override;
 	Common::String showSnackBox() override;
 	Common::String showDiary() override;
@@ -547,6 +565,7 @@ private:
 	uint _fidgetCount = 0;                     // +0x14
 	uint _timeouts = 0;                        // +0x18
 	uint _idleTick = 0;                        // ticks so far, for the log
+	Common::Array<int32> _idleList;            // +0x124, +0x12C: tag 17's, changed by ops 17 to 19 (WP-167)
 	Common::Array<Common::String> _idleTicks;
 	Common::Array<Common::String> _started;
 
