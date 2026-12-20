@@ -4464,6 +4464,10 @@ Common::Error TerraglyphEngine::run() {
 	_inventory = new Inventory(*_currentRoom, *_sound, *_script, _objectIni);
 	_inventory->setRandom(&_randomSource);
 
+	// The self-test's sound runs on its own clock, one tick of samples a
+	// game tick, so its clips end at the same tick on every machine (WP-166).
+	const bool selfTest = debugChannelSet(3, kDebugGraphics) || debugChannelSet(3, kDebugAudio) || debugChannelSet(3, kDebugScript);
+	_sound->setTickClock(selfTest);
 	if (debugChannelSet(3, kDebugGraphics)) {
 		checkAllCels(*_art);
 		checkAllRooms();
@@ -4496,10 +4500,8 @@ Common::Error TerraglyphEngine::run() {
 			&TerraglyphEngine::checkMagnetRooms
 		};
 		for (uint i = 0; i < ARRAYSIZE(checks); i++) {
-			// Each check starts in silence. The checks run in game ticks,
-			// not real time, but a clip a check leaves playing drains at
-			// the audio device's pace, so without this the next check's
-			// first voice line found 0 to 4 streams busy, by wall clock.
+			// Each check starts in silence, so its first voice line finds
+			// no stream busy with a clip the check before left playing.
 			_sound->stop();
 			(this->*checks[i])();
 		}
@@ -4507,6 +4509,7 @@ Common::Error TerraglyphEngine::run() {
 		// a run that logs this line ran every check. Keep it last.
 		debugC(3, kDebugScript, "self-test done");
 	}
+	_sound->setTickClock(false);
 	// The characters' idles draw from the game's random source. The checks
 	// above run without them, as they run without the ghost, but the idle
 	// check, which gives them a source of its own.
@@ -4978,6 +4981,7 @@ bool TerraglyphEngine::tickOnce(Common::String &nextRoom, int &movie) {
 		_roomClass->tick();
 	_music->tick();
 	_sound->tickMusicFade();
+	_sound->tickClock();
 	if (!_requestedRoom.empty()) {
 		nextRoom = _requestedRoom;
 		movie = _requestedMovie;
@@ -6071,6 +6075,7 @@ void TerraglyphEngine::checkAllExits() {
 			while (t < kMaxTicks && !script.getNextRoom(to, movie)) {
 				room.tick();
 				script.tick();
+				_sound->tickClock();
 				t++;
 			}
 			exits++;
@@ -6117,11 +6122,13 @@ void TerraglyphEngine::checkAllClickables() {
 				script.clickClickable(sprites[k]);
 				room.tick();
 				script.tick();
+				_sound->tickClock();
 				const uint32 fired = script.getTick() - 1;
 				uint t = 0;
 				while (t < kMaxTicks && script.isClickablePlaying(sprites[k])) {
 					room.tick();
 					script.tick();
+					_sound->tickClock();
 					t++;
 				}
 				clicks++;
@@ -6153,11 +6160,13 @@ void TerraglyphEngine::checkAllInventory() {
 		Room &room;
 		RoomScript &script;
 		Inventory &inv;
+		Sound &sound;
 		void tick() {
 			room.tick();
 			inv.tickObjects();
 			script.tick();
 			inv.tickGame();
+			sound.tickClock();
 		}
 		void enter(const Common::String &name) {
 			room.load(name);
@@ -6173,7 +6182,7 @@ void TerraglyphEngine::checkAllInventory() {
 			}
 			return -1;
 		}
-	} run = { room, script, inv };
+	} run = { room, script, inv, *_sound };
 
 	// Whether each room shows the toolbar on entry, or its class hides it
 	// (0x407CC0).
@@ -6332,11 +6341,13 @@ void TerraglyphEngine::checkAllHints() {
 		Room &room;
 		RoomScript &script;
 		Inventory &inv;
+		Sound &sound;
 		void tick() {
 			room.tick();
 			inv.tickObjects();
 			script.tick();
 			inv.tickGame();
+			sound.tickClock();
 		}
 		void fresh(const Common::String &name) {
 			inv.reset();
@@ -6353,7 +6364,7 @@ void TerraglyphEngine::checkAllHints() {
 			inv.click(sprite);
 			tick();
 		}
-	} run = { room, script, inv };
+	} run = { room, script, inv, *_sound };
 
 	// The empty snack box, in the first room.
 	run.fresh(_art->getRoomName(0));

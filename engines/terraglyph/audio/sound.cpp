@@ -20,6 +20,7 @@
  */
 
 #include "audio/audiostream.h"
+#include "audio/mixer_intern.h"
 #include "common/debug.h"
 #include "common/md5.h"
 #include "common/stream.h"
@@ -35,13 +36,55 @@ static const Audio::Mixer::SoundType kSoundTypes[] = {
 	Audio::Mixer::kSFXSoundType, Audio::Mixer::kSpeechSoundType, Audio::Mixer::kMusicSoundType
 };
 
-Sound::Sound(Audio::Mixer *mixer) : _mixer(mixer), _last(kSfx) {
+Sound::Sound(Audio::Mixer *mixer) : _mixer(mixer), _deviceMixer(mixer), _last(kSfx) {
 	for (uint f = 0; f < kFileCount; f++)
 		_channels[f].lipSyncFps = 0;
 }
 
 Sound::~Sound() {
 	stop();
+	delete _tickMixer;
+}
+
+// The self-test's mixer: 44,100 Hz over the game's 36 ticks a second
+// (Room::kTicksPerSecond) is 1,225 frames a tick, exactly.
+static const uint kTickRate = 44100;
+static const uint kTicksPerSecond = 36;
+
+void Sound::setTickClock(bool on) {
+	if (on == (_tickMixer != nullptr))
+		return;
+	stop();
+	if (on) {
+		_tickMixer = new Audio::MixerImpl(kTickRate, true);
+		_tickMixer->setReady(true);
+		_mixer = _tickMixer;
+		_ticks = 0;
+	} else {
+		_mixer = _deviceMixer;
+		delete _tickMixer;
+		_tickMixer = nullptr;
+	}
+}
+
+void Sound::tickClock() {
+	if (!_tickMixer)
+		return;
+	// Stereo 16-bit frames, as the mixer was made. A clip that runs out
+	// frees its slot at the next pull, so isSoundHandleActive() reads the
+	// same at the same tick on every run.
+	const uint frames = kTickRate / kTicksPerSecond;
+	_tickBuffer.resize(frames * 2);
+	_tickMixer->mixCallback((byte *)_tickBuffer.data(), frames * 2 * sizeof(int16));
+	_ticks++;
+}
+
+uint32 Sound::elapsedMillis(const Channel &c) const {
+	// The mixer's elapsed time adds the wall-clock time since its last mix
+	// (Channel::getElapsedTime()), so the self-test counts ticks instead.
+	if (_tickMixer)
+		return (_ticks - c.startTick) * 1000 / kTicksPerSecond;
+	return _mixer->getElapsedTime(c.handle).msecs();
 }
 
 bool Sound::open() {
@@ -162,6 +205,7 @@ bool Sound::play(const Common::String &name, bool background) {
 	c.volume = (byte)(MIN<uint>(clip->volume, 100) * Audio::Mixer::kMaxChannelVolume / 100);
 	const byte volume = (byte)(c.volume * getFilePercent(f) / 100);
 	_mixer->playStream(kSoundTypes[f], &c.handle, playable, -1, volume);
+	c.startTick = _ticks;
 	c.name = clip->name;
 	if (!background)
 		_last = f;
@@ -222,7 +266,7 @@ bool Sound::isPlaying() const {
 }
 
 uint32 Sound::getElapsedMillis() const {
-	return _mixer->getElapsedTime(_channels[_last].handle).msecs();
+	return elapsedMillis(_channels[_last]);
 }
 
 const Sound::Channel *Sound::findChannel(const Common::String &name) const {
@@ -327,7 +371,7 @@ int32 Sound::getClipMillis(const Common::String &name) const {
 	// The play cursor over the bytes per second (0x4451F0); the mixer's
 	// elapsed time is the same position.
 	const Channel *c = findChannel(name);
-	return c ? (int32)_mixer->getElapsedTime(c->handle).msecs() : -1;
+	return c ? (int32)elapsedMillis(*c) : -1;
 }
 
 void Sound::applyMusicPercent() {
@@ -342,7 +386,7 @@ bool Sound::getLipShape(const Common::String &name, uint &shape, uint32 *index, 
 	const Channel *c = findChannel(name);
 	if (!c || c->lipSync.empty())
 		return false;
-	const uint32 i = (uint32)((uint64)c->lipSyncFps * _mixer->getElapsedTime(c->handle).msecs() / 1000);
+	const uint32 i = (uint32)((uint64)c->lipSyncFps * elapsedMillis(*c) / 1000);
 	if (i >= c->lipSync.size())
 		return false;
 	shape = c->lipSync[i] & 0x0F;

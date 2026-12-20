@@ -28,6 +28,10 @@
 
 #include "terraglyph/formats/sound_archive.h"
 
+namespace Audio {
+class MixerImpl;
+}
+
 namespace Terraglyph {
 
 /**
@@ -46,6 +50,19 @@ public:
 
 	explicit Sound(Audio::Mixer *mixer);
 	~Sound();
+
+	/**
+	 * The self-test's clock (WP-166). The self-test runs its ticks as fast
+	 * as the machine goes, so on the device's mixer a clip ends after some
+	 * wall-clock time that varies by machine. On, the clips play through a
+	 * mixer of Sound's own, and tickClock() pulls one tick of samples from
+	 * it: a clip ends after its length in ticks, and its elapsed time is
+	 * counted in ticks. Off, they play on the device's mixer. Each switch
+	 * stops every clip.
+	 */
+	void setTickClock(bool on);
+	/** One tick of the self-test's clock; nothing while it is off. */
+	void tickClock();
 
 	/** Open all three files. Returns false, after a warning, if any fails. */
 	bool open();
@@ -142,6 +159,10 @@ public:
 
 private:
 	Audio::Mixer *_mixer;
+	Audio::Mixer *_deviceMixer;              // the one Sound was made with
+	Audio::MixerImpl *_tickMixer = nullptr;  // the self-test's, while its clock is on
+	uint32 _ticks = 0;                       // the self-test's clock
+	Common::Array<int16> _tickBuffer;        // one tick of mixed samples, discarded
 	SoundArchive _archives[kFileCount];
 	struct Channel {
 		Audio::SoundHandle handle;
@@ -151,9 +172,11 @@ private:
 		Common::Array<byte> lipSync;
 		/** False once the same clip plays again: its name finds the new stream. */
 		bool named = true;
+		uint32 startTick = 0;     // the self-test's clock when it started
 	};
 
 	const Channel *findChannel(const Common::String &name) const;
+	uint32 elapsedMillis(const Channel &c) const;
 
 	Channel _channels[kFileCount];
 	File _last;
