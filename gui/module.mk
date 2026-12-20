@@ -7,6 +7,7 @@ MODULE_OBJS := \
 	console.o \
 	debugger.o \
 	dialog.o \
+	diskspace.o \
 	dump-all-dialogs.o \
 	editgamedialog.o \
 	error.o \
@@ -23,6 +24,7 @@ MODULE_OBJS := \
 	options.o \
 	predictivedialog.o \
 	printing-dialog.o \
+	qrcode.o \
 	saveload.o \
 	saveload-dialog.o \
 	shaderbrowser-dialog.o \
