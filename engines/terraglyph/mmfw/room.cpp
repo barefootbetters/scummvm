@@ -551,6 +551,12 @@ Common::String RoomChecker::roomCheck(uint room) {
 			// Ops 13 and 14 (0x437F30), judged over every room that may play it.
 			if (tag(s, r) == 13 || tag(s, r) == 14)
 				_hides.push_back(Hide{ (uint)s, r, room, Common::find(shown.begin(), shown.end(), field(s, r, 2)) != shown.end() });
+			// Ops 17 and 18 (0x438320, 0x438420; WP-167): the ID goes in the
+			// room's idle list, which the timer plays, so it must be in the
+			// sets of every room that may play the sequence.
+			if ((tag(s, r) == 17 || tag(s, r) == 18) && !sets.contains(field(s, r, 2)) && !_seqFaults.contains(s))
+				_seqFaults[s] = Common::String::format("step %u: op %u names sequence %d, which room %u %s's sets don't have", r, tag(s, r),
+				                                       field(s, r, 2), room, _sc.getObject(room).name.c_str());
 		}
 	}
 	return Common::String();
@@ -917,6 +923,53 @@ uint checkClickObjects(const MmfwScripts &sc, const TerraglyphEngine &engine) {
 	return checker.logClicks();
 }
 
+Common::String describeGenericScene(const MmfwScripts &sc, uint index, int &room) {
+	// 0x44DF40 opens the one field as the room's record, for the room base
+	// (0x401CB0, 0x4353C0).
+	room = -1;
+	const MmfwScripts::Object &o = sc.getObject(index);
+	if (sc.getTypeSize(o.type) != 4)
+		return Common::String::format("FAIL: a GenericScene of %u bytes, not 4", sc.getTypeSize(o.type));
+	if (o.records != 1)
+		return Common::String::format("FAIL: %u records, not 1", o.records);
+	const int32 v = s32At(sc.getRecord(index, 0), 0);
+	if (v == 0)
+		return "FAIL: its room is none";
+	const int i = sc.resolveObject(v);
+	if (i < 0)
+		return Common::String::format("FAIL: its room: reference %d doesn't land", v);
+	const Common::String &type = sc.getTypeName(sc.getObject(i).type);
+	if (type != "CommonInteractionScene")
+		return Common::String::format("FAIL: its room: reference %d is object %d, a %s, not a CommonInteractionScene", v, i, type.c_str());
+	room = i;
+	return Common::String::format("room object %d %s", i, sc.getObject(i).name.c_str());
+}
+
+uint checkGenericScenes(const MmfwScripts &sc) {
+	const char *fn = sc.getArchive().getFileName().c_str();
+	bool gen2 = false;
+	for (uint t = 0; t < sc.getTypeCount(); t++)
+		gen2 = gen2 || sc.getTypeName(t) == "MummyApplication" || sc.getTypeName(t) == "BonusApplication";
+	if (!gen2) {
+		debugC(3, kDebugResource, "generic scene check %s: not a Gen 2 application, not checked", fn);
+		return 0;
+	}
+	uint objects = 0, failed = 0;
+	for (uint i = 0; i < sc.getCount(); i++) {
+		const MmfwScripts::Object &o = sc.getObject(i);
+		if (sc.getTypeName(o.type) != "GenericScene")
+			continue;
+		objects++;
+		int room;
+		const Common::String line = describeGenericScene(sc, i, room);
+		if (room < 0)
+			failed++;
+		debugC(3, kDebugResource, "generic scene %s %u %s GenericScene %s", fn, i, o.name.c_str(), line.c_str());
+	}
+	debugC(3, kDebugResource, "generic scene check %s: %u objects, %u failed", fn, objects, failed);
+	return failed;
+}
+
 bool isRoomType(const Common::String &type) {
 	for (uint k = 0; k < ARRAYSIZE(kRoomTypes); k++) {
 		if (type == kRoomTypes[k])
@@ -1121,7 +1174,17 @@ bool MmfwRoom::load(const MmfwScripts &sc, int room, int scene, Common::String &
 		case 4: case 6: case 19: case 20: case 21: case 23:
 			// The arrival's: read by arrive().
 			break;
-		case 5: case 7: case 14: case 15: case 16: case 17: case 18: case 22:
+		case 17: {
+			// The idle timer's first sequences (0x43666B, +0x124), a list ops
+			// 17 to 19 change while the room is open (WP-167).
+			const int s = sc.resolveObject(t.value);
+			if (s < 0 || sc.getTypeSize(sc.getObject(s).type) != 4)
+				break;
+			for (uint k = 0; k < sc.getObject(s).records; k++)
+				_idleList.push_back(s32At(sc.getRecord(s, k), 0));
+			break;
+		}
+		case 5: case 7: case 14: case 15: case 16: case 18: case 22:
 			// The clicks' and the idle timer's (WP-158): read when they run.
 			break;
 		default:
@@ -2539,7 +2602,8 @@ void MmfwRoom::idleTick(uint32 now) {
 		addLines(16);
 		const uint n16 = lineAvatars.size();
 		addLines(14);
-		addSequences(17);
+		// Tag 17's as ops 17 to 19 left them (+0x124, WP-167), then 15's.
+		sequences = _idleList;
 		addSequences(15);
 		int line = -1;
 		if (_timeouts == 0 && n16 > 0) {
@@ -2574,6 +2638,17 @@ void MmfwRoom::idleTick(uint32 now) {
 	const Common::String tick = Common::String::format("idle tick %u: %s", _idleTick, what.c_str());
 	_idleTicks.push_back(tick);
 	debugC(1, kDebugScript, "room %s: %s at %u ms%s%s", _name.c_str(), tick.c_str(), now, busy.empty() ? "" : "; ", busy.c_str());
+}
+
+bool MmfwRoom::removeIdleSequence(int32 id) {
+	// 0x438420: the first equal one out, the rest moved down.
+	for (uint k = 0; k < _idleList.size(); k++) {
+		if (_idleList[k] == id) {
+			_idleList.remove_at(k);
+			return true;
+		}
+	}
+	return false;
 }
 
 Common::Array<Common::String> MmfwRoom::takeIdleTicks() {
@@ -3327,8 +3402,12 @@ Common::String MmfwRoom::clickSnack(int k, uint32 now) {
 	// 0x438120: label 199 (Inferred: from the rest label, as op 2's).
 	goLabel(a, a.restLabel);
 	goLabel(a, kSnackLabel);
-	// The room's +0x48 (0x44DEC0): flag 5; 0x438260: slot 0 less one, the toolbar shut.
-	_state.flags[5] = 1;
+	// The room's +0x48: the Game Center's (0x44DEC0) sets flag 5, then
+	// 0x438260; a GenericScene's is 0x438260 alone (WP-167). 0x438260: slot
+	// 0 less one, the toolbar shut.
+	const bool flag5 = _scene == kGameCenterScene;
+	if (flag5)
+		_state.flags[5] = 1;
 	_state.slots[0] -= 1;
 	const bool shuts = shutToolbar();
 	// The pool, context (4, 3, ...): the rest of it isn't set (Inferred: 0).
@@ -3343,8 +3422,9 @@ Common::String MmfwRoom::clickSnack(int k, uint32 now) {
 			silent.run(*this, now);
 	}
 	backToNormal(now);
-	return who + Common::String::format("label %d; flag 5 set, slot 0 now %u, the toolbar %s; pool (4, 3, -, -, -, -): %s; the normal state, the refresh",
-	                                    kSnackLabel, _state.slots[0], shuts ? "shuts" : "is moving", pool.c_str());
+	return who + Common::String::format("label %d; %s, slot 0 now %u, the toolbar %s; pool (4, 3, -, -, -, -): %s; the normal state, the refresh",
+	                                    kSnackLabel, flag5 ? "flag 5 set" : "flag 5 as it was", _state.slots[0], shuts ? "shuts" : "is moving",
+	                                    pool.c_str());
 }
 
 Common::String MmfwRoom::clickHelp(int k, uint32 now) {

@@ -119,7 +119,8 @@ int32 evaluateStatement(const Common::Array<MmfwTagged> &st, const int32 c[6], c
 const char *MmfwSequencePlayer::getOpName(uint16 op) {
 	static const char *const kNames[] = {
 		"say", "the sound", "label", "the label", "film", "animation", "animation object", "give an item", "take an item", "scene change",
-		"the toolbar", "the next clue", "the Diary", "show", "hide", "music on", "music off", "0x438320", "0x438420", "0x438490",
+		"the toolbar", "the next clue", "the Diary", "show", "hide", "music on", "music off", "idle sequence added", "idle sequence taken out",
+		"idle sequences emptied",
 		"op 20", "0x404410", "op 22", "0x404410", "a list", "0x404410", "a list", "0x404410", "pictures", "slot", "the slot's value", "flag",
 		"the flag's value", "wait for the talking", "wait"
 	};
@@ -320,6 +321,35 @@ void MmfwSequencePlayer::run(MmfwSequenceHost &host, uint32 now) {
 		case 16:
 			log(Common::String::format("op %u, %s", op, getOpName(op)));
 			host.setMusic(op == 15);
+			_step++;
+			break;
+		case 17:
+			// 0x438320: the ID added to the room's idle list (WP-167), checked
+			// or not: an ID the room's sets haven't would play nothing.
+			if (host.addIdleSequence(v)) {
+				log(Common::String::format("op 17, idle sequence %d added", v));
+			} else {
+				log(Common::String::format("op 17, idle sequence %d added, though the room's sets haven't it", v));
+				warning("MMFW: sequence %s, step %u: op 17 adds idle sequence %d, which the room's sets haven't", _name.c_str(), _step, v);
+			}
+			_step++;
+			break;
+		case 18:
+			// 0x438420: the first equal ID taken out. With none the game copies
+			// from index -1 (undefined); no sequence on hand has op 18, so here
+			// it warns and does nothing.
+			if (host.removeIdleSequence(v)) {
+				log(Common::String::format("op 18, idle sequence %d taken out", v));
+			} else {
+				log(Common::String::format("op 18, idle sequence %d isn't in the list: nothing", v));
+				warning("MMFW: sequence %s, step %u: op 18 takes out idle sequence %d, which the room's list hasn't; nothing done", _name.c_str(), _step, v);
+			}
+			_step++;
+			break;
+		case 19:
+			// 0x438490: the count to 0.
+			host.clearIdleSequences();
+			log("op 19, the idle sequences emptied");
 			_step++;
 			break;
 		case 29: {

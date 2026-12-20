@@ -156,6 +156,8 @@ private:
 		kSceneSuspects = 10,
 		kSceneDiary = 11,
 		kSceneGameCenter = 12,
+		kScenePyramidInterior = 16,
+		kSceneServantsChamber = 18,
 		kSceneExitGame = 50
 	};
 	int _scene = 0;
@@ -170,7 +172,8 @@ private:
 	void runSignInCheck(); // the Sign In scene's scripted pass (WP-155)
 	void runLevelScene();
 	void runLevelCheck();  // the Level scene's scripted pass (WP-156)
-	void runGameCenterScene();
+	/** A room scene: the Game Center (12), or a GenericScene's room (WP-167) */
+	void runRoomScene();
 	void runGameCenterCheck(); // the Game Center's scripted pass (WP-157)
 	void runGameCenterClicksCheck(); // and its clicks' (WP-158)
 	void runToolbarCheck(); // and its toolbar's (WP-159)
@@ -179,14 +182,23 @@ private:
 	void runFilmCheck(); // the films' and Escape's (WP-161)
 	void runDiaryScene();
 	void runDiaryCheck(); // the Diary's scripted pass (WP-163)
-	/** The room as runGameCenterScene() last drew it, the Diary's still picture (WP-163) */
+	void runServantsChamberCheck(); // the Servants Chamber's (WP-167)
+	/** The room as runRoomScene() last drew it, the Diary's still picture (WP-163) */
 	Graphics::ManagedSurface _roomFrame;
 	/** Suspect @p suspect accused: a warning, and the main menu with the player and the save as they were (WP-160 D1) */
 	void accuseSuspect(int suspect);
 	/** The Game Center's room, from the application's offset 0 (0x402939), or -1 */
 	int findGameCenterRoom() const;
+	/**
+	 * A built GenericScene's room (WP-167): the application's field for
+	 * @p scene, by the flag its case reads, then the GenericScene's one field.
+	 * -1, with @p why, if the scene isn't one or the objects don't land.
+	 */
+	int findGenericRoom(int scene, Common::String &why) const;
+	/** Whether @p scene is a GenericScene's room the engine builds: 18 (WP-167) */
+	static bool isGenericSceneBuilt(int scene);
 	uint32 _musicResource = 0xFFFFFFFF; // what playGen2Music() started
-	MmfwRoom *_gen2Room = nullptr;      // the room runGameCenterScene() runs, for the console
+	MmfwRoom *_gen2Room = nullptr;      // the room runRoomScene() runs, for the console
 
 	// Gen 2 players, as ScummVM saves named after them (WP-155 D1).
 	MmfwGameState _gameState;    // the signed-in player's, or a new one's
@@ -452,8 +464,13 @@ public:
 
 	/** The Gen 2 scripts' objects, or nullptr if there are none (WP-151) */
 	const MmfwScripts *getScripts() const { return _scripts; }
-	/** The Gen 2 room scene 12 runs, or nullptr (WP-157) */
+	/** The Gen 2 room scene 12, or a GenericScene's, runs, or nullptr (WP-157) */
 	MmfwRoom *getGen2Room() const { return _gen2Room; }
+	/**
+	 * scene_go (WP-167 D1): from the open room, built Gen 2 scene @p scene
+	 * as if arriving from @p from. Returns what is wrong, or "".
+	 */
+	Common::String debugGoScene(int scene, int from);
 	/** The signed-in Gen 2 player's game state, or a new one's (WP-155) */
 	const MmfwGameState &getGen2State() const { return _gameState; }
 

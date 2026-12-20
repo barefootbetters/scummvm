@@ -55,6 +55,8 @@ Console::Console() : GUI::Debugger() {
 	registerCmd("mystery", WRAP_METHOD(Console, Cmd_mystery));
 	registerCmd("seq_play", WRAP_METHOD(Console, Cmd_seqPlay));
 	registerCmd("film_play", WRAP_METHOD(Console, Cmd_filmPlay));
+	registerCmd("scene_go", WRAP_METHOD(Console, Cmd_sceneGo));
+	registerCmd("item_give", WRAP_METHOD(Console, Cmd_itemGive));
 		return;
 	}
 	registerCmd("art_list", WRAP_METHOD(Console, Cmd_artList));
@@ -955,6 +957,47 @@ bool Console::Cmd_seqPlay(int argc, const char **argv) {
 	}
 	debugPrintf("Playing %s (object %d, %u steps) in %s.\n", sc->getObject(index).name.c_str(), index, room->getSequence().getStepCount(),
 	            room->getName().c_str());
+	return false;
+}
+
+// WP-167 D1: the way into a room whose way in isn't built, and an item no
+// built room gives.
+
+bool Console::Cmd_sceneGo(int argc, const char **argv) {
+	if (argc < 2 || argc > 3) {
+		debugPrintf("Usage: scene_go <scene> [<from>]  (from 16 by default)\n");
+		debugPrintf("From the open room, opens a built Gen 2 scene as if arriving from scene <from>: scene_go 18 opens the Servants Chamber,\n");
+		debugPrintf("its room by flag 78, as the Pyramid Interior's exit would.\n");
+		return true;
+	}
+	const int scene = (int)strtol(argv[1], nullptr, 10);
+	const int from = argc == 3 ? (int)strtol(argv[2], nullptr, 10) : 16; // the Pyramid Interior, the room's one way in
+	const Common::String fault = g_engine->debugGoScene(scene, from);
+	if (!fault.empty()) {
+		debugPrintf("scene_go %d: %s\n", scene, fault.c_str());
+		return true;
+	}
+	return false; // the console closes, and the room leaves
+}
+
+bool Console::Cmd_itemGive(int argc, const char **argv) {
+	if (argc != 2) {
+		debugPrintf("Usage: item_give <item>  (a Jinx item number: 2 charcoal, 5 papyrus, 6 the charcoal rubbing, 10 the map)\n");
+		debugPrintf("Gives the item in the open room as a sequence's op 7 does: it goes in the inventory, and the toolbar opens or refreshes.\n");
+		return true;
+	}
+	MmfwRoom *room = g_engine->getGen2Room();
+	if (!room) {
+		debugPrintf("No room is open: item_give works in a room, the Game Center or a built GenericScene's.\n");
+		return true;
+	}
+	const int32 item = (int32)strtol(argv[1], nullptr, 10);
+	if (item < 0 || item >= MmfwRoom::kNoItem) {
+		debugPrintf("Jinx's items are 0 to %d.\n", MmfwRoom::kNoItem - 1);
+		return true;
+	}
+	debugC(1, kDebugScript, "Debug: item_give %d in %s", item, room->getName().c_str());
+	debugPrintf("Item %d in %s: %s\n", item, room->getName().c_str(), room->giveItem(item).c_str());
 	return false;
 }
 

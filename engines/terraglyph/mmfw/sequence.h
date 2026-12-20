@@ -82,6 +82,15 @@ public:
 	virtual Common::String showDiary() = 0;
 	/** Ops 13 and 14 (0x437F30): the still picture, else the animation, with ID @p id shown or hidden. False if the room has neither. */
 	virtual bool showObject(int32 id, bool show) = 0;
+	/**
+	 * The room's idle sequences (+0x124, tag 17's, WP-167). Op 17 (0x438320)
+	 * adds @p id at the end, false if the room's sets haven't it (added all
+	 * the same, as the game does); op 18 (0x438420) takes out the first
+	 * equal to it, false if none is; op 19 (0x438490) empties the list.
+	 */
+	virtual bool addIdleSequence(int32 id) = 0;
+	virtual bool removeIdleSequence(int32 id) = 0;
+	virtual void clearIdleSequences() = 0;
 };
 
 /**
