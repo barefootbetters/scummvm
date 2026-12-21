@@ -98,6 +98,8 @@ private:
 class CloseupRoom : public RoomClass {
 public:
 	explicit CloseupRoom(TerraglyphEngine &engine) : RoomClass(engine) {}
+	/** A close-up: the player's Hotspot Magnet mode carries in (H10). */
+	bool keepsMode() const override { return true; }
 
 	void reset() override;                                                          // 0x411A50
 	void enter(const Common::String &from) override;                                // 0x412020
@@ -148,6 +150,8 @@ private:
 class ArtifactRoom : public RoomClass {
 public:
 	ArtifactRoom(TerraglyphEngine &engine, const Common::String &name) : RoomClass(engine), _name(name) {}
+	/** Played with the pointer (Hotspot Magnet H10; its plan's 6.8). */
+	HotspotMagnet::Mode startMode() const override { return HotspotMagnet::kModeCursor; }
 
 	void reset() override;                                                          // 0x40D900
 	void enter(const Common::String &from) override;                                // 0x40E060

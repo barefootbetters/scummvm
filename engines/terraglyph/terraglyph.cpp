@@ -30,6 +30,7 @@
 #include "terraglyph/formats/mmfw_archive.h"
 #include "terraglyph/graphics/inventory.h"
 #include "terraglyph/graphics/room.h"
+#include "terraglyph/metaengine.h"
 #include "terraglyph/mmfw/anim.h"
 #include "terraglyph/mmfw/film.h"
 #include "terraglyph/mmfw/input.h"
@@ -5371,7 +5372,9 @@ Common::Error TerraglyphEngine::run() {
 			&TerraglyphEngine::checkAllMovies,
 			&TerraglyphEngine::checkDebugTools,
 			&TerraglyphEngine::checkMagnetCore,
-			&TerraglyphEngine::checkMagnetRooms
+			&TerraglyphEngine::checkMagnetRooms,
+			&TerraglyphEngine::checkMagnetAdapter,
+			&TerraglyphEngine::checkMagnetInput
 		};
 		for (uint i = 0; i < ARRAYSIZE(checks); i++) {
 			// Each check starts in silence, so its first voice line finds
@@ -5388,6 +5391,12 @@ Common::Error TerraglyphEngine::run() {
 	// above run without them, as they run without the ghost, but the idle
 	// check, which gives them a source of its own.
 	_script->setIdleRandom(&_randomSource);
+
+	// Hotspot Magnet (WP-162): with Hotspot Assist on, its keymaps are up
+	// (initKeymaps()) and the game starts in Magnet mode.
+	_magnetOn = isHotspotAssistOn(_targetName.c_str());
+	if (_magnetOn)
+		setMagnetMode(HotspotMagnet::kModeMagnet, "the game starts");
 
 	// The game starts in Scooby.ini's WesternStartRoom (Phantom:
 	// MedievalStartRoom), ROOM_Title_Screen by default. A "start_room" key in
@@ -5495,6 +5504,7 @@ Common::Error TerraglyphEngine::run() {
 			}
 			_music->tick();
 			_sound->tickMusicFade();
+			changed = tickMagnet() || changed;
 			changed = changed || _script->isBusy() || _inventory->getState() != Inventory::kStateParked ||
 			          _inventory->isScrappyTalking();
 			if (!_requestedRoom.empty()) {
@@ -5544,6 +5554,9 @@ Common::Error TerraglyphEngine::run() {
 		}
 		if (changed)
 			drawRoom();
+		// ScummVM's show-all display of the targets (Hotspot Magnet 6.5): it
+		// lists them again only when hotspotDirty() says so.
+		drawHotspots();
 
 		if (elapsed - lastLog >= 1000) {
 			lastLog = elapsed - elapsed % 1000;
@@ -5582,6 +5595,10 @@ static Common::String hashSurface(const Graphics::Surface &s) {
 }
 
 bool TerraglyphEngine::handleEvent(const Common::Event &e) {
+	// Hotspot Magnet's actions, from its keymaps (WP-162).
+	if ((e.type == Common::EVENT_CUSTOM_ENGINE_ACTION_START || e.type == Common::EVENT_CUSTOM_ENGINE_ACTION_END) &&
+	    e.customType >= kMagnetActionUp && e.customType <= kMagnetActionOk)
+		return magnetAction((HotspotMagnet::Action)(e.customType - kMagnetActionUp), e.type == Common::EVENT_CUSTOM_ENGINE_ACTION_START);
 	bool changed = false;
 	if (e.type == Common::EVENT_MOUSEMOVE || e.type == Common::EVENT_LBUTTONDOWN)
 		changed = handleMouse(e.type == Common::EVENT_LBUTTONDOWN, e.mouse);
@@ -5695,9 +5712,12 @@ bool TerraglyphEngine::runTestScript() {
 		if (sscanf(step.c_str(), "%15s %d %d", verb, &a, &b) < 1)
 			continue;
 		debugC(1, kDebugInput, "test step %u: %s", _testStep, step.c_str());
-		// The debug tools' verbs, as the debug panel sends them too.
+		// The debug tools' verbs, as the debug panel sends them too, then
+		// Hotspot Magnet's.
 		bool known = false;
-		const bool done = runDebugCommand(step, known);
+		bool done = runDebugCommand(step, known);
+		if (!known)
+			done = runMagnetVerb(step, known);
 		if (known) {
 			if (!done)
 				warning("test step %u refused: %s", _testStep, step.c_str());
@@ -5856,6 +5876,7 @@ bool TerraglyphEngine::tickOnce(Common::String &nextRoom, int &movie) {
 	_music->tick();
 	_sound->tickMusicFade();
 	_sound->tickClock();
+	tickMagnet();
 	if (!_requestedRoom.empty()) {
 		nextRoom = _requestedRoom;
 		movie = _requestedMovie;
@@ -6844,6 +6865,8 @@ bool TerraglyphEngine::showRoom(const Common::String &name) {
 	const Common::String from = _currentRoom ? _currentRoom->getName() : Common::String();
 	if (!_currentRoom)
 		return false;
+	// Hotspot Magnet's hold and pending release end in the room left (6.2).
+	resetMagnetInput("a room change");
 	// The room left hears of it (vtable +0x10, from the room unload 0x435CD0).
 	if (_roomClass)
 		_roomClass->roomLeft();
@@ -6885,6 +6908,9 @@ bool TerraglyphEngine::showRoom(const Common::String &name) {
 	_roomClass = roomClass;
 	if (_roomClass)
 		_roomClass->enter(from);
+	// The room's Hotspot Magnet mode, unless it keeps the player's (H10).
+	if (_magnetOn && !(_roomClass && _roomClass->keepsMode()))
+		setMagnetMode(_roomClass ? _roomClass->startMode() : HotspotMagnet::kModeMagnet, name.c_str());
 	// The load ends with the music coming up to full (0x435DC0 -> 0x434F30),
 	// after the room's entry.
 	if (_sound)

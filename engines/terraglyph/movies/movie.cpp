@@ -31,6 +31,7 @@
 #include "video/bink_decoder.h"
 
 #include "terraglyph/audio/sound.h"
+#include "terraglyph/metaengine.h"
 #include "terraglyph/terraglyph.h"
 
 namespace Terraglyph {
@@ -44,6 +45,9 @@ static Common::Path getMovieName(int id) {
 }
 
 bool TerraglyphEngine::playMovie(int id) {
+	// The loop below drops releases (E40): Hotspot Magnet's hold and pending
+	// release end first (its plan's 6.2).
+	resetMagnetInput("a movie");
 	// 0x42DE10: the first viewing can't be skipped unless Scooby.ini's
 	// AbortMovies is on; later ones can. The title movies (0, 25-28) aren't
 	// in the history: they can be skipped once the title room has set the
@@ -120,6 +124,11 @@ bool TerraglyphEngine::playMovie(int id) {
 			const bool click = e.type == Common::EVENT_LBUTTONDOWN || e.type == Common::EVENT_RBUTTONDOWN;
 			if (e.type == Common::EVENT_MOUSEMOVE)
 				_mousePos = e.mouse;
+			// A Magnet button that comes up during the movie is up after it;
+			// its press ended at the reset, so the end does nothing else.
+			if (_magnetOn && e.type == Common::EVENT_CUSTOM_ENGINE_ACTION_END && e.customType >= kMagnetActionUp &&
+			    e.customType <= kMagnetActionOk)
+				_magnetInput.actionEnd((HotspotMagnet::Action)(e.customType - kMagnetActionUp), _system->getMillis());
 			if (skippable && (key || click))
 				skipped = true;
 		}

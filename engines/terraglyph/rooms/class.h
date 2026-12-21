@@ -28,6 +28,7 @@
 #include "common/str.h"
 
 #include "terraglyph/graphics/room.h"
+#include "terraglyph/hotspot_magnet/input.h"
 #include "terraglyph/rooms/script.h"
 
 namespace Terraglyph {
@@ -107,6 +108,15 @@ public:
 	virtual bool isNavTargetValid(int index) const { return false; }
 	/** The class target under @p p, or -1: 5.5's hover row (H17). */
 	virtual int navTargetAt(const Common::Point &p) const { return -1; }
+	/**
+	 * Hotspot Magnet's mode on entering the room (H10): Magnet, or cursor
+	 * mode for the rooms played with the pointer (its plan's 6.8).
+	 */
+	virtual HotspotMagnet::Mode startMode() const { return HotspotMagnet::kModeMagnet; }
+	/** The room keeps the mode the player was in (a close-up, Big Head; H10). */
+	virtual bool keepsMode() const { return false; }
+	/** OK clicks at the cursor in Magnet mode with no target under it (the corral; H11). */
+	virtual bool clicksWithoutTarget() const { return false; }
 
 	/**
 	 * For the hooks of a class that answers a click on a character (WP-107's

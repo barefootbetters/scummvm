@@ -39,7 +39,34 @@ public:
 	 */
 	bool hasFeature(MetaEngineFeature f) const override;
 
+	/**
+	 * WP-113's terraglyph-default; with Hotspot Assist on for a Gen 1 game,
+	 * Hotspot Magnet's three keymaps instead (its plan's 6.4).
+	 */
 	Common::KeymapArray initKeymaps(const char *target) const override;
 };
+
+namespace Terraglyph {
+
+/** Hotspot Magnet's keymaps (its plan's 6.4). */
+extern const char *const kMagnetOkKeymap;
+extern const char *const kMagnetDirKeymap;
+
+/** Hotspot Magnet's custom engine actions: HotspotMagnet::Action, from 1. */
+enum MagnetEngineAction {
+	kMagnetActionUp = 1,
+	kMagnetActionDown,
+	kMagnetActionLeft,
+	kMagnetActionRight,
+	kMagnetActionOk
+};
+
+/**
+ * Whether @p target runs with Hotspot Assist: its hotspot_assist key true
+ * (a value that isn't a bool is off) and its game Gen 1.
+ */
+bool isHotspotAssistOn(const char *target);
+
+} // End of namespace Terraglyph
 
 #endif // TERRAGLYPH_METAENGINE_H

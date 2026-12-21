@@ -42,6 +42,8 @@ namespace Terraglyph {
 class CorralRoom : public RoomClass, public Room::Actor {
 public:
 	explicit CorralRoom(TerraglyphEngine &engine) : RoomClass(engine) {}
+	/** A press anywhere at the right moment: OK clicks with no target (Hotspot Magnet H11). */
+	bool clicksWithoutTarget() const override { return true; }
 
 	void enter(const Common::String &from) override;                                // 0x41DA80
 	void roomLeft() override;                                                       // 0x41DCE0

@@ -100,6 +100,8 @@ private:
 class BigHeadRoom : public RoomClass {
 public:
 	explicit BigHeadRoom(TerraglyphEngine &engine) : RoomClass(engine) {}
+	/** Big Head: the player's Hotspot Magnet mode carries in (H10). */
+	bool keepsMode() const override { return true; }
 	void enter(const Common::String &from) override;
 	void tick() override;
 	bool skip() override;
