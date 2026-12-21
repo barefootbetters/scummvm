@@ -24,7 +24,6 @@
 // and both bring in <time.h>, which common/forbidden.h would break
 #define FORBIDDEN_SYMBOL_EXCEPTION_time_h
 #include <sys/stat.h>
-#include <sys/statvfs.h>
 #endif
 
 #include "base/version.h"
@@ -39,6 +38,7 @@
 #include "common/translation.h"
 
 #include "gui/about.h"
+#include "gui/diskspace.h"
 #include "gui/browser.h"
 #include "gui/chooser.h"
 #include "gui/dlcsdialog.h"
@@ -49,6 +49,7 @@
 #include "gui/message.h"
 #include "gui/gui-manager.h"
 #include "gui/options.h"
+#include "gui/qrcode.h"
 #ifdef ENABLE_EVENTRECORDER
 #include "gui/onscreendialog.h"
 #include "gui/recorderdialog.h"
@@ -67,6 +68,7 @@
 #include "engines/advancedDetector.h"
 
 #include "graphics/cursorman.h"
+#include "graphics/surface.h"
 #ifdef USE_CLOUD
 #include "backends/cloud/cloudmanager.h"
 #endif
@@ -76,6 +78,12 @@
 #ifdef ANDROID_BACKEND
 #include "backends/platform/android/jni-android.h"
 #include "common/formats/json.h"
+#endif
+#ifdef USE_HTTP
+#include "backends/networking/http/connectionmanager.h"
+#include "backends/networking/http/httpjsonrequest.h"
+#include "common/formats/json.h"
+#include "common/mutex.h"
 #endif
 
 namespace GUI {
@@ -88,14 +96,36 @@ static Common::String packagedAppName() {
 	return ConfMan.get("app_name");
 }
 
-// The version line under the launcher logo. A packaged app leaves it blank:
-// its logo already names it, and its About dialog carries the ScummVM credit
-// and version.
+// A packaged app's version: the config key "app_version" where its
+// packaging sets one, else the ScummVM version it's built on, up to the
+// first character that isn't a digit or a dot ("2026.4.1git..." is 2026.4.1)
+static Common::String packagedAppVersion() {
+	const Common::String set = ConfMan.get("app_version");
+	if (!set.empty())
+		return set;
+	Common::String version(gScummVMVersion);
+	for (uint i = 0; i < version.size(); i++) {
+		if (!Common::isDigit(version[i]) && version[i] != '.') {
+			version = Common::String(version.c_str(), i);
+			break;
+		}
+	}
+	return version;
+}
+
+// The version line under the launcher logo. On a TV a packaged app leaves it
+// blank: its logo already names it, and its About dialog carries the ScummVM
+// credit and version. On a computer it shows the app's own version.
 static Common::U32String launcherVersionLine() {
 	const Common::String appName = packagedAppName();
 	if (appName.empty())
 		return Common::U32String(gScummVMFullVersion);
+#ifdef ANDROID_BACKEND
 	return Common::U32String();
+#else
+	// I18N: The version line of a packaged app built on ScummVM. %s is its version number
+	return Common::U32String::format(_("Version %s"), packagedAppVersion().c_str());
+#endif
 }
 
 // A string that names ScummVM: ScummVM's own when no app name is set, else
@@ -137,6 +167,8 @@ enum {
 	kSearchClearCmd = 'SRCL',
 	kSetGroupMethodCmd = 'GPBY',
 	kHelpCmd = 'HELP',
+	kOpenSiteCmd = 'SITE',
+	kCheckUpdatesCmd = 'CKUP',
 
 	kListSwitchCmd = 'LIST',
 	kGridSwitchCmd = 'GRID',
@@ -1121,6 +1153,108 @@ LauncherDisplayType getRequestedLauncherType() {
 #endif // !DISABLE_LAUNCHERDISPLAY_GRID
 
 #ifndef DISABLE_LAUNCHERDISPLAY_GRID
+#if !defined(ANDROID_BACKEND) && defined(USE_HTTP)
+// Whether a's dotted numbers come before b's ("2026.4.1" before "2026.10");
+// a part that isn't a number ends the comparison
+static bool versionIsOlder(const Common::String &a, const Common::String &b) {
+	const char *pa = a.c_str();
+	const char *pb = b.c_str();
+	while (Common::isDigit(*pa) || Common::isDigit(*pb)) {
+		uint32 na = 0, nb = 0;
+		while (Common::isDigit(*pa))
+			na = na * 10 + (*pa++ - '0');
+		while (Common::isDigit(*pb))
+			nb = nb * 10 + (*pb++ - '0');
+		if (na != nb)
+			return na < nb;
+		if (*pa == '.')
+			++pa;
+		if (*pb == '.')
+			++pb;
+	}
+	return false;
+}
+
+// One look at a packaged app's update file (its config key
+// "app_update_url"): JSON with "version" and the "url" of the page to get it
+// from. The connection manager answers on its own thread, so the answer is
+// kept here for the launcher to show on the GUI's; whichever of the two lets
+// go last deletes it.
+class UpdateCheck {
+public:
+	enum State { kPending, kFound, kFailed };
+
+	UpdateCheck() : _state(kPending), _refs(2) {}
+
+	void start(const Common::String &url) {
+		Networking::HttpJsonRequest *request = new Networking::HttpJsonRequest(
+			new Common::Callback<UpdateCheck, const Networking::JsonResponse &>(this, &UpdateCheck::onJson),
+			new Common::Callback<UpdateCheck, const Networking::ErrorResponse &>(this, &UpdateCheck::onError),
+			url);
+		ConnMan.addRequest(request);
+	}
+
+	State state() {
+		Common::StackLock lock(_mutex);
+		return _state;
+	}
+	const Common::String &latest() const { return _latest; }
+	const Common::String &page() const { return _page; }
+
+	void release() {
+		bool last;
+		{
+			Common::StackLock lock(_mutex);
+			last = --_refs == 0;
+		}
+		if (last)
+			delete this;
+	}
+
+private:
+	Common::Mutex _mutex;
+	State _state;
+	int _refs;
+	Common::String _latest;
+	Common::String _page;
+
+	void finish(State state) {
+		{
+			Common::StackLock lock(_mutex);
+			if (_state != kPending)
+				return;
+			_state = state;
+		}
+		release();
+	}
+
+	void onJson(const Networking::JsonResponse &response) {
+		const Common::JSONValue *json = response.value;
+		if (!json || !json->isObject()) {
+			finish(kFailed);
+			return;
+		}
+		const Common::JSONObject &root = json->asObject();
+		if (!root.contains("version") || !root["version"]->isString()) {
+			finish(kFailed);
+			return;
+		}
+		_latest = root["version"]->asString();
+		if (root.contains("url") && root["url"]->isString())
+			_page = root["url"]->asString();
+		debug(1, "Updates: the update file names version %s", _latest.c_str());
+		finish(kFound);
+	}
+
+	void onError(const Networking::ErrorResponse &error) {
+		debug(1, "Updates: no update file (HTTP %ld)", error.httpResponseCode);
+		finish(kFailed);
+	}
+};
+#elif !defined(ANDROID_BACKEND)
+class UpdateCheck;
+#endif
+
 class LauncherGrid : public LauncherDialog {
 public:
 	LauncherGrid(const Common::String &title);
@@ -1150,10 +1284,30 @@ private:
 	GridWidget       *_grid;
 	SliderWidget     *_gridItemSizeSlider;
 	StaticTextWidget *_gridItemSizeLabel;
-	// On Android: what the library's games take and what's free on the TV,
-	// right of the icons-per-row slider. Placed by reflowLayout, as themes
-	// have no layout for it
+	// What the library's games take and what's free on the TV or computer,
+	// right of the icons-per-row slider: on Android, and in a packaged app
+	// elsewhere. Placed by reflowLayout, as themes have no layout for it
 	StaticTextWidget *_storageLabel = nullptr;
+	// Bytes in each game folder already measured, so listing again is quick
+	Common::HashMap<Common::String, uint64> _folderBytes;
+
+	void updateStorageLabel(const Common::StringArray &paths);
+
+#ifndef ANDROID_BACKEND
+	// A packaged app on a computer: its website (config key "app_site") as a
+	// QR code, top right, that opens the site when clicked, and a Check for
+	// Updates button beside it when it has "app_update_url". Placed by
+	// reflowLayout, as themes have no layout for them
+	PicButtonWidget *_siteCode = nullptr;
+	ButtonWidget *_updatesButton = nullptr;
+	int _siteCodeSide = 0;
+	int _siteCodeDrawn = 0;
+	UpdateCheck *_updateCheck = nullptr;
+
+	void drawSiteCode();
+	void checkForUpdates();
+	void showUpdateResult();
+#endif
 
 	// Test builds on Android (WP-145): the package id behind each entry, in
 	// step with _domains. Set for a Get tile and for a game whose package has
@@ -1175,12 +1329,6 @@ private:
 #endif
 	void installSelectedPackage();
 	void openSelectedListing();
-#ifdef ANDROID_BACKEND
-	// Bytes in each game folder already measured, so listing again is quick
-	Common::HashMap<Common::String, uint64> _folderBytes;
-
-	void updateStorageLabel(const Common::StringArray &paths);
-#endif
 };
 #endif // !DISABLE_LAUNCHERDISPLAY_GRID
 
@@ -1676,6 +1824,11 @@ LauncherGrid::LauncherGrid(const Common::String &title)
 
 LauncherGrid::~LauncherGrid() {
 	_grid->saveClosedGroups(Common::U32String(groupingModes[_groupBy].name));
+#if !defined(ANDROID_BACKEND) && defined(USE_HTTP)
+	// A check still on its way deletes itself when its answer comes
+	if (_updateCheck)
+		_updateCheck->release();
+#endif
 }
 
 void LauncherGrid::groupEntries(const Common::Array<LauncherEntry> &metadata) {
@@ -1830,6 +1983,14 @@ void LauncherGrid::handleCommand(CommandSender *sender, uint32 cmd, uint32 data)
 	case kBuyCmd:
 		openSelectedListing();
 		break;
+#ifndef ANDROID_BACKEND
+	case kOpenSiteCmd:
+		g_system->openUrl(ConfMan.get("app_site"));
+		break;
+	case kCheckUpdatesCmd:
+		checkForUpdates();
+		break;
+#endif
 	case kEditButtonCmd:
 		LauncherDialog::handleCommand(sender, kEditGameCmd, 0);
 		break;
@@ -1933,8 +2094,8 @@ void LauncherGrid::updateListing(int selPos) {
 	addPackageTiles(domainList, gridList, paths);
 	// Games sold on Google Play that aren't in the library: Buy tiles last
 	addStoreTiles(domainList, gridList);
-	updateStorageLabel(paths);
 #endif
+	updateStorageLabel(paths);
 
 	const int oldSel = _grid->getSelected();
 
@@ -2182,6 +2343,13 @@ void LauncherGrid::addGame() {
 
 void LauncherGrid::handleTickle() {
 	LauncherDialog::handleTickle();
+#ifndef ANDROID_BACKEND
+	// The QR code's picture is set once the dialog shows, as a button drops
+	// pictures set while it's hidden
+	if (_siteCode && _siteCodeDrawn != _siteCodeSide)
+		drawSiteCode();
+	showUpdateResult();
+#endif
 #ifdef ANDROID_BACKEND
 	// The package and store lists can change after the library is shown (a
 	// fetch that finishes late, an install); look at them once a second
@@ -2232,36 +2400,128 @@ const Common::Array<bool>& LauncherGrid::getSelectedItems() const {
 
 void LauncherGrid::reflowLayout() {
 	LauncherDialog::reflowLayout();
-	if (!_storageLabel || !_gridItemSizeLabel || !_grid)
+	if (!_gridItemSizeLabel || !_grid)
 		return;
-	// From the slider's number to the library's right edge, on its row
-	const int16 gap = _gridItemSizeLabel->getHeight();
-	const int16 x = _gridItemSizeLabel->getRelX() + _gridItemSizeLabel->getWidth() + gap;
 	const int16 right = _grid->getRelX() + _grid->getWidth();
-	_storageLabel->setPos(x, _gridItemSizeLabel->getRelY());
-	_storageLabel->setSize(MAX<int16>(right - x, 1), _gridItemSizeLabel->getHeight());
-}
-
-#ifdef ANDROID_BACKEND
-// The bytes in a folder's files, through every subfolder
-static uint64 folderBytes(const Common::FSNode &dir, int depth) {
-	Common::FSList list;
-	if (depth > 32 || !dir.getChildren(list, Common::FSNode::kListAll, true))
-		return 0;
-	uint64 total = 0;
-	for (const auto &node : list) {
-		if (node.isDirectory()) {
-			total += folderBytes(node, depth + 1);
-		} else {
-			struct stat st;
-			if (stat(node.getPath().toString(Common::Path::kNativeSeparator).c_str(), &st) == 0)
-				total += (uint64)st.st_size;
-		}
+	if (_storageLabel) {
+		// From the slider's number to the library's right edge, on its row
+		const int16 gap = _gridItemSizeLabel->getHeight();
+		const int16 x = _gridItemSizeLabel->getRelX() + _gridItemSizeLabel->getWidth() + gap;
+		_storageLabel->setPos(x, _gridItemSizeLabel->getRelY());
+		_storageLabel->setSize(MAX<int16>(right - x, 1), _gridItemSizeLabel->getHeight());
 	}
-	return total;
+
+#ifndef ANDROID_BACKEND
+	Widget *help = findWidget(Common::String(_title + ".HelpButton").c_str());
+	if (!_siteCode || !help)
+		return;
+	// The QR code: a square at the library's right edge, from the help
+	// button's top down to just above the library
+	const int16 gap = MAX<int16>(_grid->getRelY() / 16, 4);
+	const int16 top = help->getRelY();
+	const int16 side = MAX<int16>(_grid->getRelY() - gap - top, 16);
+	const int16 codeLeft = right - side;
+	_siteCode->setPos(codeLeft, top);
+	_siteCode->setSize(side, side);
+	_siteCodeSide = side;
+	drawSiteCode();
+
+	// The version line and Check for Updates, right-aligned beside it: the
+	// version on the help button's row, which the logo leaves room for as
+	// it's short, and the button on the search row below, where there's room
+	// for its width
+	const int16 textRight = codeLeft - 2 * gap;
+	StaticTextWidget *ver = (StaticTextWidget *)findWidget(Common::String(_title + ".Version").c_str());
+	if (ver) {
+		const int16 w = MIN<int16>(g_gui.getStringWidth(ver->getLabel()) + gap, MAX<int16>(textRight - _grid->getRelX(), 1));
+		ver->setPos(textRight - w, top + (help->getHeight() - ver->getHeight()) / 2);
+		ver->setSize(w, ver->getHeight());
+		ver->setAlign(Graphics::kTextAlignRight);
+	}
+	Widget *search = findWidget(Common::String(_title + ".Search").c_str());
+	if (_updatesButton && search) {
+		const int16 w = g_gui.getStringWidth(_updatesButton->getLabel()) + 4 * g_gui.getStringWidth(Common::U32String("M"));
+		const int16 h = help->getHeight();
+		_updatesButton->setPos(textRight - w, search->getRelY() + (search->getHeight() - h) / 2);
+		_updatesButton->setSize(w, h);
+	}
+#endif
 }
 
-// Sizes as the TV's own Settings shows them: 1 GB = 1000 MB
+#ifndef ANDROID_BACKEND
+void LauncherGrid::drawSiteCode() {
+	if (!_siteCode || _siteCodeSide <= 0)
+		return;
+	QrCode code(ConfMan.get("app_site"));
+	// A quiet zone of two modules: on a screen that scans as well as four
+	Graphics::Surface *surf = code.render(_siteCodeSide, 2, g_gui.theme()->getPixelFormat());
+	if (!surf)
+		return;
+	_siteCode->setGfx(surf, kPicButtonStateEnabled, false);
+	surf->free();
+	delete surf;
+	// The button keeps no picture while hidden; try again from handleTickle
+	if (isVisible())
+		_siteCodeDrawn = _siteCodeSide;
+	_siteCode->markAsDirty();
+}
+
+void LauncherGrid::checkForUpdates() {
+	const Common::String url = ConfMan.get("app_update_url");
+#ifdef USE_HTTP
+	if (_updateCheck)
+		return;
+	debug(1, "Updates: checking %s", url.c_str());
+	_updateCheck = new UpdateCheck();
+	_updateCheck->start(url);
+	if (_updatesButton) {
+		// I18N: On the Check for Updates button while it looks for a newer version
+		_updatesButton->setLabel(_("Checking..."));
+		_updatesButton->setEnabled(false);
+		g_gui.scheduleTopDialogRedraw();
+	}
+#else
+	// Built without HTTP: the website says what's newest
+	g_system->openUrl(ConfMan.get("app_site"));
+#endif
+}
+
+void LauncherGrid::showUpdateResult() {
+#ifdef USE_HTTP
+	if (!_updateCheck || _updateCheck->state() == UpdateCheck::kPending)
+		return;
+	UpdateCheck *check = _updateCheck;
+	_updateCheck = nullptr;
+	if (_updatesButton) {
+		_updatesButton->setLabel(_("Check for Updates"));
+		_updatesButton->setEnabled(true);
+		g_gui.scheduleTopDialogRedraw();
+	}
+
+	const Common::String installed = packagedAppVersion();
+	if (check->state() == UpdateCheck::kFailed) {
+		MessageDialog alert(_("Couldn't check for updates. Check that this computer is online, then try again."));
+		alert.runModal();
+	} else if (versionIsOlder(installed, check->latest())) {
+		const Common::String page = check->page().empty() ? ConfMan.get("app_site") : check->page();
+		// I18N: %s is the app's name, then the newest version, then the version installed
+		MessageDialog alert(Common::U32String::format(_("A new version of %s is out: %s. You have %s."),
+			packagedAppName().c_str(), check->latest().c_str(), installed.c_str()),
+			// I18N: Opens the web page with a packaged app's newest version
+			_("Get It"), _("Later"));
+		if (alert.runModal() == GUI::kMessageOK)
+			g_system->openUrl(page);
+	} else {
+		// I18N: %s is the version installed
+		MessageDialog alert(Common::U32String::format(_("You have the newest version, %s."), installed.c_str()));
+		alert.runModal();
+	}
+	check->release();
+#endif
+}
+#endif
+
+// Sizes as a TV's Settings shows them: 1 GB = 1000 MB
 static Common::String storageSize(uint64 bytes) {
 	if (bytes >= 1000000000ULL)
 		return Common::String::format("%.1f GB", bytes / 1e9);
@@ -2273,12 +2533,12 @@ void LauncherGrid::updateStorageLabel(const Common::StringArray &paths) {
 		return;
 	// Each game folder once, and not one inside another already counted.
 	// Folders opened through Android's folder picker (/saf/...) can't be
-	// measured with stat() and aren't counted
+	// measured and aren't counted
 	Common::StringArray folders;
 	for (const auto &path : paths) {
 		if (path.empty() || path.hasPrefix("/saf"))
 			continue;
-		Common::String folder = Common::Path::fromConfig(path).toString(Common::Path::kNativeSeparator);
+		Common::String folder = Common::Path::fromConfig(path).toString('/');
 		while (folder.size() > 1 && folder.lastChar() == '/')
 			folder.deleteLastChar();
 		folders.push_back(folder);
@@ -2291,17 +2551,25 @@ void LauncherGrid::updateStorageLabel(const Common::StringArray &paths) {
 			continue;
 		counted = folder;
 		if (!_folderBytes.contains(folder))
-			_folderBytes[folder] = folderBytes(Common::FSNode(Common::Path(folder, '/')), 0);
+			_folderBytes[folder] = folderBytes(Common::Path(folder, '/'));
 		games += _folderBytes[folder];
 	}
 
-	Common::String text = "Games: " + storageSize(games);
-	struct statvfs vfs;
-	if (statvfs(JNI::getScummVMBasePath().c_str(), &vfs) == 0)
-		text += "     Free space: " + storageSize((uint64)vfs.f_bavail * vfs.f_frsize);
-	_storageLabel->setLabel(Common::U32String(text));
-}
+	// Free space where the app keeps its files on a TV; on a computer, on
+	// the drive with the first game, or with the saves when there's none
+#ifdef ANDROID_BACKEND
+	const Common::Path freePath(JNI::getScummVMBasePath(), '/');
+#else
+	const Common::Path freePath = folders.empty() ? ConfMan.getPath("savepath") : Common::Path(folders[0], '/');
 #endif
+	// I18N: Below the game library: what its games take on disk
+	Common::U32String text = Common::U32String::format(_("Games: %s"), storageSize(games).c_str());
+	uint64 free = 0;
+	if (!freePath.empty() && freeDiskBytes(freePath, free))
+		// I18N: Below the game library, after "Games:": the space free on the disk
+		text += Common::U32String("     ") + Common::U32String::format(_("Free space: %s"), storageSize(free).c_str());
+	_storageLabel->setLabel(text);
+}
 
 void LauncherGrid::build() {
 	LauncherDialog::build();
@@ -2313,8 +2581,27 @@ void LauncherGrid::build() {
 	_gridItemSizeSlider->setValue(ConfMan.getInt("grid_items_per_row"));
 	_gridItemSizeLabel = new StaticTextWidget(this, "LauncherGrid.GridItemsPerRowLabel", Common::U32String("  "), Common::U32String(), ThemeEngine::kFontStyleBold, Common::UNK_LANG, false);
 	_gridItemSizeLabel->setValue(ConfMan.getInt("grid_items_per_row"));
-#ifdef ANDROID_BACKEND
-	_storageLabel = new StaticTextWidget(this, 0, 0, 1, 1, Common::U32String(), Graphics::kTextAlignRight);
+#ifndef ANDROID_BACKEND
+	if (!packagedAppName().empty())
+#endif
+		_storageLabel = new StaticTextWidget(this, 0, 0, 1, 1, Common::U32String(), Graphics::kTextAlignRight);
+#ifndef ANDROID_BACKEND
+	if (!packagedAppName().empty() && !ConfMan.get("app_site").empty()) {
+		const Common::String site = ConfMan.get("app_site");
+		Common::String shown = site;
+		if (shown.hasPrefix("https://"))
+			shown = Common::String(shown.c_str() + 8);
+		else if (shown.hasPrefix("http://"))
+			shown = Common::String(shown.c_str() + 7);
+		while (shown.hasSuffix("/"))
+			shown.deleteLastChar();
+		// I18N: Tooltip of the QR code of a packaged app's website. %s is the site's address
+		_siteCode = new PicButtonWidget(this, 0, 0, 1, 1, Common::U32String::format(_("Scan with a phone, or click to open %s"), shown.c_str()), kOpenSiteCmd);
+		_siteCode->setButtonDisplay(false);
+	}
+	if (!packagedAppName().empty() && !ConfMan.get("app_update_url").empty())
+		// I18N: Button in a packaged app built on ScummVM that looks for a newer version of the app
+		_updatesButton = new ButtonWidget(this, 0, 0, 1, 1, _("Check for Updates"), Common::U32String(), kCheckUpdatesCmd);
 #endif
 
 	// Add list with game titles
