@@ -83,6 +83,11 @@ public:
 	/** Ops 13 and 14 (0x437F30): the still picture, else the animation, with ID @p id shown or hidden. False if the room has neither. */
 	virtual bool showObject(int32 id, bool show) = 0;
 	/**
+	 * Op 6 (0x440740, WP-168): the room's AnimationObject with ID @p id
+	 * (0x437D20) sent to @p label (0x4064C0). False if the room has none.
+	 */
+	virtual bool playObjectLabel(int32 id, int32 label) = 0;
+	/**
 	 * The room's idle sequences (+0x124, tag 17's, WP-167). Op 17 (0x438320)
 	 * adds @p id at the end, false if the room's sets haven't it (added all
 	 * the same, as the game does); op 18 (0x438420) takes out the first
@@ -98,9 +103,9 @@ public:
  * until one has to wait. Silent (0x440120's third argument), it skips ops 0,
  * 2, 4, 5, 33 and 34. Ops 7, 13 and 14 run (WP-158); 8, 10 and 12, the
  * items and the toolbar, run (WP-159), and 9 and 11, the scene change and
- * the next clue (WP-160). Ops 6, 17-19 and 21-28 aren't built: each is
- * warned of, by name, and skipped. Escape runs what is left silently
- * (WP-161).
+ * the next clue (WP-160); 17 to 19, the idle sequences (WP-167); 6, an
+ * animation object's label (WP-168). Ops 21-28 aren't built: each is warned
+ * of, by name, and skipped. Escape runs what is left silently (WP-161).
  */
 class MmfwSequencePlayer {
 public:

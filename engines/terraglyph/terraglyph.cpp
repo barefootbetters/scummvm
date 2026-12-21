@@ -394,7 +394,7 @@ bool TerraglyphEngine::isSceneBuilt(int scene) {
 }
 
 bool TerraglyphEngine::isGenericSceneBuilt(int scene) {
-	return scene == kSceneServantsChamber;
+	return scene == kSceneServantsChamber || scene == kSceneTown;
 }
 
 bool TerraglyphEngine::playResource(uint32 resource, Audio::SoundHandle &handle) {
@@ -1662,6 +1662,12 @@ Common::Error TerraglyphEngine::runGen2() {
 			checkGenericScenes(*_scripts);
 		if (debugChannelSet(3, kDebugGraphics))
 			runServantsChamberCheck();
+		// The clickables' chances and the Town's pass (WP-168), after WP-167's
+		// lines so they stay as they were.
+		if (debugChannelSet(3, kDebugResource) && _scripts)
+			checkChances(*_scripts);
+		if (debugChannelSet(3, kDebugGraphics))
+			runTownCheck();
 		debugC(3, kDebugScript, "self-test done");
 		// The self-test ends here, before the window's loop. An error return
 		// would open a dialog, which hangs a headless run, so stop cleanly.
@@ -1682,7 +1688,7 @@ Common::Error TerraglyphEngine::runGen2() {
 		if (!menu.load(*_scripts, *this, summary))
 			return Common::Error(Common::kNoGameDataFoundError, "the main menu, from the scripts");
 	}
-	warning("%s: the Gen 2 game is not playable yet; its main menu, Sign In, Level, Quit, Sound, Suspects and Clues and Diary scenes, the Game Center and the Servants Chamber are shown, and the menu's other buttons go nowhere",
+	warning("%s: the Gen 2 game is not playable yet; its main menu, Sign In, Level, Quit, Sound, Suspects and Clues and Diary scenes, the Game Center, the Servants Chamber and the Town are shown, and the menu's other buttons go nowhere",
 	        getGameId().c_str());
 	CursorMan.showMouse(true);
 	changeScene(kSceneMainMenu);
@@ -2279,13 +2285,15 @@ int TerraglyphEngine::findGameCenterRoom() const {
 int TerraglyphEngine::findGenericRoom(int scene, Common::String &why) const {
 	// The application's switch (0x403D30) builds a GenericScene (0x44DF40)
 	// from one of its fields: scene 18's case (0x402BA3) reads flag 78,
-	// Daphne lost: set, 0x30; clear, 0x2C (WP-167).
+	// Daphne lost: set, 0x30; clear, 0x2C (WP-167). Scene 21's (0x402984)
+	// reads no flag: 0x04, the Town (WP-168).
 	static const struct {
 		int scene;
-		uint flag;
+		int flag; // -1: none
 		uint32 clear, set;
 	} kGeneric[] = {
-		{ kSceneServantsChamber, 78, 0x2C, 0x30 }
+		{ kSceneServantsChamber, 78, 0x2C, 0x30 },
+		{ kSceneTown, -1, 0x04, 0x04 }
 	};
 	const int root = _scripts ? _scripts->getRoot() : -1;
 	if (root < 0 || _scripts->getTypeName(_scripts->getObject(root).type) != "MummyApplication") {
@@ -2295,24 +2303,19 @@ int TerraglyphEngine::findGenericRoom(int scene, Common::String &why) const {
 	for (uint k = 0; k < ARRAYSIZE(kGeneric); k++) {
 		if (kGeneric[k].scene != scene)
 			continue;
-		const bool flag = _gameState.flags[kGeneric[k].flag] != 0;
+		const bool flag = kGeneric[k].flag >= 0 && _gameState.flags[kGeneric[k].flag] != 0;
 		const uint32 offset = flag ? kGeneric[k].set : kGeneric[k].clear;
+		const Common::String by = kGeneric[k].flag >= 0 ? Common::String::format("flag %d is %u", kGeneric[k].flag, flag ? 1 : 0) :
+		                          Common::String("no flag");
 		const int32 v = (int32)READ_LE_UINT32(_scripts->getRecord(root, 0) + offset);
 		const int g = _scripts->resolveObject(v);
 		if (g < 0 || _scripts->getTypeName(_scripts->getObject(g).type) != "GenericScene") {
-			why = Common::String::format("flag %u is %u, and the application's field 0x%02X (%d) isn't a GenericScene", kGeneric[k].flag, flag ? 1 : 0,
-			                             offset, v);
+			why = Common::String::format("%s, and the application's field 0x%02X (%d) isn't a GenericScene", by.c_str(), offset, v);
 			return -1;
 		}
 		int room;
 		const Common::String line = describeGenericScene(*_scripts, g, room);
-		if (room < 0) {
-			why = Common::String::format("flag %u is %u: object %d %s, %s", kGeneric[k].flag, flag ? 1 : 0, g, _scripts->getObject(g).name.c_str(),
-			                             line.c_str());
-			return -1;
-		}
-		why = Common::String::format("flag %u is %u: object %d %s, %s", kGeneric[k].flag, flag ? 1 : 0, g, _scripts->getObject(g).name.c_str(),
-		                             line.c_str());
+		why = Common::String::format("%s: object %d %s, %s", by.c_str(), g, _scripts->getObject(g).name.c_str(), line.c_str());
 		return room;
 	}
 	why = Common::String::format("scene %d isn't a GenericScene the engine builds", scene);
@@ -2337,8 +2340,8 @@ void TerraglyphEngine::runRoomScene() {
 	// SceneGameCenter (WP-157): theGenterCommonInfo as scene 12, its music
 	// and gang, and its arrival. WP-158: its clicks and the idle timer. An
 	// exit's sequence ends in the leave state; WP-160: so does an op 9, or
-	// the toolbar's Suspects and Clues. Scenes 21, 14 and 34 aren't
-	// built, so the room closes, the player is saved, a warning names the
+	// the toolbar's Suspects and Clues. Scenes 14 and 34 aren't built
+	// (21 is, WP-168), so the room closes, the player is saved, a warning names the
 	// scene and the main menu comes back, signed in (D1). Closing the room
 	// sets its mark. WP-161: its films, and Escape, which skips the rest of
 	// the sequence that plays.
@@ -2347,6 +2350,9 @@ void TerraglyphEngine::runRoomScene() {
 	// Scooby Snack rule on its exits and no flag 5 for a snack. Scene 18's
 	// room is picked by flag 78. Its exit to 16, which isn't built, leaves as
 	// the Game Center's do: the main menu, signed in (D2).
+	//
+	// WP-168: scene 21, the Town, the Game Center's exit with no snack gate.
+	// Its exits to 19, 22 and 24, which aren't built, leave the same way (D2).
 	//
 	// The room's clock stops while the engine is paused, as the mixer does:
 	// a film's picture must keep with its sound.
@@ -4052,6 +4058,410 @@ void TerraglyphEngine::runServantsChamberCheck() {
 	finish();
 }
 
+void TerraglyphEngine::runTownCheck() {
+	// The Town with no window (WP-168), after WP-167's pass, on a clock of its
+	// own, 10 ms a tick. A new player at Spooktacular walks from the Game
+	// Center's exit to 21: the first arrival 332 and film 9, the music; each
+	// of the gang; the Pharaoh with the draw at the chance or above, four
+	// times; the chance at each level; the Pharaoh with the draw under it:
+	// 527, the ghost shown and at label 20 (op 6), the gang at 244,
+	// GStownCenter, then the Game Center from 21. The Game Center's exit to
+	// 21 again: one of 334 to 338, and an idle tick that draws a sequence
+	// (after the ghost, which leaves the room); the exit to 12, 345 the first
+	// time, and the Game Center's entrance from 21; the exits to 22, 24 and
+	// 19, each from the Town after 12, then the main menu (D2). The draw is
+	// forced by MmfwRoom::forceNextDraw(), one draw at a time, logged. The
+	// save is read back and every player made is deleted; the save folder
+	// must start empty.
+	const int32 kSeed = 168;
+	const int32 kGhost = 34, kGhostLabel = 20, kScaredLabel = 244;
+	const uint kPharaoh = 0;
+	const uint32 kLevel = 2; // Spooktacular, as Jeff's launch
+	const char *const kTown = "theTownCommonInfo";
+	uint failed = 0, clicks = 0;
+	const auto expect = [&failed](bool ok, const Common::String &what) {
+		if (!ok) {
+			debugC(3, kDebugGraphics, "town pass: FAIL, %s", what.c_str());
+			failed++;
+		}
+	};
+	if (!_scripts) {
+		debugC(3, kDebugGraphics, "town pass: FAIL, no scripts");
+		return;
+	}
+	Common::Array<Gen2Player> players;
+	listGen2Players(players);
+	if (!players.empty()) {
+		debugC(3, kDebugGraphics, "town pass: FAIL, the save folder already holds %u players; the pass needs an empty one", players.size());
+		return;
+	}
+	const bool wasFirst = _firstSignIn;
+	const auto finish = [&]() {
+		listGen2Players(players);
+		for (const Gen2Player &p : players) {
+			debugC(3, kDebugGraphics, "town pass: delete %s, slot %d", p.name.c_str(), p.slot);
+			deletePlayer(p.slot);
+		}
+		_firstSignIn = wasFirst;
+		_gameState.reset();
+		debugC(3, kDebugGraphics, "town pass: closed, %u clicks, %u failed", clicks, failed);
+	};
+
+	uint32 now = 0;
+	Graphics::ManagedSurface frame;
+	const auto screen = [&](const MmfwRoom &room) {
+		room.compose(frame);
+		return hashRgba(frame.rawSurface());
+	};
+	// What the room has done since the last call, logged.
+	bool mouthsRight = true;
+	Common::Array<MmfwRoom::ShownFilm> films;
+	Common::Array<Common::String> ticks, steps;
+	const auto drain = [&](MmfwRoom &room, const char *what) {
+		for (const Common::String &s : room.takeStarted())
+			debugC(3, kDebugGraphics, "town pass: %s: sequence %s started at %u ms", what, s.c_str(), now);
+		for (const Common::String &l : room.getSequence().takeLog()) {
+			steps.push_back(l);
+			debugC(3, kDebugGraphics, "town pass: %s: %s", what, l.c_str());
+		}
+		for (const MmfwRoom::SaidLine &l : room.takeSaidLines()) {
+			const bool same = !l.shown.empty() && l.probe.hasSuffix(" " + l.shown);
+			mouthsRight = mouthsRight && same;
+			debugC(3, kDebugGraphics, "town pass: %s: %s; shown %s, %s", what, l.probe.c_str(), l.shown.c_str(), same ? "the same" : "different");
+		}
+		for (const Common::String &t : room.takeIdleTicks()) {
+			ticks.push_back(t);
+			debugC(3, kDebugGraphics, "town pass: %s: %s at %u ms, screen md5 %s", what, t.c_str(), now, screen(room).c_str());
+		}
+		for (const MmfwRoom::ShownFilm &f : room.takeFilms()) {
+			films.push_back(f);
+			debugC(3, kDebugGraphics, "town pass: %s: %s", what, describeFilm(f).c_str());
+		}
+	};
+	// Run the clock until the room is quiet, or leaves, or its sequence
+	// reaches step @p stop (0: none): each wait with the screen's MD5.
+	const auto run = [&](MmfwRoom &room, const char *what, uint stop) {
+		// The Game Center's first arrival, its films and animations, is the
+		// longest: about 3 minutes.
+		const uint32 kLimit = now + 600 * 1000;
+		uint lastStep = 0xFFFFFFFF;
+		Common::String lastWait;
+		drain(room, what);
+		while ((!room.isQuiet() || room.isToolbarMoving()) && room.getMode() != MmfwRoom::kModeLeave && now < kLimit &&
+		       !(stop && room.getSequence().isRunning() && room.getSequence().getStep() >= stop)) {
+			now += 10;
+			room.update(now);
+			const MmfwSequencePlayer &s = room.getSequence();
+			const Common::String wait = s.isRunning() ? s.getWait() : Common::String();
+			if (!wait.empty() && (s.getStep() != lastStep || wait != lastWait))
+				debugC(3, kDebugGraphics, "town pass: %s: %s, step %u of %u waits for the %s at %u ms, screen md5 %s", what, s.getName().c_str(),
+				       s.getStep(), s.getStepCount(), wait.c_str(), now, screen(room).c_str());
+			lastStep = s.getStep();
+			lastWait = wait;
+			drain(room, what);
+		}
+	};
+	const auto settle = [&](MmfwRoom &room, const char *what) {
+		run(room, what, 0);
+		debugC(3, kDebugGraphics, "town pass: %s: %s at %u ms; music %s; screen md5 %s", what,
+		       room.getMode() == MmfwRoom::kModeLeave ? Common::String::format("leaving for scene %d", room.getLeaveScene()).c_str() :
+		       room.isQuiet() ? "at rest" : ("FAIL, still playing: " + room.describeUnquiet()).c_str(),
+		       now, room.isMusicOn() ? "on" : "off", screen(room).c_str());
+		expect(room.isQuiet() || room.getMode() == MmfwRoom::kModeLeave, Common::String(what) + ": the room didn't come to rest");
+	};
+	// The room of @p scene after @p previous, silent: the Game Center (12)
+	// or the Town (21).
+	const auto open = [&](MmfwRoom &room, int scene, int previous, const char *what) {
+		room.setSilent(true);
+		Common::String why, summary;
+		const int object = scene == kSceneGameCenter ? findGameCenterRoom() : findGenericRoom(scene, why);
+		if (scene != kSceneGameCenter)
+			debugC(3, kDebugGraphics, "town pass: %s: scene %d, %s", what, scene, why.c_str());
+		if (object < 0)
+			warning("%s: scene %d can't be built: %s; back to the main menu", getGameId().c_str(), scene, why.c_str());
+		if (object < 0 || !room.load(*_scripts, object, scene, summary)) {
+			expect(false, Common::String(what) + ": the room isn't built");
+			return false;
+		}
+		_scene = scene;
+		_previousScene = previous;
+		films.clear();
+		const Common::String chose = room.arrive(previous, now);
+		room.seedRandom(kSeed);
+		debugC(3, kDebugGraphics, "town pass: %s at %u ms: %s; after scene %d, %s; music %s; screen md5 %s", what, now, summary.c_str(), previous,
+		       chose.c_str(), room.isMusicOn() ? "on" : "off", screen(room).c_str());
+		return true;
+	};
+	// The region of @p kind whose avatar ID, clickable index or exit scene is @p which.
+	const auto clickOn = [&](MmfwRoom &room, MmfwRoom::Region::Kind kind, int32 which, const char *what) {
+		const Common::Array<MmfwRoom::Region> &regions = room.getRegions();
+		for (uint k = 0; k < regions.size(); k++) {
+			const MmfwRoom::Region &r = regions[k];
+			if (r.kind != kind)
+				continue;
+			const int32 target = kind == MmfwRoom::Region::kAvatar ? room.getAvatar(r.index).id : kind == MmfwRoom::Region::kClickable ? r.index :
+			                     room.getRegionTarget(r);
+			Common::Point p;
+			if (target != which || !room.findPoint(k, p))
+				continue;
+			clicks++;
+			const uint32 cursor = room.getCursorAt(p);
+			const Common::String did = room.click(p, now);
+			debugC(3, kDebugGraphics, "town pass: click %u, %s, at (%d, %d), cursor %u, %u ms: %s", clicks, what, p.x, p.y, cursor, now, did.c_str());
+			return did;
+		}
+		expect(false, Common::String(what) + ": no region to click");
+		return Common::String();
+	};
+	// One film, Mummy.MMF @p member, played to its end.
+	const auto filmIs = [&](uint32 member, const char *what) {
+		const bool one = films.size() == 1 && films[0].name.hasPrefix(Common::String::format("Mummy.MMF %u ", member)) && filmRight(films[0]);
+		expect(one, Common::String::format("%s: Mummy.MMF %u didn't play to its end, alone", what, member));
+		films.clear();
+	};
+	// The Town's exit to @p scene, from a room just opened: @p sequence, the
+	// first time (@p flag), then the leave state.
+	const auto leave = [&](MmfwRoom &room, int scene, int32 sequence, uint flag, const char *what) {
+		const Common::String out = clickOn(room, MmfwRoom::Region::kExit, scene, what);
+		expect(out.contains(Common::String::format("sequence %d", sequence)), Common::String::format("%s didn't play %d", what, sequence));
+		settle(room, what);
+		expect(room.getLeaveScene() == scene && _gameState.flags[flag] == 1, Common::String::format("%s didn't leave for %d with flag %u", what, scene, flag));
+		room.close();
+		saveGen2Player();
+	};
+
+	// 1. A new player: Sign In's Play opens scene 3, and Spooktacular opens
+	// scene 12.
+	_scene = _previousScene = 0;
+	changeScene(kSceneMainMenu);
+	changeScene(kSceneSignIn);
+	MmfwSignInScene signIn;
+	MmfwLevelScene levelScene;
+	Common::String sum;
+	bool made = signIn.load(*_scripts, *this, sum);
+	if (made) {
+		signIn.setPlayers(playerNames(players));
+		_firstSignIn = false;
+		for (const char *c = "townie"; *c; c++) {
+			uint32 id;
+			if (signIn.mapCharacter(*c, id))
+				signIn.edit(id);
+		}
+		const SignInPlay r = playSignIn(signIn, players, false);
+		if (r.next >= 0)
+			changeScene(r.next);
+		made = r.created && _scene == kSceneLevel && levelScene.load(*_scripts, *this, sum);
+	}
+	if (made) {
+		made = chooseLevel(levelScene, kLevel).fault.empty();
+		changeScene(MmfwLevelScene::kNextScene);
+	}
+	debugC(3, kDebugGraphics, "town pass: %s clicks Spooktacular: scene %d, previous %d, slot %d, level %u", _playerName.c_str(), _scene, _previousScene,
+	       _playerSlot, _gameState.slots[MmfwMystery::kSlotLevel]);
+	expect(made && _scene == kSceneGameCenter && _playerSlot >= 0, "a new player's level click didn't open scene 12");
+	if (!made || _playerSlot < 0) {
+		finish();
+		return;
+	}
+	const int slot = _playerSlot;
+
+	// 2. The Game Center, its first arrival; its exit to 21: 65 the first
+	// time (flag 7), and the room leaves for 21, which is built.
+	{
+		MmfwRoom center(*this, _gameState);
+		if (!open(center, kSceneGameCenter, kSceneLevel, "the Game Center")) {
+			finish();
+			return;
+		}
+		settle(center, "the Game Center's arrival");
+		const Common::String to21 = clickOn(center, MmfwRoom::Region::kExit, kSceneTown, "the Game Center's exit to 21");
+		expect(to21.contains("sequence 65"), "the Game Center's first exit to 21 isn't 65");
+		settle(center, "the Game Center's exit to 21");
+		expect(center.getLeaveScene() == kSceneTown && isSceneBuilt(kSceneTown), "the Game Center didn't leave for scene 21, built");
+		center.close();
+		saveGen2Player();
+		debugC(3, kDebugGraphics, "town pass: the Game Center leaves for scene %d, %s", center.getLeaveScene(),
+		       isSceneBuilt(center.getLeaveScene()) ? "built: it opens" : "not built");
+	}
+
+	// 3. The Town after 12: the first arrival, 332 (tag 6), film 9, the music.
+	{
+		MmfwRoom room(*this, _gameState);
+		if (!open(room, kSceneTown, kSceneGameCenter, "the Town")) {
+			finish();
+			return;
+		}
+		expect(room.getName() == kTown && room.getAvatarCount() == 5 && room.getMusic().value == 1139 && room.isMusicOn(),
+		       "the room isn't the Town, with five avatars and Mummy.MMA 1139");
+		expect(room.wasFirstArrival() && room.getArrivalSequence() == 332, "the first arrival isn't 332");
+		settle(room, "the first arrival");
+		filmIs(9, "the first arrival");
+		expect(room.isMusicOn(), "the music isn't on after the first arrival");
+		expect(mouthsRight, "the first arrival's lines didn't show the rule's mouths");
+
+		// 4. Each of the gang: its answer.
+		static const struct {
+			int32 id;
+			const char *name;
+		} kGang[] = { { 1, "Scooby" }, { 2, "Fred" }, { 3, "Daphne" }, { 4, "Shaggy" }, { 5, "Velma" } };
+		for (uint g = 0; g < ARRAYSIZE(kGang); g++) {
+			const Common::String answer = clickOn(room, MmfwRoom::Region::kAvatar, kGang[g].id, kGang[g].name);
+			expect((answer.contains(" says ") || answer.contains("fidgets")) && !answer.contains("sequence"), Common::String(kGang[g].name) + " didn't answer");
+			settle(room, kGang[g].name);
+		}
+
+		// 5. The Pharaoh, the draw at the chance or above: labels 2, 3, 4, 2.
+		const int32 chance = room.getChance();
+		static const int16 kLabels[] = { 2, 3, 4, 2 };
+		for (uint n = 0; n < ARRAYSIZE(kLabels); n++) {
+			const int32 forced = chance + (int32)n * 20 > 100 ? 100 : chance + (int32)n * 20;
+			debugC(3, kDebugGraphics, "town pass: the next draw forced to %d, the chance %d or above", forced, chance);
+			room.forceNextDraw(forced);
+			const Common::String did = clickOn(room, MmfwRoom::Region::kClickable, kPharaoh, "the Pharaoh");
+			expect(did.hasSuffix(Common::String::format("; label %d", kLabels[n])), Common::String::format("the Pharaoh didn't play label %d", kLabels[n]));
+			settle(room, "the Pharaoh");
+		}
+
+		// 6. The chance at each level: 5, 10 and 20.
+		const uint32 level = _gameState.slots[MmfwMystery::kSlotLevel];
+		static const int32 kChances[] = { 5, 10, 20 };
+		for (uint32 l = 0; l < 3; l++) {
+			_gameState.slots[MmfwMystery::kSlotLevel] = l;
+			debugC(3, kDebugGraphics, "town pass: level %u (slot 3): the chance is %d", l, room.getChance());
+			expect(room.getChance() == kChances[l], Common::String::format("the chance at level %u isn't %d", l, kChances[l]));
+		}
+		_gameState.slots[MmfwMystery::kSlotLevel] = level;
+
+		// 7. The Pharaoh, the draw under the chance: 527. Op 6 sends the ghost,
+		// shown by op 13, to label 20; then the gang to 244, GStownCenter, and
+		// op 9 leaves for 12.
+		debugC(3, kDebugGraphics, "town pass: the next draw forced to %d, under the chance %d", chance - 1, chance);
+		room.forceNextDraw(chance - 1);
+		const Common::String ghost = clickOn(room, MmfwRoom::Region::kClickable, kPharaoh, "the Pharaoh, the ghost");
+		expect(ghost.contains("tag 7: sequence 0") && room.getSequence().getName() == "theTownCenterSequenceGhostScared",
+		       "the Pharaoh under the chance didn't play 527");
+		// A label shows once its frame runs: one tick.
+		now += 10;
+		room.update(now);
+		drain(room, "the ghost");
+		debugC(3, kDebugGraphics, "town pass: the ghost: animation %d %s, label %d; screen md5 %s", kGhost, room.isObjectShown(kGhost) ? "shown" : "hidden",
+		       room.getAnimationLabel(kGhost), screen(room).c_str());
+		expect(room.isObjectShown(kGhost) && room.getAnimationLabel(kGhost) == kGhostLabel, "the ghost isn't shown at label 20");
+		// Up to the second wait (step 15, 1,300 ms), the gang's op 2s run.
+		run(room, "the ghost", 16);
+		now += 10;
+		room.update(now);
+		drain(room, "the ghost");
+		Common::String labels;
+		bool allScared = room.getAvatarCount() == 5;
+		for (uint a = 0; a < room.getAvatarCount(); a++) {
+			const int16 l = room.getAvatar(a).player->getLabel();
+			labels += Common::String::format("%s%s %d", a ? ", " : "", room.getAvatar(a).name.c_str(), l);
+			allScared = allScared && l == kScaredLabel;
+		}
+		debugC(3, kDebugGraphics, "town pass: the ghost at step %u: the gang's labels %s; screen md5 %s", room.getSequence().getStep(), labels.c_str(),
+		       screen(room).c_str());
+		expect(allScared, "the gang aren't at label 244");
+		settle(room, "the ghost");
+		bool animation = false;
+		for (const Common::String &l : steps)
+			animation = animation || l.contains("op 5, animation 503 GStownCenter");
+		expect(animation, "527 didn't play GStownCenter");
+		expect(room.getLeaveScene() == kSceneGameCenter && room.isMusicOn(), "527 didn't leave for scene 12 with the music on");
+		room.close();
+		saveGen2Player();
+		steps.clear();
+	}
+
+	// 8. The Game Center after 21; its exit to 21 again; the Town after 12:
+	// one of 334 to 338; an idle tick that draws a sequence.
+	{
+		MmfwRoom center(*this, _gameState);
+		if (open(center, kSceneGameCenter, kSceneTown, "the Game Center after the ghost")) {
+			settle(center, "the Game Center's entrance from 21");
+			expect(clickOn(center, MmfwRoom::Region::kExit, kSceneTown, "the Game Center's exit to 21 again").contains("sequence 6"),
+			       "the Game Center's exit to 21 again played no sequence");
+			settle(center, "the Game Center's exit to 21 again");
+			expect(center.getLeaveScene() == kSceneTown, "the Game Center didn't leave for scene 21 again");
+			center.close();
+			saveGen2Player();
+		}
+	}
+	{
+		MmfwRoom room(*this, _gameState);
+		if (open(room, kSceneTown, kSceneGameCenter, "the Town again")) {
+			const int32 in = room.getArrivalSequence();
+			expect(!room.wasFirstArrival() && in >= 334 && in <= 338, "the Town again isn't one of 334 to 338");
+			settle(room, "the Town again");
+			ticks.clear();
+			const uint32 kLimit = now + 61 * 60 * 1000;
+			Common::String found;
+			while (found.empty() && ticks.size() < 60 && now < kLimit) {
+				now += 10;
+				room.update(now);
+				drain(room, "the idle timer");
+				for (const Common::String &t : ticks) {
+					if (found.empty() && t.contains(": sequence "))
+						found = t;
+				}
+			}
+			expect(!found.empty(), "no idle tick in 60 drew a sequence");
+			settle(room, "the idle timer");
+
+			// 9. The exit to 12: 345 the first time (flag 56); the Game
+			// Center's entrance from 21.
+			leave(room, kSceneGameCenter, 345, 56, "the exit to 12");
+		}
+	}
+	{
+		MmfwRoom center(*this, _gameState);
+		if (open(center, kSceneGameCenter, kSceneTown, "the Game Center from the Town")) {
+			settle(center, "the Game Center's entrance from 21");
+			center.close();
+			saveGen2Player();
+		}
+	}
+
+	// 10. The exits to 22, 24 and 19, each from the Town after 12: 347
+	// (flag 57), 349 (flag 58), and 352 (flag 55) with film 1; each then the
+	// main menu (D2).
+	static const struct {
+		int scene;
+		int32 sequence;
+		uint flag;
+		int film;
+		const char *what;
+	} kExits[] = {
+		{ 22, 347, 57, -1, "the exit to 22" }, { 24, 349, 58, -1, "the exit to 24" }, { 19, 352, 55, 1, "the exit to 19" }
+	};
+	for (uint e = 0; e < ARRAYSIZE(kExits); e++) {
+		MmfwRoom room(*this, _gameState);
+		if (!open(room, kSceneTown, kSceneGameCenter, "the Town for an exit"))
+			continue;
+		settle(room, "the Town's entrance");
+		films.clear();
+		leave(room, kExits[e].scene, kExits[e].sequence, kExits[e].flag, kExits[e].what);
+		if (kExits[e].film >= 0)
+			filmIs(kExits[e].film, kExits[e].what);
+		else
+			expect(films.empty(), Common::String(kExits[e].what) + " played a film");
+		debugC(3, kDebugGraphics, "town pass: D2: scene %d isn't built, so the main menu would come back, %s signed in; the mark for %d is %u",
+		       kExits[e].scene, _playerName.c_str(), kSceneTown, _gameState.marks[kSceneTown]);
+		expect(!isSceneBuilt(kExits[e].scene), Common::String::format("scene %d is built", kExits[e].scene));
+	}
+	expect(mouthsRight, "a line didn't show the rule's mouths");
+
+	// 11. The save read back.
+	MmfwGameState back;
+	const Common::String err = readGen2Save(slot, back);
+	debugC(3, kDebugGraphics, "town pass: the save read back from slot %d: %s; mark %u, level %u, flags 7 %u, 55 %u, 56 %u, 57 %u, 58 %u", slot,
+	       err.empty() ? "read" : err.c_str(), back.marks[kSceneTown], back.slots[MmfwMystery::kSlotLevel], back.flags[7], back.flags[55], back.flags[56],
+	       back.flags[57], back.flags[58]);
+	expect(err.empty() && back.marks[kSceneTown] == 1 && back.slots[MmfwMystery::kSlotLevel] == kLevel && back.flags[7] == 1 && back.flags[55] == 1 &&
+	       back.flags[56] == 1 && back.flags[57] == 1 && back.flags[58] == 1, "the save doesn't keep the Town's mark, the level and the exits' flags");
+	finish();
+}
+
 void TerraglyphEngine::runGameCenterCheck() {
 	// The Game Center with no window (WP-157): a new player's level click
 	// opens scene 12, and the first arrival runs on a clock of its own: each
@@ -4501,7 +4911,10 @@ void TerraglyphEngine::runGameCenterClicksCheck() {
 	expect(room.getLeaveScene() == 21 && _gameState.flags[7] == 1, "the exit to 21 didn't leave for scene 21");
 	room.close();
 	saveGen2Player();
-	debugC(3, kDebugGraphics, "game center clicks: D1: scene 21 isn't built, so the main menu would come back, %s signed in", _playerName.c_str());
+	if (isSceneBuilt(kSceneTown))
+		debugC(3, kDebugGraphics, "game center clicks: D1: scene 21 is built (WP-168), so the Town would open, %s signed in", _playerName.c_str());
+	else
+		debugC(3, kDebugGraphics, "game center clicks: D1: scene 21 isn't built, so the main menu would come back, %s signed in", _playerName.c_str());
 
 	// 8. The save read back: the mark, item 7, flags 7 and 87.
 	MmfwGameState back;
