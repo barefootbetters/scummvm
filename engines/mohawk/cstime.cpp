@@ -482,6 +482,22 @@ void MohawkEngine_CSTime::eventIdle() {
 			}
 			break;
 
+		case kCSTimeEventWait:
+			// The queue waits until the time is up (0x42d21c in the Windows
+			// TIME32.EXE).
+			if (_waiting) {
+				if (_system->getMillis() >= _waitEnd) {
+					_waiting = false;
+					_events.pop_front();
+					processEvent = false;
+				} else {
+					done = true;
+				}
+			} else {
+				advanceQueue = false;
+			}
+			break;
+
 		case kCSTimeEventCharSomeNIS55:
 			// This is like kCSTimeEventCharPlayNIS, only using a different flag variable.
 			if (_processingNIS55) {
@@ -541,6 +557,8 @@ bool MohawkEngine_CSTime::NISIsRunning() {
 void MohawkEngine_CSTime::reset() {
 	_NISRunning = false;
 	_processingNIS55 = false;
+	_waiting = false;
+	_waitEnd = 0;
 	_lastTimeout = 0xffffffff;
 	_processingEvent = false;
 }
@@ -704,8 +722,9 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 		break;
 
 	case kCSTimeEventWait:
-		warning("ignoring wait");
-		// FIXME
+		// param2 is in milliseconds. eventIdle() holds the queue until then.
+		_waitEnd = _system->getMillis() + (int16)event.param2;
+		_waiting = true;
 		break;
 
 	case kCSTimeEventCharSetState:
