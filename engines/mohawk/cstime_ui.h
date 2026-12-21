@@ -260,6 +260,9 @@ public:
 	void clearTextLine();
 	void displayTextLine(Common::String text);
 
+	void fadeDown();
+	void fadeToBlack(bool clearScreen);
+
 	void clearDialogArea();
 	void clearDialogLine(uint line);
 	void displayDialogLine(uint16 id, uint line, byte color = 32);
