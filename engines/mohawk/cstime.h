@@ -187,6 +187,8 @@ private:
 	bool _processingEvent;
 	bool _processingNIS55;
 	bool _NISRunning;
+	bool _waiting;
+	uint32 _waitEnd;
 	uint32 _lastTimeout;
 	void reset();
 
