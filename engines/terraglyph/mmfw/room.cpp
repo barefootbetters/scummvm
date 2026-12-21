@@ -1474,6 +1474,14 @@ void MmfwRoom::playLabel(int32 id, int32 label, uint32 now) {
 	goLabel(a, (int16)label);
 }
 
+bool MmfwRoom::hasAvatarLabel(int32 id, int32 label) const {
+	const int k = findAvatar(id);
+	if (k < 0)
+		return true;
+	const Common::Array<int16> &labels = _avatars[k]->player->getAnimation().getLabels();
+	return Common::find(labels.begin(), labels.end(), (int16)label) != labels.end();
+}
+
 bool MmfwRoom::playFilm(MmfwScripts::Resource film, uint32 now) {
 	// 0x440F30: the room's view hidden (0x430750), and the film in its place.
 	for (const MmfwArchive *a : _engine.getMmfwArchives()) {
@@ -2544,6 +2552,10 @@ Common::String MmfwRoom::giveItem(int32 item) {
 	return joined + "into the items (" + now + ")" + bar;
 }
 
+bool MmfwRoom::hasItemData(int32 item) const {
+	return !_toolbar.built || Common::find(_toolbar.numbers.begin(), _toolbar.numbers.end(), item) != _toolbar.numbers.end();
+}
+
 Common::String MmfwRoom::takeItem(int32 item) {
 	// 0x4020C0: out of the items if held (0x430EC0), then the refresh.
 	Common::Array<uint32> &items = _state.set;
@@ -3011,6 +3023,7 @@ bool MmfwRoom::loadToolbar(int32 value, Common::String &wrong) {
 				wrong = what + "not an InventoryData";
 				return false;
 			}
+			tb.numbers.push_back(s32At(sc.getRecord(o, 0), 0));
 			BarPicture b;
 			if (!loadBarPicture(READ_LE_UINT32(sc.getRecord(o, 0) + 4), Common::Point(), 0, b, bad)) {
 				warning("MMFW: %s, the toolbar's item %s: %s; left out", _name.c_str(), sc.getObject(o).name.c_str(), bad.c_str());

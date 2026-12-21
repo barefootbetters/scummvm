@@ -244,6 +244,11 @@ void MmfwSequencePlayer::run(MmfwSequenceHost &host, uint32 now) {
 			const int32 label = valueAfter(_step, 3);
 			log(Common::String::format("op 2, avatar %d plays label %d", v, label));
 			host.playLabel(v, label, now);
+			// The search (0x406C00) then runs past the last step, and the
+			// animation ends, as in the game (WP-169).
+			if (!host.hasAvatarLabel(v, label))
+				warning("MMFW: sequence %s, step %u: op 2 sends avatar %d to label %d, which its animation hasn't; the animation ends", _name.c_str(), _step, v,
+				        label);
 			_step += 2;
 			break;
 		}
@@ -284,13 +289,24 @@ void MmfwSequencePlayer::run(MmfwSequenceHost &host, uint32 now) {
 			break;
 		}
 		case 7:
-			// 0x401EC0, the room's vtable +0x38 (WP-158).
-			log(Common::String::format("op 7, item %d: %s", v, host.giveItem(v).c_str()));
-			_step++;
-			break;
 		case 8:
-			// 0x4020C0, the room's vtable +0x3C (WP-159).
-			log(Common::String::format("op 8, item %d: %s", v, host.takeItem(v).c_str()));
+			// An item the toolbar's data hasn't (WP-169): the game takes any
+			// number, then reads its picture past the toolbar's list
+			// (0x443E50, undefined). No sequence on hand does; here it warns
+			// and does nothing.
+			if (!host.hasItemData(v)) {
+				log(Common::String::format("op %u, item %d: the toolbar's data hasn't it, nothing", op, v));
+				warning("MMFW: sequence %s, step %u: op %u names item %d, which the toolbar's data hasn't; nothing %s", _name.c_str(), _step, op, v,
+				        op == 7 ? "given" : "taken");
+				_step++;
+				break;
+			}
+			// 0x401EC0, the room's vtable +0x38 (WP-158); 0x4020C0, its +0x3C
+			// (WP-159).
+			if (op == 7)
+				log(Common::String::format("op 7, item %d: %s", v, host.giveItem(v).c_str()));
+			else
+				log(Common::String::format("op 8, item %d: %s", v, host.takeItem(v).c_str()));
 			_step++;
 			break;
 		case 9:

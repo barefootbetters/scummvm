@@ -56,6 +56,8 @@ public:
 	virtual bool say(int32 avatar, MmfwScripts::Resource sound, uint32 now) = 0;
 	/** Op 2: avatar @p avatar plays @p label, after its rest label */
 	virtual void playLabel(int32 avatar, int32 label, uint32 now) = 0;
+	/** Whether avatar @p avatar's animation has a frame with @p label; true if the room hasn't the avatar, which playLabel() warns of (WP-169) */
+	virtual bool hasAvatarLabel(int32 avatar, int32 label) const = 0;
 	/** Op 4: a film in place of the room (WP-161). Returns false, after a warning, if it can't. */
 	virtual bool playFilm(MmfwScripts::Resource film, uint32 now) = 0;
 	virtual bool isFilmPlaying() const = 0;
@@ -72,6 +74,8 @@ public:
 	virtual MmfwGameState &getGameState() = 0;
 	/** Op 7 (0x401EC0): @p item into the game state's items. Returns what it did, as the log gives it. */
 	virtual Common::String giveItem(int32 item) = 0;
+	/** Whether the toolbar's data has @p item (an InventoryData); true if the room has no toolbar (WP-169) */
+	virtual bool hasItemData(int32 item) const = 0;
 	/** Op 8 (0x4020C0): @p item out of the items, if held (WP-159) */
 	virtual Common::String takeItem(int32 item) = 0;
 	/** Op 9 (the application's +0x6C): leave the room for scene @p scene (WP-160) */
