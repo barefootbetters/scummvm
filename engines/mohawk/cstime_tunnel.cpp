@@ -21,6 +21,7 @@
 
 #include "mohawk/cstime_tunnel.h"
 #include "mohawk/cstime.h"
+#include "mohawk/cstime_signin.h"
 #include "mohawk/cstime_view.h"
 #include "mohawk/cursors.h"
 #include "mohawk/resource.h"
@@ -48,7 +49,8 @@ static const uint32 kTunnelFeatureFlags = kFeatureSortStatic | kFeatureNewNoLoop
 static const uint32 kTunnelLineFlags = kTunnelFeatureFlags | kFeatureNewInternalTiming;
 
 CSTimeTunnel::CSTimeTunnel(MohawkEngine_CSTime *vm, uint16 solvedCase) : _vm(vm) {
-	_step = kStepEnter;
+	// From the sign-in screen, the original starts at step 2.
+	_step = solvedCase ? kStepEnter : kStepNextCase;
 	_solvedCase = solvedCase;
 	_case = solvedCase;
 	_answer = kAnswerNone;
@@ -135,9 +137,15 @@ void CSTimeTunnel::runStep() {
 		break;
 
 	case kStepCaseMovie2:
-		// 0x32 goes to the sign-in screen instead if the player's record
-		// shows the game finished, or the sign-in screen asked for it.
-		// Neither exists yet.
+		// 0x32 goes back to the sign-in screen if the player's game is
+		// finished, or the sign-in screen asked for it.
+		// TODO: The sign-in screen asks when a case is replayed from its case
+		// log.
+		if (_vm->getPlayer().rank == kCSTimeRankFinished) {
+			leave();
+			_step = kStepSignIn;
+			break;
+		}
 		// 0x33.
 		playMovie(Common::String::format("chtt%02da3.mov", _solvedCase));
 		_step = kStepAskIntro;
@@ -180,14 +188,13 @@ void CSTimeTunnel::runStep() {
 		break;
 
 	case kStepNextCase:
-		// 0x26: the next case comes from the player's record. Without one,
-		// it's the next after the solved case, as the original's record
-		// moves on (0x453711), which skips case 2: there isn't one.
-		// The original also skips cases solved before.
-		leave();
-		_case = _solvedCase + 1;
-		if (_case == 2)
-			_case = 3;
+		// 0x26: the next case comes from the player's record, which the end
+		// of the case moved on (0x453711).
+		// TODO: Step 3 asks whether to go on with the player's saved game, if
+		// it's of this case.
+		if (_solvedCase)
+			leave();
+		_case = _vm->getPlayer().nextCase;
 		// 0xe to 0x10.
 		enter(23, 1);
 		playAgentLine();
@@ -206,7 +213,7 @@ void CSTimeTunnel::runStep() {
 		// 0x16 picks the next case's briefing, named for the case before it:
 		// case 3's is chtt01b1 (0x36).
 		// TODO: Case 10 also plays chtt09b2.
-		playMovie(Common::String::format("chtt%02db1.mov", _solvedCase));
+		playMovie(Common::String::format("chtt%02db1.mov", getBriefingCase()));
 		_step = kStepNextCaseLine;
 		break;
 
@@ -224,6 +231,7 @@ void CSTimeTunnel::runStep() {
 		_step = kStepDone;
 		break;
 
+	case kStepSignIn:
 	case kStepDone:
 		break;
 	}
@@ -287,6 +295,11 @@ void CSTimeTunnel::leave() {
 
 uint16 CSTimeTunnel::getCaseBaseId() const {
 	return kTunnelBaseId + _case * 100;
+}
+
+uint16 CSTimeTunnel::getBriefingCase() const {
+	// A briefing is named for the case before it. There's no case 2.
+	return (_case == 3) ? 1 : _case - 1;
 }
 
 void CSTimeTunnel::setPalette(uint16 id) {
