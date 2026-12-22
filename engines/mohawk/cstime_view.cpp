@@ -23,8 +23,10 @@
 #include "mohawk/cstime_ui.h"
 #include "mohawk/cstime_view.h"
 #include "mohawk/resource.h"
+#include "mohawk/sound.h"
 #include "mohawk/cursors.h"
 
+#include "common/debug.h"
 #include "common/events.h"
 #include "common/system.h"
 #include "common/textconsole.h"
@@ -219,6 +221,81 @@ void CSTimeView::dragFeature(NewFeature *feature, Common::Point pos, uint mode, 
 		(_currentModule->*(feature->_pickupProc))(feature, pos, flags, rect);
 }
 
+void CSTimeView::removeFeature(Feature *feature, bool free) {
+	// The original stops a feature's sounds when it takes the feature away,
+	// but not when it only moves it (to drag it).
+	if (free)
+		stopFeatureSounds(feature->_id);
+	View::removeFeature(feature, free);
+}
+
+void CSTimeView::playFeatureSound(Feature *feature, uint16 soundId, uint16 syncChannel) {
+	// As in the original, a sound on sync channel 1 plays on the feature's
+	// own sound channel (its id), and any other on its id with the top bit
+	// set. A sound stops the same sound and any other on its channel, except
+	// on channel 2.
+	uint16 channel = feature->_id;
+	if (syncChannel != 1)
+		channel |= 0x8000;
+
+	for (uint i = 0; i < _featureSounds.size();) {
+		FeatureSound &sound = _featureSounds[i];
+		if (!_vm->_mixer->isSoundHandleActive(sound.handle) || sound.soundId == soundId || (channel != 2 && sound.channel == channel))
+			stopFeatureSound(i);
+		else
+			i++;
+	}
+
+	Audio::SoundHandle *handle = _timeVm->_sound->playSound(soundId);
+	if (!handle)
+		return;
+
+	FeatureSound sound;
+	sound.handle = *handle;
+	sound.soundId = soundId;
+	sound.channel = channel;
+	// A feature that disables itself at its end doesn't wait for its sounds.
+	sound.sync = !(feature->_flags & kFeatureDisableOnEnd);
+	if (sound.sync && syncChannel != 1 && syncChannel != 2) {
+		warning("feature %d plays sound %d on sync channel %d", feature->_id, soundId, syncChannel);
+		sound.sync = false;
+	}
+	_featureSounds.push_back(sound);
+	debug(1, "feature %d (script %d) plays sound %d on sync channel %d", feature->_id, feature->_scrbId, soundId, syncChannel);
+}
+
+void CSTimeView::stopFeatureSound(uint index) {
+	_vm->_mixer->stopHandle(_featureSounds[index].handle);
+	_featureSounds.remove_at(index);
+}
+
+void CSTimeView::stopFeatureSounds(uint16 featureId) {
+	for (uint i = 0; i < _featureSounds.size();) {
+		if ((_featureSounds[i].channel & 0x7fff) == featureId)
+			stopFeatureSound(i);
+		else
+			i++;
+	}
+}
+
+bool CSTimeView::featureSoundsDone(Feature *feature) {
+	for (uint i = 0; i < _featureSounds.size(); i++) {
+		const FeatureSound &sound = _featureSounds[i];
+		if (sound.sync && (sound.channel & 0x7fff) == feature->_id && _vm->_mixer->isSoundHandleActive(sound.handle))
+			return false;
+	}
+	return true;
+}
+
+void CSTimeView::setFeaturePalette(Feature *feature, uint16 paletteId) {
+	// The palettes are numbered from the feature's group, as the original's.
+	uint16 id = getCompoundSHAPId(feature->_data.compoundSHAPIndex) - 1 + paletteId;
+	debug(1, "feature %d (script %d) sets palette %d", feature->_id, feature->_scrbId, id);
+	Common::SeekableReadStream *stream = _vm->getResource(ID_TPAL, id);
+	setColors(stream);
+	delete stream;
+}
+
 void CSTimeView::finishDraw() {
 	// Debug: Show hotspot rects
 	MohawkEngine_CSTime *vm = (MohawkEngine_CSTime *)_vm;
@@ -240,7 +317,11 @@ void CSTimeModule::defaultMoveProc(Feature *feature) {
 		return;
 
 	if (feature->_needsReset) {
+		// A reset stops the feature's sounds and starts its clock now, so a
+		// feature on its own clock doesn't race to catch up.
+		_vm->getView()->stopFeatureSounds(feature->_id);
 		feature->resetFeatureScript(1, feature->_scrbId);
+		feature->_nextTime = _vm->getView()->_lastIdleTime;
 		if ((feature->_flags & kFeatureNewDisable) || (feature->_flags & kFeatureNewDisableOnReset)) {
 			feature->_data.enabled = 0;
 		}
@@ -266,9 +347,9 @@ void CSTimeModule::defaultMoveProc(Feature *feature) {
 		}
 		if (feature->_done) {
 			if (feature->_flags & kFeatureNewNoLoop) {
-				// FIXME: sync channel reset
-				uint16 unknown184 = 1, unknown186 = 1; // FIXME: XXX
-				if (feature->_flags & kFeatureDisableOnEnd || (unknown184 != 0 && unknown186 != 0)) { // FIXME: XXX
+				// Unless it disables itself at its end, the feature ends
+				// only when its sounds have.
+				if ((feature->_flags & kFeatureDisableOnEnd) || _vm->getView()->featureSoundsDone(feature)) {
 					feature->_data.enabled = 0;
 					if (feature->_doneProc) {
 						(this->*(feature->_doneProc))(feature); // TODO: with -2
@@ -292,6 +373,7 @@ void CSTimeModule::defaultMoveProc(Feature *feature) {
 
 	bool setBitmap = false;
 	uint bitmapId = 0;
+	uint16 paletteId = 0;
 	bool done = false;
 	while (!done) {
 		byte opcode = ourSCRB->readByte();
@@ -319,17 +401,22 @@ void CSTimeModule::defaultMoveProc(Feature *feature) {
 
 		case 3:
 			{
+			// A sound: its id is the script's base id plus this one.
 			int32 pos = ourSCRB->pos();
 			ourSCRB->seek(2);
-			uint16 base = ourSCRB->readUint16BE();
+			uint16 soundId = ourSCRB->readUint16BE();
 			ourSCRB->seek(pos);
-			base += ourSCRB->readUint16BE();
-			if (base) {
-				// FIXME: sound?
+			soundId += ourSCRB->readUint16BE();
+			uint16 syncChannel = ourSCRB->readUint16BE();
+			ourSCRB->skip(size - 6);
+			if (soundId) {
+				// Loading the sound moves the archive's stream, which the
+				// script reads from too.
+				pos = ourSCRB->pos();
+				_vm->getView()->playFeatureSound(feature, soundId, syncChannel);
+				ourSCRB->seek(pos);
 			}
-			ourSCRB->skip(size - 4);
 			}
-			warning("saw feature opcode 0x3 (size %d)", size);
 			break;
 
 		case 4:
@@ -352,9 +439,9 @@ void CSTimeModule::defaultMoveProc(Feature *feature) {
 			break;
 
 		case 0xf:
-			// FIXME
-			ourSCRB->skip(size - 2);
-			warning("ignoring feature opcode 0xf (size %d)", size);
+			// A palette, set once the frame is.
+			paletteId = ourSCRB->readUint16BE();
+			ourSCRB->skip(size - 4);
 			break;
 
 		case 0x10:
@@ -381,12 +468,15 @@ void CSTimeModule::defaultMoveProc(Feature *feature) {
 	feature->_data.currOffset = ourSCRB->pos();
 	if (!setBitmap) {
 		// TODO: set fail flag
+		if (paletteId)
+			warning("feature %d (script %d) sets palette %d with no frame", feature->_id, feature->_scrbId, paletteId);
 		return;
 	}
 	if (feature->_frameProc) {
 		(this->*(feature->_frameProc))(feature);
 	}
-	// TODO: set palette if needed
+	if (paletteId)
+		_vm->getView()->setFeaturePalette(feature, paletteId);
 
 	// TODO: adjust for regs if needed
 	Common::Array<int16> regsX, regsY;

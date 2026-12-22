@@ -25,6 +25,9 @@
 #include "mohawk/cstime.h"
 #include "mohawk/view.h"
 
+#include "audio/mixer.h"
+#include "common/array.h"
+
 namespace Mohawk {
 
 class CSTimeModule : public Module {
@@ -82,10 +85,28 @@ public:
 
 	void dragFeature(NewFeature *feature, Common::Point pos, uint mode, uint32 flags, Common::Rect *rect);
 
+	void removeFeature(Feature *feature, bool free) override;
+
+	// Sounds started by features' scripts.
+	void playFeatureSound(Feature *feature, uint16 soundId, uint16 syncChannel);
+	void stopFeatureSounds(uint16 featureId);
+	bool featureSoundsDone(Feature *feature);
+
+	void setFeaturePalette(Feature *feature, uint16 paletteId);
+
 protected:
 	MohawkEngine_CSTime *_timeVm;
 
 	uint16 _bitmapCursorId;
+
+	struct FeatureSound {
+		Audio::SoundHandle handle;
+		uint16 soundId;
+		uint16 channel;
+		bool sync;
+	};
+	Common::Array<FeatureSound> _featureSounds;
+	void stopFeatureSound(uint index);
 
 	uint16 _SCRBGroupResources[14];
 	void removeObjectsUsingBaseId(uint16 baseId);
