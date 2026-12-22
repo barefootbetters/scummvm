@@ -874,6 +874,12 @@ void CSTimeScene::installGroup() {
 	}
 }
 
+void CSTimeScene::installPalette() {
+	Common::SeekableReadStream *stream = _vm->getResource(ID_TPAL, getSceneId());
+	_vm->getView()->setColors(stream);
+	delete stream;
+}
+
 void CSTimeScene::buildScene() {
 	uint16 resourceId = getSceneId();
 

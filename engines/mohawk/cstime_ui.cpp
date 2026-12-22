@@ -31,6 +31,7 @@
 #include "common/system.h"
 #include "common/textconsole.h"
 #include "graphics/fontman.h"
+#include "graphics/paletteman.h"
 #include "graphics/surface.h"
 
 namespace Mohawk {
@@ -674,6 +675,29 @@ void CSTimeInterface::clearTextLine() {
 
 void CSTimeInterface::displayTextLine(Common::String text) {
 	_rolloverText = text;
+}
+
+static void blackOutPalette(uint start, uint end) {
+	byte black[256 * 3];
+	memset(black, 0, sizeof(black));
+	g_system->getPaletteManager()->setPalette(black, start, end - start + 1);
+}
+
+void CSTimeInterface::fadeDown() {
+	// The original sets these entries at once, without stepping (0x433c98 in
+	// the Windows TIME32.EXE). They're the scene's, so the interface stays lit.
+	blackOutPalette(0x40, 0xf0);
+	if (_vm->getCase() && _vm->getCase()->getId() == 5)
+		blackOutPalette(0x34, 0x3f);
+}
+
+void CSTimeInterface::fadeToBlack(bool clearScreen) {
+	// All but the ten entries at either end, which Windows keeps
+	// (0x43541e in the Windows TIME32.EXE).
+	blackOutPalette(0x0a, 0xf5);
+	if (clearScreen)
+		_vm->_system->fillScreen(0);
+	_vm->_system->updateScreen();
 }
 
 void CSTimeInterface::clearDialogArea() {

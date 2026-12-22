@@ -283,7 +283,7 @@ void MohawkEngine_CSTime::pauseEngineIntern(bool pause) {
 void MohawkEngine_CSTime::initCase() {
 	_interface->install();
 	_interface->cursorInstall();
-	// TODO: _interface->paletteOff(true);
+	_interface->fadeToBlack(true);
 	_interface->cursorActivate(true);
 	_interface->cursorSetShape(1, false);
 	for (uint i = 0; i < 19; i++)
@@ -310,6 +310,9 @@ void MohawkEngine_CSTime::nextScene() {
 
 	_interface->draw();
 	scene->buildScene();
+	// Building the scene loaded its palette. The screen stays black until
+	// kCSTimeEventInitScene installs it, as in the original.
+	_interface->fadeDown();
 	scene->setupAmbientAnims();
 	_interface->cursorSetShape(1, false);
 
@@ -329,7 +332,7 @@ void MohawkEngine_CSTime::endCase() {
 	// The original (app state 0x19 at 0x450db5 in the Windows TIME32.EXE)
 	// fades to black here, marks the case as solved in the player's record
 	// and saves it, tears the case down and shows the time tunnel.
-	// TODO: fade to black
+	_interface->fadeToBlack(true);
 	// TODO: mark the case as solved and save the player's record
 	uint16 caseId = _case->getId();
 	_events.clear();
@@ -482,6 +485,22 @@ void MohawkEngine_CSTime::eventIdle() {
 			}
 			break;
 
+		case kCSTimeEventWait:
+			// The queue waits until the time is up (0x42d21c in the Windows
+			// TIME32.EXE).
+			if (_waiting) {
+				if (_system->getMillis() >= _waitEnd) {
+					_waiting = false;
+					_events.pop_front();
+					processEvent = false;
+				} else {
+					done = true;
+				}
+			} else {
+				advanceQueue = false;
+			}
+			break;
+
 		case kCSTimeEventCharSomeNIS55:
 			// This is like kCSTimeEventCharPlayNIS, only using a different flag variable.
 			if (_processingNIS55) {
@@ -541,6 +560,8 @@ bool MohawkEngine_CSTime::NISIsRunning() {
 void MohawkEngine_CSTime::reset() {
 	_NISRunning = false;
 	_processingNIS55 = false;
+	_waiting = false;
+	_waitEnd = 0;
 	_lastTimeout = 0xffffffff;
 	_processingEvent = false;
 }
@@ -575,7 +596,7 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 		if (_case->getCurrConversation()->getState() != (uint)~0)
 			_case->getCurrConversation()->end(false);
 		_interface->clearTextLine();
-		// TODO: _interface->fadeDown();
+		_interface->fadeDown();
 		_interface->cursorSetShape(1);
 		// TODO: swap cursor
 		// TODO: unloadPreloadedSounds?
@@ -704,8 +725,9 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 		break;
 
 	case kCSTimeEventWait:
-		warning("ignoring wait");
-		// FIXME
+		// param2 is in milliseconds. eventIdle() holds the queue until then.
+		_waitEnd = _system->getMillis() + (int16)event.param2;
+		_waiting = true;
 		break;
 
 	case kCSTimeEventCharSetState:
@@ -752,6 +774,10 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 		}
 		break;
 
+	case kCSTimeEventFadeDown:
+		_interface->fadeDown();
+		break;
+
 	case kCSTimeEventEndOfCase:
 		// param1 is the character and param2 its NIS, as for kCSTimeEventCharPlayNIS.
 		// eventIdle() ends the case once the NIS is done.
@@ -763,7 +789,9 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 	case kCSTimeEventInitScene:
 		_interface->displayTextLine("");
 
-		// FIXME: install palette
+		// This ends the scene change's fade.
+		_case->getCurrScene()->installPalette();
+		// TODO: In case 5, the original also installs palettes 9000 + n here.
 
 		// FIXME: swapCursor(true)
 		break;
