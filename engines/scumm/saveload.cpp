@@ -103,12 +103,16 @@ bool ScummEngine::openGameSaveLoadScreen(bool save) {
 	// Classics CL-003: the in-game menu's Save and Load are off for HE games
 	// (see below), and the game's own screens open on S and L, which a TV
 	// remote can't send. The menu's buttons send those keys instead. Only for
-	// the games whose keys have been checked: Putt-Putt Saves the Zoo, and
-	// (CL-008) the HE 80 Freddi Fish 2, the edition that was run.
+	// the games whose keys have been checked: Putt-Putt Saves the Zoo, and the
+	// editions of Freddi Fish 1 to 4 that were run. Freddi Fish 5 has no such
+	// keys: its screens open from the computer icon in the lower left corner.
 	if (_game.heversion < 62)
 		return false;
 	const bool checked = _game.id == GID_PUTTZOO ||
-		(!strcmp(_game.gameid, "freddi2") && _game.heversion == 80);
+		(!strcmp(_game.gameid, "freddi") && _game.heversion == 90) ||
+		(!strcmp(_game.gameid, "freddi2") && _game.heversion == 80) ||
+		(!strcmp(_game.gameid, "freddi3") && _game.heversion == 90) ||
+		(!strcmp(_game.gameid, "freddi4") && _game.heversion == 98);
 	if (!checked)
 		return false;
 
