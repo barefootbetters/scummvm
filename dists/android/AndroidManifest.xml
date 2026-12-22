@@ -37,12 +37,12 @@
 	<uses-feature
 		android:name="android.hardware.wifi"
 		android:required="false" />
-	<!-- Classics: the app is for TVs only (WP-084 D8), so Google Play offers
-		it to Android TV and Google TV devices and not to phones or tablets.
-		Upstream has required="false". -->
+	<!-- Classics: not required, as upstream has it, so Google Play offers the
+		app to phones too. With "true", a phone's Play Store refuses the app
+		and a tester can't send it from the phone to the TV. -->
 	<uses-feature
 		android:name="android.software.leanback"
-		android:required="true" />
+		android:required="false" />
 	<uses-feature
 		android:name="android.software.app_widgets"
 		android:required="false" />
