@@ -104,15 +104,20 @@ bool ScummEngine::openGameSaveLoadScreen(bool save) {
 	// (see below), and the game's own screens open on S and L, which a TV
 	// remote can't send. The menu's buttons send those keys instead. Only for
 	// the games whose keys have been checked: Putt-Putt Saves the Zoo, and the
-	// editions of Freddi Fish 1 to 4 that were run. Freddi Fish 5 has no such
-	// keys: its screens open from the computer icon in the lower left corner.
+	// editions of Freddi Fish 1 to 4 and of Putt-Putt's Parade, Moon and Time
+	// that were run. Freddi Fish 5 has no such keys (its screens open from the
+	// computer icon in the lower left corner), and nor do Putt-Putt's Race and
+	// Circus. Time's game id is "PuttTime" when it's detected by its MD5.
 	if (_game.heversion < 62)
 		return false;
 	const bool checked = _game.id == GID_PUTTZOO ||
 		(!strcmp(_game.gameid, "freddi") && _game.heversion == 90) ||
 		(!strcmp(_game.gameid, "freddi2") && _game.heversion == 80) ||
 		(!strcmp(_game.gameid, "freddi3") && _game.heversion == 90) ||
-		(!strcmp(_game.gameid, "freddi4") && _game.heversion == 98);
+		(!strcmp(_game.gameid, "freddi4") && _game.heversion == 98) ||
+		(!strcmp(_game.gameid, "puttputt") && _game.heversion == 70) ||
+		(!strcmp(_game.gameid, "puttmoon") && _game.heversion == 70) ||
+		(!scumm_stricmp(_game.gameid, "putttime") && _game.heversion == 85);
 	if (!checked)
 		return false;
 
