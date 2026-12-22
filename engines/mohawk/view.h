@@ -219,7 +219,7 @@ public:
 
 	Feature *getFeaturePtr(uint16 id);
 	uint16 getNewFeatureId();
-	void removeFeature(Feature *feature, bool free);
+	virtual void removeFeature(Feature *feature, bool free);
 	void insertUnderCursor(Feature *feature);
 	Feature *pointOnFeature(bool topdown, uint32 flags, Common::Point pos);
 	void sortView();
