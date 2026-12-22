@@ -40,12 +40,17 @@ class MohawkEngine_CSTime;
  */
 class CSTimeTunnel {
 public:
+	// With no solved case, it takes the player into their next case, as after
+	// the sign-in screen.
 	CSTimeTunnel(MohawkEngine_CSTime *vm, uint16 solvedCase);
 	~CSTimeTunnel();
 
 	void idle();
 	void mouseDown(const Common::Point &pos);
 	void keyDown(const Common::KeyState &kbd);
+
+	// The player's game is over: back to the sign-in screen.
+	bool isBackToSignIn() const { return _step == kStepSignIn; }
 
 private:
 	enum Step {
@@ -64,6 +69,7 @@ private:
 		kStepBriefing,
 		kStepNextCaseLine,
 		kStepNoNextCase,
+		kStepSignIn,
 		kStepDone
 	};
 
@@ -93,6 +99,7 @@ private:
 	void enter(uint size, uint caseSize);
 	void leave();
 	uint16 getCaseBaseId() const;
+	uint16 getBriefingCase() const;
 	void setPalette(uint16 id);
 	void playFeature(uint16 id, uint32 flags);
 	void playAgentLine();

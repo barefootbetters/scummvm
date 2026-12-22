@@ -25,6 +25,7 @@
 #include "mohawk/mohawk.h"
 #include "mohawk/console.h"
 #include "mohawk/cstime_graphics.h"
+#include "mohawk/cstime_signin.h"
 
 #include "common/random.h"
 #include "common/list.h"
@@ -33,6 +34,7 @@ namespace Mohawk {
 
 class CSTimeCase;
 class CSTimeInterface;
+class CSTimeSignIn;
 class CSTimeTunnel;
 class CSTimeView;
 class VideoManager;
@@ -122,6 +124,7 @@ struct CSTimeEvent {
 
 enum CSTimeState {
 	kCSTStateStartup,
+	kCSTStateSignIn,
 	kCSTStateNewCase,
 	kCSTStateNewScene,
 	kCSTStateNormal,
@@ -149,6 +152,10 @@ public:
 	CSTimeView *getView() { return _view; }
 	CSTimeCase *getCase() { return _case; }
 	CSTimeInterface *getInterface() { return _interface; }
+	CSTimeSignIn *getSignIn() { return _signIn; }
+	CSTimeRoster *getRoster() { return _roster; }
+	// The signed-in player's record.
+	CSTimePlayer &getPlayer() { return _player; }
 
 	Archive *loadResourceFile(const Common::Path &name);
 	void closeResourceFile(Archive *archive);
@@ -170,6 +177,9 @@ private:
 	CSTimeInterface *_interface;
 	CSTimeView *_view;
 	CSTimeTunnel *_tunnel;
+	CSTimeSignIn *_signIn;
+	CSTimeRoster *_roster;
+	CSTimePlayer _player;
 
 	CSTimeState _state;
 
@@ -178,9 +188,11 @@ private:
 
 	void initCase();
 	void nextScene();
+	void startGame();
 	void endCase();
 	void update();
 	void updateTunnel();
+	void updateSignIn();
 
 	uint16 _nextSceneId;
 

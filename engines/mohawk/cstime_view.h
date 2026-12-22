@@ -60,6 +60,7 @@ public:
 	void bookTextDrawProc(Feature *feature);
 	void noteTextDrawProc(Feature *feature);
 	void torchDrawProc(Feature *feature);
+	void signInTextDrawProc(Feature *feature);
 
 protected:
 	MohawkEngine_CSTime *_vm;
