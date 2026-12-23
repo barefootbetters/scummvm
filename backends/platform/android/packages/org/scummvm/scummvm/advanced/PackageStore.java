@@ -938,17 +938,11 @@ final class PackageStore {
 			}
 			log("Installed " + id + " " + version);
 		} else if ("remove".equals(kind)) {
-			File idDir = new File(_root, id);
-			ScummVMIni ini = ScummVMIni.load(configFile);
-			for (ScummVMIni.Section s : ini.targetsUnder(idDir)) {
-				ini.removeSection(s.name);
-				log("Removed target " + s.name + " from the library (its saves are kept)");
+			// The advanced mode names one id; the library names one or more
+			JSONArray ids = op.optJSONArray("ids");
+			for (int i = 0; i < (ids == null ? 1 : ids.length()); ++i) {
+				removePackage(ids == null ? id : ids.getString(i), configFile, installed);
 			}
-			ini.save(configFile);
-			deleteRecursive(idDir);
-			installed.remove(id);
-			writeInstalled(installed);
-			log("Removed " + id);
 		} else if ("launch".equals(kind)) {
 			result = new String[] { "ScummVM", op.getString("target") };
 			log("Launching target " + op.getString("target"));
@@ -959,6 +953,53 @@ final class PackageStore {
 			AvailableList.remark(this);
 		}
 		return result;
+	}
+
+	/** Deletes a package's files and its library entries. Saves are kept. */
+	private void removePackage(String id, File configFile, JSONObject installed) throws IOException {
+		// A folder of its own in packages/, never packages/ itself or .staging/
+		if (id.isEmpty() || id.startsWith(".") || id.indexOf('/') >= 0) {
+			log("Not removing \"" + id + "\": it isn't a package id");
+			return;
+		}
+		File idDir = new File(_root, id);
+		ScummVMIni ini = ScummVMIni.load(configFile);
+		for (ScummVMIni.Section s : ini.targetsUnder(idDir)) {
+			ini.removeSection(s.name);
+			log("Removed target " + s.name + " from the library (its saves are kept)");
+		}
+		ini.save(configFile);
+		long t0 = System.currentTimeMillis();
+		deleteRecursive(idDir);
+		installed.remove(id);
+		writeInstalled(installed);
+		log("Removed " + id + (idDir.exists() ? ", but some of its files couldn't be deleted" : "")
+			+ " (" + (System.currentTimeMillis() - t0) + " ms)");
+	}
+
+	/**
+	 * Whether an installed package with no library entry can go back in the
+	 * library without a download: its files are all there and unchanged. If
+	 * not, forgets it and deletes what's left, so it can be downloaded again.
+	 */
+	boolean reusable(String id, String version) throws IOException {
+		if (versionDir(id, version).isDirectory()) {
+			List<FileList.Rec> list = null;
+			try {
+				list = readFileList(id, version);
+			} catch (IOException ex) {
+				log("Checking " + id + " " + version + ": " + ex.getMessage());
+			}
+			if (list != null && FileList.compare(versionDir(id, version), list).passed()) {
+				return true;
+			}
+		}
+		log("The copy of " + id + " " + version + " on this device is missing or damaged; it will be downloaded again");
+		JSONObject installed = readInstalled();
+		installed.remove(id);
+		writeInstalled(installed);
+		deleteRecursive(new File(_root, id));
+		return false;
 	}
 
 	/** ScummVM targets (from scummvm.ini) that point into a package. */

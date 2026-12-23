@@ -103,6 +103,8 @@ public:
 	static void setCurrentGame(const Common::String &target);
 	// The library installs or updates a package (WP-145; both builds since CL-010)
 	static void installPackage(const Common::String &id);
+	// The library deletes downloaded packages (ids, one per line); saves are kept
+	static void removePackages(const Common::String &ids);
 	/** Shows the receive-games dialog; returns the folder the games are saved in, or empty */
 	static Common::String receiveGames();
 	/** Whether a game code is stored (CL-010) */
@@ -172,6 +174,7 @@ private:
 	static jmethodID _MID_getScummVMLogPath;
 	static jmethodID _MID_setCurrentGame;
 	static jmethodID _MID_installPackage;
+	static jmethodID _MID_removePackages;
 	static jmethodID _MID_receiveGames;
 	static jmethodID _MID_hasGameCode;
 	static jmethodID _MID_gameCodeDialog;

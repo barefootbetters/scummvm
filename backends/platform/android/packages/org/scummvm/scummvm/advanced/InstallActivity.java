@@ -20,8 +20,8 @@ import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
 import org.json.JSONObject;
-import org.scummvm.scummvm.ScummVMActivity;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.Locale;
 
@@ -221,7 +221,68 @@ public class InstallActivity extends Activity {
 		}, "TVPackages-install-" + _id).start();
 	}
 
+	/**
+	 * A package that's installed but has no library entry (Remove Game used to
+	 * take only the entry away, and leave the files): puts it back in the
+	 * library with no download.
+	 *
+	 * @return true if it did, or failed with a message
+	 */
+	private boolean addAgain() {
+		JSONObject rec = _store.readInstalled().optJSONObject(_id);
+		if (rec == null || !_store.targetsFor(new File(getFilesDir(), "scummvm.ini"), _id).isEmpty()) {
+			return false;
+		}
+		String version = rec.optString("version");
+		setStatus("Checking the copy already on this device...");
+		try {
+			if (!_store.reusable(_id, version)) {
+				return false;
+			}
+			JSONObject op = new JSONObject();
+			op.put("op", "add");
+			op.put("id", _id);
+			op.put("version", version);
+			op.put("sha256", rec.optString("sha256"));
+			_store.setPending(op);
+		} catch (Exception ex) {
+			_store.log("Adding " + _id + " " + version + " again failed: " + ex);
+			fail("Couldn't add this game (" + ex.getMessage() + "). Try again.");
+			return true;
+		}
+		_store.log("Install screen: " + _id + " " + version + " is already on this device; restarting ScummVM to add it");
+		openLibrary();
+		return true;
+	}
+
+	/** Back to the library, restarting ScummVM to apply the pending operation. */
+	private void openLibrary() {
+		_done = true;
+		setStatus("Done. Opening the library...");
+		ui(new Runnable() {
+			@Override
+			public void run() {
+				Packages.restart(InstallActivity.this);
+				finish();
+			}
+		});
+	}
+
 	private void install() {
+		if (addAgain()) {
+			return;
+		}
+		if (_cancel) {
+			_done = true;
+			ui(new Runnable() {
+				@Override
+				public void run() {
+					finish();
+				}
+			});
+			return;
+		}
+		setStatus("Checking the game server...");
 		String url = getSharedPreferences(Packages.PREFS, MODE_PRIVATE).getString(Packages.PREF_MANIFEST_URL, "");
 		if (!PackageManifest.isHttpsUrl(url)) {
 			fail("This test build has no game server set.");
@@ -320,20 +381,9 @@ public class InstallActivity extends Activity {
 			op.put("version", e.version);
 			op.put("sha256", e.sha256);
 			_store.setPending(op);
-			_done = true;
 			_store.log("Install screen: " + e.id + " " + e.version + " is ready; restarting ScummVM to "
 				+ (update ? "switch to it" : "add it"));
-			setStatus("Done. Opening the library...");
-			ui(new Runnable() {
-				@Override
-				public void run() {
-					Intent i = new Intent(InstallActivity.this, ScummVMActivity.class);
-					i.putExtra(Packages.EXTRA_RESTART, true);
-					i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-					startActivity(i);
-					finish();
-				}
-			});
+			openLibrary();
 		} catch (PackageStore.CancelledException ex) {
 			_done = true;
 			ui(new Runnable() {

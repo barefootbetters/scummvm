@@ -390,7 +390,7 @@ void GridItemWidget::handleMouseUp(int x, int y, int button, int clickCount) {
 
 #pragma mark -
 
-GridItemTray::GridItemTray(GuiObject *boss, int x, int y, int w, int h, int entryID, GridWidget *grid, bool canUpdate, bool withPlay)
+GridItemTray::GridItemTray(GuiObject *boss, int x, int y, int w, int h, int entryID, GridWidget *grid, bool canUpdate, bool withPlay, bool canDelete)
 	: Dialog(x, y, w, h), CommandSender(boss), _mouseOutside(false) {
 
 	_entryID = entryID;
@@ -399,10 +399,10 @@ GridItemTray::GridItemTray(GuiObject *boss, int x, int y, int w, int h, int entr
 
 	// TODO: Currently, the tray has a hardcoded layout. Theme file may
 	//		provide a different layout of buttons.
-	// A full tray (h from trayHeight(.., true)) has two rows of buttons a
-	// third of its height each; one without Play is one row of that size
+	// h is from trayHeight(): rows of buttons, with a third of a button's
+	// height above, between and below them
 	int buttonWidth = w / 3;
-	int buttonHeight = withPlay ? h / 3 : h * 3 / 5;
+	int buttonHeight = h * 3 / (4 * trayRows(withPlay, canDelete) + 1);
 	int buttonSpacingX = buttonWidth / 3;
 	int buttonSpacingY = buttonHeight / 3;
 	int trayPaddingX = buttonSpacingX;
@@ -424,6 +424,12 @@ GridItemTray::GridItemTray(GuiObject *boss, int x, int y, int w, int h, int entr
 								   false, _("Saves"), Common::U32String(), kLoadButtonCmd);
 	_editButton = new ButtonWidget(this, trayPaddingX + buttonWidth + buttonSpacingX, rowY, buttonWidth, buttonHeight,
 								   false, _("Settings"), Common::U32String(), kEditButtonCmd);
+	if (canDelete) {
+		rowY += buttonHeight + buttonSpacingY;
+		_deleteButton = new ButtonWidget(this, trayPaddingX, rowY, 2 * buttonWidth + buttonSpacingX, buttonHeight,
+										 // I18N: In a downloaded game's tray: deletes its files from the device
+										 false, _("Delete download"), _("Free the space; saves are kept"), kDeleteDownloadCmd);
+	}
 }
 
 void GridItemTray::handleCommand(CommandSender *sender, uint32 cmd, uint32 data) {
@@ -445,6 +451,10 @@ void GridItemTray::handleCommand(CommandSender *sender, uint32 cmd, uint32 data)
 	case kUpdateButtonCmd:
 		close();
 		sendCommand(kUpdateButtonCmd, _entryID);
+		break;
+	case kDeleteDownloadCmd:
+		close();
+		sendCommand(kDeleteDownloadCmd, _entryID);
 		break;
 	case kCloseCmd:
 		close();
@@ -1010,9 +1020,9 @@ void GridWidget::scrollToEntry(int id, bool forceToTop) {
 				if (_sortedEntryList[i]->y < (int)_scrollPos) {
 					// Item is above the visible view
 					newScrollPos = _sortedEntryList[i]->y - _scrollWindowPaddingY - _gridYSpacing;
-				} else if (_sortedEntryList[i]->y > (int)_scrollPos + _scrollWindowHeight - _gridItemHeight - _trayHeight) {
+				} else if (_sortedEntryList[i]->y > (int)_scrollPos + _scrollWindowHeight - _gridItemHeight - trayReserve()) {
 					// Item is below the visible view
-					newScrollPos = _sortedEntryList[i]->y - _scrollWindowHeight + _gridItemHeight + _trayHeight;
+					newScrollPos = _sortedEntryList[i]->y - _scrollWindowHeight + _gridItemHeight + trayReserve();
 				} else {
 					// Item already in view, do nothing
 					newScrollPos = _scrollPos;
@@ -1311,7 +1321,7 @@ void GridWidget::calcInnerHeight() {
 
 	_rows = row;
 
-	_innerHeight = y + _gridItemHeight + _scrollWindowPaddingY + _trayHeight;
+	_innerHeight = y + _gridItemHeight + _scrollWindowPaddingY + trayReserve();
 	_innerWidth = 2 * _scrollWindowPaddingX + (_itemsPerRow * (_gridItemWidth + _gridXSpacing) - _gridXSpacing);
 }
 
@@ -1436,6 +1446,19 @@ void GridWidget::reflowLayout() {
 	markAsDirty();
 }
 
+int GridWidget::entryTrayRows(const GridItemInfo &entry) const {
+	return GridItemTray::trayRows(!_playBand || entry.kind == GridItemInfo::kKindUpdate, entry.canDelete);
+}
+
+int GridWidget::trayReserve() const {
+	// At least a full tray, and more only when a game's tray has a third row
+	int rows = 2;
+	for (const auto &entry : _dataEntryList)
+		if (entry.inLibrary())
+			rows = MAX(rows, entryTrayRows(entry));
+	return GridItemTray::trayHeight(_trayHeight, rows);
+}
+
 void GridWidget::activateSelected() {
 	if (!_selectedEntry)
 		return;
@@ -1465,9 +1488,10 @@ void GridWidget::openTrayAtSelected() {
 		// Where choosing the game starts it, its tray doesn't repeat Play
 		const bool canUpdate = _selectedEntry->kind == GridItemInfo::kKindUpdate;
 		const bool withPlay = !_playBand || canUpdate;
+		const bool canDelete = _selectedEntry->canDelete;
 		GridItemTray *tray = new GridItemTray(this, _x + _selectedEntry->x - _gridXSpacing / 3, _y + _selectedEntry->y + _selectedEntry->h - (int)_scrollPos,
-								_gridItemWidth + 2 * (_gridXSpacing / 3), GridItemTray::trayHeight(_trayHeight, withPlay),
-								_selectedEntry->entryID, this, canUpdate, withPlay);
+								_gridItemWidth + 2 * (_gridXSpacing / 3), GridItemTray::trayHeight(_trayHeight, entryTrayRows(*_selectedEntry)),
+								_selectedEntry->entryID, this, canUpdate, withPlay, canDelete);
 		tray->enableLoadButton(_selectedEntry->canLoadGame);
 
 		tray->runModal();

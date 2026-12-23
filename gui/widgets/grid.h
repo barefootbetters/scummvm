@@ -48,6 +48,8 @@ enum {
 	// A package tile asks to be installed (a Get tile) or updated (the tray's Update)
 	kInstallPackageCmd = 'INST',
 	kUpdateButtonCmd = 'UPDT',
+	// The tray's Delete download, for a game that came as a package
+	kDeleteDownloadCmd = 'DELD',
 	// A Buy tile asks for its Google Play listing
 	kBuyCmd = 'BUYG'
 };
@@ -66,6 +68,8 @@ struct GridItemInfo {
 
 	bool		isHeader, validEntry;
 	Kind		kind = kKindInstalled;
+	// The game is a downloaded package, so its tray can delete the download
+	bool		canDelete = false;
 
 	// A game in the library has saves and settings; a Get or Buy tile doesn't
 	bool inLibrary() const { return kind == kKindInstalled || kind == kKindUpdate; }
@@ -116,14 +120,17 @@ class GridItemTray: public Dialog, public CommandSender {
 	ButtonWidget	*_loadButton;
 	ButtonWidget	*_editButton;
 	ButtonWidget	*_updateButton = nullptr;
+	ButtonWidget	*_deleteButton = nullptr;
 
 	bool _mouseOutside;
 public:
 	// The tray's buttons are words: Saves and Settings, below a Play row when
-	// withPlay is set. With canUpdate that row also has Update beside Play.
-	// trayHeight() gives the height the tray needs
-	GridItemTray(GuiObject *boss, int x, int y, int w, int h, int entryID, GridWidget *grid, bool canUpdate = false, bool withPlay = true);
-	static int trayHeight(int fullHeight, bool withPlay) { return withPlay ? fullHeight : fullHeight * 5 / 9; }
+	// withPlay is set, and above a Delete download row when canDelete is. With
+	// canUpdate the Play row also has Update. trayHeight() gives the height
+	// that many rows need; a full tray has two
+	GridItemTray(GuiObject *boss, int x, int y, int w, int h, int entryID, GridWidget *grid, bool canUpdate = false, bool withPlay = true, bool canDelete = false);
+	static int trayRows(bool withPlay, bool canDelete) { return 1 + (withPlay ? 1 : 0) + (canDelete ? 1 : 0); }
+	static int trayHeight(int fullHeight, int rows) { return fullHeight * (4 * rows + 1) / 9; }
 	void enableLoadButton(bool canLoad) { _loadButton->setEnabled(canLoad); }
 
 	void receivedFocus(int x = -1, int y = -1) override;
@@ -198,6 +205,10 @@ protected:
 	int				_gridHeaderHeight;
 	int				_gridHeaderWidth;
 	int				_trayHeight;
+
+	// The height the tallest tray any entry can open needs below its row
+	int trayReserve() const;
+	int entryTrayRows(const GridItemInfo &entry) const;
 
 	bool			_multiSelectEnabled;	/// Flag for multi-selection
 
