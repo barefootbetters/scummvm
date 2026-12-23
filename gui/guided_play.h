@@ -67,18 +67,36 @@ class GuidedPanel {
 public:
 	struct Entry {
 		Common::U32String heading;
-		Common::U32String text;
+		/** Paragraphs */
+		Common::Array<Common::U32String> texts;
+		/** What there is to ask for, drawn as a button. Empty for nothing */
+		Common::U32String prompt;
 	};
 
 	struct Section {
 		Common::U32String title;
 		Common::Array<Entry> entries;
+		/** Whether the arrows go from entry to entry */
+		bool selectable;
+
+		Section() : selectable(false) {}
 	};
 
 	explicit GuidedPanel(const GuideTheme &theme);
 
-	/** The sections, each with a tab. */
+	/** The sections, each with a tab. The chosen tab stays if it can. */
 	void setSections(const Common::Array<Section> &sections);
+
+	/** Go back to the top of the section. */
+	void resetPosition();
+
+	uint getSection() const { return _section; }
+
+	/** The entry the arrows are on, in a section where they can be. */
+	uint getSelected() const { return _selected; }
+
+	/** Bring all of the selected entry into view, or as much as fits. */
+	void showSelected() { _showSelected = true; _dirty = true; }
 
 	/** A picture for the top of the panel. */
 	void setHeader(const Graphics::Surface &picture) { _header.copyFrom(picture); _dirty = true; }
@@ -92,8 +110,8 @@ public:
 	/** Go to the next section, or back. False at the end. */
 	bool changeSection(int direction);
 
-	/** Scroll the section. False at the end. */
-	bool scroll(int direction);
+	/** Scroll the section, or go to its next entry. False at the end. */
+	bool move(int direction);
 
 	/** Draw the panel if it changed or the screen did, and hand it over. */
 	void update();
@@ -107,13 +125,25 @@ public:
 private:
 	struct Line {
 		Common::U32String text;
-		bool heading;
-		/** Whether an entry starts here, with a gap above it */
-		bool gap;
+		enum Kind {
+			kText,
+			kHeading,
+			kPrompt
+		} kind;
+		uint entry;
+		/** The space above it, in design pixels */
+		int gap;
 	};
 
 	void draw(int width, int height);
 	void wrapSection(int width);
+	bool scroll(int direction);
+
+	/** The height of some lines, without the gap above the first. */
+	int getLinesHeight(uint first, uint end) const;
+
+	/** The lines of the selected entry, as a first one and an end. */
+	void getSelectedLines(uint &first, uint &end) const;
 
 	GuideTheme _theme;
 	Common::Array<Section> _sections;
@@ -129,6 +159,12 @@ private:
 	uint _firstLine;
 	/** The last line that scrolling may put at the top */
 	uint _lastFirstLine;
+	/** The line after the last one drawn */
+	uint _endLine;
+	int _lineHeight;
+
+	uint _selected;
+	bool _showSelected;
 };
 
 #ifndef RELEASE_BUILD

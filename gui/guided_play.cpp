@@ -43,6 +43,7 @@
 #include "graphics/font.h"
 #include "graphics/side_panel.h"
 
+#include "gui/guide_tips.h"
 #include "gui/gui-manager.h"
 
 #ifdef USE_PNG
@@ -64,15 +65,29 @@ static const int kMaxHeaderHeight = 200;
 static const int kBodySize = 30;
 static const int kSmallSize = 26;
 static const int kScrollLines = 3;
+static const int kEntryGap = 18;
+static const int kPartGap = 12;
 
 GuidedPanel::GuidedPanel(const GuideTheme &theme)
-	: _theme(theme), _section(0), _browsing(false), _dirty(true), _firstLine(0), _lastFirstLine(0) {
+	: _theme(theme), _section(0), _browsing(false), _dirty(true), _firstLine(0), _lastFirstLine(0),
+	  _endLine(0), _lineHeight(0), _selected(0), _showSelected(false) {
 }
 
 void GuidedPanel::setSections(const Common::Array<Section> &sections) {
 	_sections = sections;
-	_section = 0;
+	if (_section >= _sections.size()) {
+		_section = 0;
+		resetPosition();
+	} else if (_selected >= _sections[_section].entries.size()) {
+		_selected = 0;
+	}
+	_dirty = true;
+}
+
+void GuidedPanel::resetPosition() {
 	_firstLine = 0;
+	_selected = 0;
+	_showSelected = false;
 	_dirty = true;
 }
 
@@ -93,8 +108,7 @@ bool GuidedPanel::changeSection(int direction) {
 	if (section < 0 || section >= (int)_sections.size())
 		return false;
 	_section = section;
-	_firstLine = 0;
-	_dirty = true;
+	resetPosition();
 	return true;
 }
 
@@ -105,6 +119,42 @@ bool GuidedPanel::scroll(int direction) {
 	_firstLine = line;
 	_dirty = true;
 	return true;
+}
+
+bool GuidedPanel::move(int direction) {
+	if (_section >= _sections.size() || !_sections[_section].selectable)
+		return scroll(direction);
+
+	// Read all of an entry before going on to the next
+	uint first, end;
+	getSelectedLines(first, end);
+	if (direction > 0 ? end > _endLine : first < _firstLine)
+		return scroll(direction);
+
+	const int selected = (int)_selected + direction;
+	if (selected < 0 || selected >= (int)_sections[_section].entries.size())
+		return scroll(direction);
+
+	_selected = selected;
+	showSelected();
+	return true;
+}
+
+int GuidedPanel::getLinesHeight(uint first, uint end) const {
+	const float scale = _picture.h / (float)kDesignHeight;
+	int height = 0;
+	for (uint i = first; i < end; i++)
+		height += _lineHeight + (i > first ? (int)(_lines[i].gap * scale) : 0);
+	return height;
+}
+
+void GuidedPanel::getSelectedLines(uint &first, uint &end) const {
+	first = 0;
+	while (first < _lines.size() && _lines[first].entry != _selected)
+		first++;
+	end = first;
+	while (end < _lines.size() && _lines[end].entry == _selected)
+		end++;
 }
 
 void GuidedPanel::update() {
@@ -134,18 +184,29 @@ void GuidedPanel::wrapSection(int width) {
 	const Graphics::Font *font = g_gui.theme()->getFontAtSize(ThemeEngine::kFontStyleBold, (int)(kBodySize * scale + 0.5f));
 	const Common::Array<Entry> &entries = _sections[_section].entries;
 	for (uint i = 0; i < entries.size(); i++) {
-		for (int part = 0; part < 2; part++) {
-			const Common::U32String &text = part == 0 ? entries[i].heading : entries[i].text;
+		const Entry &entry = entries[i];
+		const uint parts = entry.texts.size() + 2;
+		bool started = false;
+		for (uint part = 0; part < parts; part++) {
+			const Line::Kind kind = part == 0 ? Line::kHeading : part == parts - 1 ? Line::kPrompt : Line::kText;
+			const Common::U32String &text = kind == Line::kHeading ? entry.heading : kind == Line::kPrompt ? entry.prompt : entry.texts[part - 1];
 			if (text.empty())
 				continue;
+
 			Common::Array<Common::U32String> wrapped;
 			font->wordWrapText(text, width, wrapped);
 			for (uint j = 0; j < wrapped.size(); j++) {
 				Line line;
 				line.text = wrapped[j];
-				line.heading = part == 0;
-				line.gap = j == 0 && i > 0 && (part == 0 || entries[i].heading.empty());
+				line.kind = kind;
+				line.entry = i;
+				line.gap = 0;
+				if (j == 0 && !started)
+					line.gap = i > 0 ? kEntryGap : 0;
+				else if (j == 0 && (part > 1 || kind == Line::kPrompt))
+					line.gap = kPartGap;
 				_lines.push_back(line);
+				started = true;
 			}
 		}
 	}
@@ -226,30 +287,48 @@ void GuidedPanel::draw(int width, int height) {
 	const int textWidth = area.width() - barWidth - gap;
 	wrapSection(textWidth);
 
-	const int lineHeight = body->getFontHeight() + (int)(4 * scale);
-	const int entryGap = (int)(18 * scale);
+	_lineHeight = body->getFontHeight() + (int)(4 * scale);
 
 	// The last line to scroll to is the first from which the rest fits
-	int below = 0;
 	_lastFirstLine = _lines.size();
-	while (_lastFirstLine > 0) {
-		const Line &line = _lines[_lastFirstLine - 1];
-		below += lineHeight + (line.gap ? entryGap : 0);
-		if (below > area.height())
-			break;
+	while (_lastFirstLine > 0 && getLinesHeight(_lastFirstLine - 1, _lines.size()) <= area.height())
 		_lastFirstLine--;
+
+	const bool selectable = _section < _sections.size() && _sections[_section].selectable;
+	uint selectedFirst = 0, selectedEnd = 0;
+	if (selectable)
+		getSelectedLines(selectedFirst, selectedEnd);
+	if (_showSelected && selectable) {
+		while (_firstLine < selectedFirst && getLinesHeight(_firstLine, selectedEnd) > area.height())
+			_firstLine++;
+		_firstLine = MIN(_firstLine, selectedFirst);
 	}
+	_showSelected = false;
 	_firstLine = MIN(_firstLine, _lastFirstLine);
 
 	int y = area.top;
-	for (uint i = _firstLine; i < _lines.size(); i++) {
-		const Line &line = _lines[i];
-		if (line.gap && i > _firstLine)
-			y += entryGap;
-		if (y + lineHeight > area.bottom)
+	for (_endLine = _firstLine; _endLine < _lines.size(); _endLine++) {
+		const Line &line = _lines[_endLine];
+		if (_endLine > _firstLine)
+			y += (int)(line.gap * scale);
+		if (y + _lineHeight > area.bottom)
 			break;
-		body->drawString(&_picture, line.text, area.left, y, textWidth, toPixel(_picture, line.heading ? _theme.heading : _theme.text));
-		y += lineHeight;
+
+		const bool selected = _browsing && selectable && line.entry == _selected;
+		if (selected) {
+			// A bar beside the entry that OK is for
+			const int bar = MAX(2, (int)(5 * scale));
+			_picture.fillRect(Common::Rect(area.left - padding / 2, y, area.left - padding / 2 + bar, y + _lineHeight), focus);
+		}
+
+		GuideTheme::Color color = line.kind == Line::kHeading ? _theme.heading : _theme.text;
+		if (line.kind == Line::kPrompt) {
+			color = selected ? _theme.focusText : _theme.tabText;
+			_picture.fillRect(Common::Rect(area.left, y, area.left + textWidth, y + _lineHeight), selected ? focus : toPixel(_picture, _theme.tab));
+		}
+		body->drawString(&_picture, line.text, area.left, y, textWidth, toPixel(_picture, color),
+			line.kind == Line::kPrompt ? Graphics::kTextAlignCenter : Graphics::kTextAlignLeft);
+		y += _lineHeight;
 	}
 
 	if (_lastFirstLine > 0) {
@@ -297,6 +376,9 @@ const Common::CustomEventType kToggleAction = 11000;
 const int kNotes = 3;
 const uint32 kNoteDelay = 3000;
 const uint32 kNoteTime = 7000;
+
+/** How often to ask the game where the player is. */
+const uint32 kLookInterval = 250;
 
 /**
  * Open one of the app's guide files. They sit in a folder of their own, and
@@ -346,9 +428,129 @@ bool matchesGame(const GuideSidecar &sidecar, Common::String &error) {
 	return true;
 }
 
+/** One tab for each kind of help the guide has. */
+Common::Array<GuidedPanel::Section> makeSections(const GuideSidecar &sidecar, const GuideTips &tips, bool browsing) {
+	Common::Array<GuidedPanel::Section> sections;
+
+	GuidedPanel::Section section;
+	section.title = _("Tips");
+	section.selectable = true;
+	const Common::Array<uint> &visible = tips.getVisible();
+	for (uint i = 0; i < visible.size(); i++) {
+		const GuideTip &tip = sidecar.tips[visible[i]];
+		GuidedPanel::Entry entry;
+		if (i == 0 || sidecar.tips[visible[i - 1]].room != tip.room)
+			entry.heading = sidecar.getRoomName(tip.room);
+		const uint shown = tips.getShownSteps(visible[i]);
+		for (uint j = 0; j < shown; j++)
+			entry.texts.push_back(tip.steps[j]);
+		if (tips.hasMoreSteps(visible[i])) {
+			// OK is only the panel's while it is being looked at
+			if (!browsing)
+				entry.prompt = shown == 0 ? _("A hint is waiting") : _("More help is waiting");
+			else
+				entry.prompt = shown == 0 ? _("OK: a little hint") : shown == 1 ? _("OK: a bigger hint") : _("OK: the answer");
+		}
+		section.entries.push_back(entry);
+	}
+	if (section.entries.empty() && !sidecar.tips.empty()) {
+		// The tab stays, or the others would jump around from room to room
+		GuidedPanel::Entry entry;
+		entry.heading = sidecar.getRoomName(tips.getRoom());
+		entry.texts.push_back(_("No tips here right now."));
+		section.entries.push_back(entry);
+	}
+	if (!section.entries.empty())
+		sections.push_back(section);
+
+	section = GuidedPanel::Section();
+	section.title = _("Map");
+	for (uint i = 0; i < sidecar.mapAreas.size(); i++) {
+		GuidedPanel::Entry entry;
+		entry.texts.push_back(sidecar.getRoomName(sidecar.mapAreas[i].room));
+		section.entries.push_back(entry);
+	}
+	if (!section.entries.empty())
+		sections.push_back(section);
+
+	section = GuidedPanel::Section();
+	section.title = _("Find");
+	for (uint i = 0; i < sidecar.findIt.size() + sidecar.findItGameWide.size(); i++) {
+		const bool inRoom = i < sidecar.findIt.size();
+		const GuideObject &object = inRoom ? sidecar.findIt[i] : sidecar.findItGameWide[i - sidecar.findIt.size()];
+		GuidedPanel::Entry entry;
+		entry.heading = sidecar.getRoomName(object.room);
+		entry.texts.push_back(object.label);
+		section.entries.push_back(entry);
+	}
+	if (!section.entries.empty())
+		sections.push_back(section);
+
+	section = GuidedPanel::Section();
+	section.title = _("Facts");
+	for (uint i = 0; i < sidecar.facts.size(); i++) {
+		GuidedPanel::Entry entry;
+		entry.heading = sidecar.getRoomName(sidecar.facts[i].room);
+		entry.texts.push_back(sidecar.facts[i].text);
+		section.entries.push_back(entry);
+	}
+	if (!section.entries.empty())
+		sections.push_back(section);
+
+	return sections;
+}
+
+#ifndef RELEASE_BUILD
+/**
+ * Stands in for the game in a test: a text file with the room and any flags,
+ * a "name=value" on each line. It can be changed while the game runs.
+ */
+class TestGuideSource : public GuideSource {
+public:
+	explicit TestGuideSource(const Common::Path &path) {
+		Common::ScopedPtr<Common::SeekableReadStream> stream(Common::FSNode(path).createReadStream());
+		while (stream && !stream->eos() && !stream->err()) {
+			const Common::String line = stream->readLine();
+			const uint split = line.findFirstOf('=');
+			if (split == Common::String::npos)
+				continue;
+			if (line.substr(0, split) == "room")
+				_room = line.substr(split + 1);
+			else
+				_values[line.substr(0, split)] = atoi(line.c_str() + split + 1);
+		}
+	}
+
+	Common::String getRoom() const override { return _room; }
+
+	bool getValue(const Common::String &name, int &value) const override {
+		if (!_values.contains(name))
+			return false;
+		value = _values[name];
+		return true;
+	}
+
+private:
+	Common::String _room;
+	Common::HashMap<Common::String, int> _values;
+};
+#endif
+
+/**
+ * Ask the running game. No engine can say which room it is in yet, so there
+ * is only the test's.
+ */
+GuideSource *createGuideSource() {
+#ifndef RELEASE_BUILD
+	if (ConfMan.hasKey("guided_test_file"))
+		return new TestGuideSource(ConfMan.getPath("guided_test_file"));
+#endif
+	return nullptr;
+}
+
 class Guide : public Common::EventObserver {
 public:
-	Guide(const GuideSidecar &sidecar, const GuideTheme &theme, const Common::Array<GuidedPanel::Section> &sections);
+	Guide(const GuideSidecar &sidecar, const GuideTheme &theme);
 	~Guide() override;
 
 	void setHeader(const Graphics::Surface &picture) { _panel.setHeader(picture); }
@@ -367,11 +569,14 @@ private:
 	void setOpen(bool open);
 	void browse();
 	bool handleBrowsing(const Common::Event &event);
-	void updateFooter();
+	void askForStep();
+	void followGame();
+	void updatePanel();
 	void showNote();
 
-	// For the parts that follow the game, once an engine reports its room
-	GuideSidecar _sidecar;
+	const GuideSidecar _sidecar;
+	GuideTips _tips;
+	uint32 _lastLook;
 	GuideTheme _theme;
 	GuidedPanel _panel;
 	Graphics::SidePanelHost *_host;
@@ -386,12 +591,11 @@ private:
 
 Guide *s_guide = nullptr;
 
-Guide::Guide(const GuideSidecar &sidecar, const GuideTheme &theme, const Common::Array<GuidedPanel::Section> &sections)
-	: _sidecar(sidecar), _theme(theme), _panel(theme), _host(Graphics::SidePanelHost::current()),
+Guide::Guide(const GuideSidecar &sidecar, const GuideTheme &theme)
+	: _sidecar(sidecar), _tips(_sidecar), _lastLook(0), _theme(theme), _panel(theme), _host(Graphics::SidePanelHost::current()),
 	  _domain(ConfMan.getActiveDomainName()), _open(false), _browsing(false),
 	  _toggleRequested(false), _browseRequested(false), _noteDue(false), _startTime(g_system->getMillis(true)) {
-	_panel.setSections(sections);
-	updateFooter();
+	updatePanel();
 
 	// The keymap is only there for a game with a guide, so that these
 	// buttons mean what they always did in any other
@@ -453,6 +657,8 @@ void Guide::poll() {
 		_host->setSidePanelOpen(_open, false);
 	}
 
+	followGame();
+
 	if (_toggleRequested) {
 		_toggleRequested = false;
 		setOpen(!_open);
@@ -492,7 +698,35 @@ void Guide::showNote() {
 	ConfMan.flushToDisk();
 }
 
-void Guide::updateFooter() {
+void Guide::followGame() {
+	const uint32 now = g_system->getMillis(true);
+	if (_lastLook && now - _lastLook < kLookInterval)
+		return;
+	_lastLook = now;
+
+	const Common::String room = _tips.getRoom();
+	Common::ScopedPtr<GuideSource> source(createGuideSource());
+	if (_tips.update(source.get())) {
+		if (_tips.getRoom() != room)
+			_panel.resetPosition();
+		updatePanel();
+	}
+}
+
+void Guide::askForStep() {
+	// The tips are the first section, and nothing in the others can be asked for
+	const Common::Array<uint> &visible = _tips.getVisible();
+	const bool shown = _panel.getSection() == 0 && !_sidecar.tips.empty() && _panel.getSelected() < visible.size() &&
+		_tips.showNextStep(visible[_panel.getSelected()]);
+	if (shown) {
+		updatePanel();
+		_panel.showSelected();
+	}
+	g_gui.playUiSound(shown ? GuiManager::kUiSoundTick : GuiManager::kUiSoundBonk);
+}
+
+void Guide::updatePanel() {
+	_panel.setSections(makeSections(_sidecar, _tips, _browsing));
 	_panel.setFooter(_browsing ? _("BACK returns to the game") : _("Hold BACK to look closer"));
 }
 
@@ -507,7 +741,7 @@ void Guide::browse() {
 
 	_browsing = true;
 	_panel.setBrowsing(true);
-	updateFooter();
+	updatePanel();
 	g_gui.playUiSound(GuiManager::kUiSoundTick);
 
 	bool done = false;
@@ -522,7 +756,7 @@ void Guide::browse() {
 
 	_browsing = false;
 	_panel.setBrowsing(false);
-	updateFooter();
+	updatePanel();
 	_panel.update();
 
 	keymapper->setEnabledKeymapType(Common::Keymap::kKeymapTypeGame);
@@ -545,11 +779,16 @@ bool Guide::handleBrowsing(const Common::Event &event) {
 			moved = _panel.changeSection(1);
 			break;
 		case Common::KEYCODE_UP:
-			moved = _panel.scroll(-1);
+			moved = _panel.move(-1);
 			break;
 		case Common::KEYCODE_DOWN:
-			moved = _panel.scroll(1);
+			moved = _panel.move(1);
 			break;
+		case Common::KEYCODE_RETURN:
+		case Common::KEYCODE_KP_ENTER:
+			if (!event.kbdRepeat)
+				askForStep();
+			return false;
 		case Common::KEYCODE_ESCAPE:
 			if (!event.kbdRepeat)
 				g_gui.playUiSound(GuiManager::kUiSoundTick);
@@ -557,6 +796,8 @@ bool Guide::handleBrowsing(const Common::Event &event) {
 		default:
 			return false;
 		}
+		// The next key needs to know what is in view
+		_panel.update();
 		if (moved)
 			g_gui.playUiSound(GuiManager::kUiSoundTick);
 		else if (!event.kbdRepeat)
@@ -570,60 +811,6 @@ bool Guide::handleBrowsing(const Common::Event &event) {
 	default:
 		return false;
 	}
-}
-
-/** One tab for each kind of help the guide has. */
-Common::Array<GuidedPanel::Section> makeSections(const GuideSidecar &sidecar) {
-	Common::Array<GuidedPanel::Section> sections;
-
-	// Until an engine can say which room the player is in, every room's
-	// entries show. A tip only shows its first step, the nudge.
-	GuidedPanel::Section section;
-	section.title = _("Tips");
-	for (uint i = 0; i < sidecar.tips.size(); i++) {
-		GuidedPanel::Entry entry;
-		entry.heading = sidecar.getRoomName(sidecar.tips[i].room);
-		entry.text = sidecar.tips[i].steps[0];
-		section.entries.push_back(entry);
-	}
-	if (!section.entries.empty())
-		sections.push_back(section);
-
-	section = GuidedPanel::Section();
-	section.title = _("Map");
-	for (uint i = 0; i < sidecar.mapAreas.size(); i++) {
-		GuidedPanel::Entry entry;
-		entry.text = sidecar.getRoomName(sidecar.mapAreas[i].room);
-		section.entries.push_back(entry);
-	}
-	if (!section.entries.empty())
-		sections.push_back(section);
-
-	section = GuidedPanel::Section();
-	section.title = _("Find");
-	for (uint i = 0; i < sidecar.findIt.size() + sidecar.findItGameWide.size(); i++) {
-		const bool inRoom = i < sidecar.findIt.size();
-		const GuideObject &object = inRoom ? sidecar.findIt[i] : sidecar.findItGameWide[i - sidecar.findIt.size()];
-		GuidedPanel::Entry entry;
-		entry.heading = sidecar.getRoomName(object.room);
-		entry.text = object.label;
-		section.entries.push_back(entry);
-	}
-	if (!section.entries.empty())
-		sections.push_back(section);
-
-	section = GuidedPanel::Section();
-	section.title = _("Facts");
-	for (uint i = 0; i < sidecar.facts.size(); i++) {
-		GuidedPanel::Entry entry;
-		entry.heading = sidecar.getRoomName(sidecar.facts[i].room);
-		entry.text = sidecar.facts[i].text;
-		section.entries.push_back(entry);
-	}
-	if (!section.entries.empty())
-		sections.push_back(section);
-
-	return sections;
 }
 
 /** Read a series' colors. Any problem gives the launcher's. */
@@ -685,15 +872,14 @@ void GuidedPlay::startGame() {
 		return;
 	}
 
-	const Common::Array<GuidedPanel::Section> sections = makeSections(sidecar);
-	if (sections.empty()) {
+	if (makeSections(sidecar, GuideTips(sidecar), false).empty()) {
 		warning("Guided Play: %s isn't used: there is nothing in it to show", fileName.c_str());
 		return;
 	}
 
 	const GuideTheme theme = loadTheme(sidecar.theme);
 	debug(1, "Guided Play: using %s", fileName.c_str());
-	s_guide = new Guide(sidecar, theme, sections);
+	s_guide = new Guide(sidecar, theme);
 	loadHeader(theme, *s_guide);
 	s_guide->prepare();
 }

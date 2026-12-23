@@ -13,7 +13,7 @@ TESTS        := $(srcdir)/test/common/*.h \
 	$(srcdir)/test/image/*.h \
 	$(srcdir)/test/graphics/guided_layout.h \
 	$(srcdir)/test/gui/*.h
-TEST_LIBS    := gui/guide_sidecar.o
+TEST_LIBS    := gui/guide_sidecar.o gui/guide_tips.o
 
 ifdef POSIX
 TEST_LIBS += test/system/null_osystem.o \

@@ -15,6 +15,7 @@ MODULE_OBJS := \
 	filebrowser-dialog.o \
 	gui-manager.o \
 	guide_sidecar.o \
+	guide_tips.o \
 	guided_play.o \
 	guided_preview.o \
 	helpdialog.o \
