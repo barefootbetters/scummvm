@@ -39,8 +39,12 @@ import android.content.res.AssetManager;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.pdf.PdfDocument;
 import android.hardware.usb.UsbConstants;
 import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbInterface;
@@ -175,6 +179,9 @@ public class ScummVMActivity extends Activity {
 	private PluginBroadcastReceiver _pluginBroadcastReceiver = null;
 
 	private static final int MY_PERMISSION_LOCAL_NETWORK = 200;
+	private final Object _localNetworkLock = new Object();
+	/** Guarded by _localNetworkLock: whether the last question about the local network was answered */
+	private boolean _localNetworkAnswered;
 	private NsdManager.RegistrationListener nsdRegistrationListener = null;
 
 	private TextToSpeechManager _tts = null;
@@ -953,8 +960,19 @@ public class ScummVMActivity extends Activity {
 				Log.w(ScummVM.LOG_TAG, "receiveGames: can't create " + dir);
 				return null;
 			}
+			if (!askForLocalNetwork()) {
+				return null;
+			}
 			receiveGamesWithDialog(dir);
 			return dir.getPath();
+		}
+
+		@Override
+		protected void printPage(byte[] png, int left, int top, int width, int height, int paperWidth, int paperHeight, int dpi) {
+			if (askForLocalNetwork()) {
+				printPageWithDialog(png, new PrintServer.Layout((double)paperWidth / dpi, (double)paperHeight / dpi,
+					(double)left / paperWidth, (double)top / paperHeight, (double)width / paperWidth, (double)height / paperHeight));
+			}
 		}
 
 		@Override
@@ -1010,8 +1028,7 @@ public class ScummVMActivity extends Activity {
 				return;
 			}
 
-			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
-				checkPermission(Manifest.permission.ACCESS_LOCAL_NETWORK, Process.myPid(), Process.myUid()) != PackageManager.PERMISSION_GRANTED) {
+			if (!hasLocalNetwork()) {
 				Log.d(ScummVM.LOG_TAG, "Requesting local network permission");
 				final String[] PERMISSIONS = {
 					Manifest.permission.ACCESS_LOCAL_NETWORK,
@@ -1611,6 +1628,10 @@ public class ScummVMActivity extends Activity {
 				Toast.makeText(ScummVMActivity.this, getResources().getString(R.string.local_net_permission_denied), Toast.LENGTH_LONG).show();
 			} else {
 				Log.i(ScummVM.LOG_TAG, "Local network permission granted");
+			}
+			synchronized (_localNetworkLock) {
+				_localNetworkAnswered = true;
+				_localNetworkLock.notifyAll();
 			}
 		}
 	}
@@ -2870,6 +2891,39 @@ public class ScummVMActivity extends Activity {
 
 	// region Receiving games over the local network
 
+	private boolean hasLocalNetwork() {
+		return Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN ||
+			checkPermission(Manifest.permission.ACCESS_LOCAL_NETWORK, Process.myPid(), Process.myUid()) == PackageManager.PERMISSION_GRANTED;
+	}
+
+	/**
+	 * From Android 17 other devices can connect to the app only with the local
+	 * network permission. Asks for it if it isn't granted and waits for the
+	 * answer. Called on ScummVM's thread. Returns whether it's granted; if it
+	 * isn't, onRequestPermissionsResult has told the player.
+	 */
+	private boolean askForLocalNetwork() {
+		if (hasLocalNetwork()) {
+			return true;
+		}
+		synchronized (_localNetworkLock) {
+			_localNetworkAnswered = false;
+			runOnUiThread(new Runnable() {
+				public void run() {
+					requestPermissions(new String[] { Manifest.permission.ACCESS_LOCAL_NETWORK }, MY_PERMISSION_LOCAL_NETWORK);
+				}
+			});
+			while (!_localNetworkAnswered) {
+				try {
+					_localNetworkLock.wait();
+				} catch (InterruptedException e) {
+					break;
+				}
+			}
+		}
+		return hasLocalNetwork();
+	}
+
 	/**
 	 * Runs a GameReceiver into dir and shows its address until the player
 	 * closes the dialog. Called on ScummVM's thread, which waits here, as it
@@ -2965,6 +3019,110 @@ public class ScummVMActivity extends Activity {
 			}
 		}
 		receiver.stop();
+	}
+
+	/**
+	 * Serves a printed page to a phone or computer and shows its address until
+	 * the player closes the dialog. Called on ScummVM's thread, which waits
+	 * here, as for the receive dialog.
+	 */
+	private void printPageWithDialog(byte[] png, PrintServer.Layout layout) {
+		final Object lock = new Object();
+		final boolean[] closed = { false };
+		final AlertDialog[] dialogRef = { null };
+		final PrintServer server = new PrintServer(png, printPagePdf(png, layout), layout, new PrintServer.Listener() {
+			public void onOpened() {
+				runOnUiThread(new Runnable() {
+					public void run() {
+						AlertDialog d = dialogRef[0];
+						if (d != null) {
+							d.setMessage("The page is open on the other device. Print it or save it there, then select Done.");
+						}
+					}
+				});
+			}
+		});
+		String address = null;
+		try {
+			server.start();
+			address = server.getUrl();
+		} catch (IOException e) {
+			Log.w(ScummVM.LOG_TAG, "printPage: can't start the server", e);
+		}
+		Log.d(ScummVM.LOG_TAG, "printPage: listening at " + address);
+		final String url = address;
+
+		runOnUiThread(new Runnable() {
+			public void run() {
+				AlertDialog.Builder builder = new AlertDialog.Builder(ScummVMActivity.this)
+					.setTitle("Print from a phone or computer")
+					.setMessage(url == null
+						? "This TV isn't connected to a network, so it can't show the page to another device. "
+							+ "Connect it to Wi-Fi or Ethernet, then print again."
+						: "On a phone or computer on the same network as this TV, scan the code below with the phone's camera, "
+							+ "or open this address in a web browser:\n\n" + url
+							+ "\n\nPrint the page or save it there. It's available until you select Done.")
+					.setPositiveButton("Done", null);
+				QrCode code = url != null ? QrCode.encode(url) : null;
+				if (code != null) {
+					ImageView image = new ImageView(ScummVMActivity.this);
+					image.setImageBitmap(qrBitmap(code, 1, 3));
+					image.setContentDescription(url);
+					image.setPadding(0, 0, 0, Math.round(8 * getResources().getDisplayMetrics().density));
+					builder.setView(image);
+				}
+				AlertDialog d = builder.create();
+				d.setOnDismissListener(new DialogInterface.OnDismissListener() {
+					public void onDismiss(DialogInterface dialog) {
+						synchronized (lock) {
+							closed[0] = true;
+							lock.notifyAll();
+						}
+					}
+				});
+				dialogRef[0] = d;
+				d.show();
+			}
+		});
+
+		synchronized (lock) {
+			while (!closed[0]) {
+				try {
+					lock.wait();
+				} catch (InterruptedException e) {
+					break;
+				}
+			}
+		}
+		server.stop();
+	}
+
+	/** The page as a one-sheet PDF, which prints at its real size, or null if it can't be made */
+	private static byte[] printPagePdf(byte[] png, PrintServer.Layout layout) {
+		Bitmap picture = BitmapFactory.decodeByteArray(png, 0, png.length);
+		if (picture == null) {
+			return null;
+		}
+		// PDF sizes are in points, 72 to an inch
+		int width = (int)Math.round(layout.paperWidth * 72);
+		int height = (int)Math.round(layout.paperHeight * 72);
+		PdfDocument pdf = new PdfDocument();
+		try {
+			PdfDocument.Page page = pdf.startPage(new PdfDocument.PageInfo.Builder(width, height, 1).create());
+			RectF place = new RectF((float)(layout.left * width), (float)(layout.top * height),
+				(float)((layout.left + layout.width) * width), (float)((layout.top + layout.height) * height));
+			page.getCanvas().drawBitmap(picture, null, place, new Paint(Paint.FILTER_BITMAP_FLAG));
+			pdf.finishPage(page);
+			ByteArrayOutputStream out = new ByteArrayOutputStream();
+			pdf.writeTo(out);
+			return out.toByteArray();
+		} catch (IOException | RuntimeException e) {
+			Log.w(ScummVM.LOG_TAG, "printPage: can't make a PDF", e);
+			return null;
+		} finally {
+			pdf.close();
+			picture.recycle();
+		}
 	}
 
 	/** What the receive dialog last heard from its GameReceiver */
