@@ -83,6 +83,11 @@ public:
 	void cleanupGameKeymaps();
 
 	/**
+	 * Take away and free the keymap of the given name, if there is one.
+	 */
+	void removeKeymap(const String &id);
+
+	/**
 	 * This allows to specify which Game Keymaps are enabled or disabled.
 	 * @param id		ID of the game keymap to enable/disable.
 	 * @param enable	Whether the keymap is enabled(True means enabled)

@@ -139,6 +139,16 @@ void Keymapper::cleanupGameKeymaps() {
 	}
 }
 
+void Keymapper::removeKeymap(const String &id) {
+	for (KeymapArray::iterator it = _keymaps.begin(); it != _keymaps.end(); it++) {
+		if ((*it)->getId() == id) {
+			delete *it;
+			_keymaps.erase(it);
+			return;
+		}
+	}
+}
+
 void Keymapper::setGameKeymapState(const String &id, bool enable) {
 	Keymap *keymap = getKeymap(id);
 	if (keymap) {

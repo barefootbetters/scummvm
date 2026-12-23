@@ -39,6 +39,8 @@
 #include "gui/widgets/tab.h"
 #include "gui/widgets/scrollcontainer.h"
 
+#include "gui/guided_play.h"
+
 #include "graphics/font.h"
 
 #include "engines/dialogs.h"
@@ -85,6 +87,15 @@ MainMenuDialog::MainMenuDialog(Engine *engine)
 	GUI::StaticTextWidget *version = new GUI::StaticTextWidget(this, "GlobalMenu.Version", menuVersionLine());
 	version->setAlign(Graphics::kTextAlignCenter);
 
+	// The side panel's rows, in a game that has a guide. They come first, so
+	// that switching views is the quickest thing to do here.
+	_guidedPlayButton = nullptr;
+	_guidedBrowseButton = nullptr;
+	int16 x, y, w, h;
+	if (GUI::GuidedPlay::isOffered() && g_gui.xmlEval()->getWidgetData("GlobalMenu.GuidedPlay", x, y, w, h)) {
+		_guidedPlayButton = new GUI::ButtonWidget(this, "GlobalMenu.GuidedPlay", Common::U32String(), Common::U32String(), kGuidedPlayCmd);
+	}
+
 	new GUI::ButtonWidget(this, "GlobalMenu.Resume", _("~R~esume"), Common::U32String(), kPlayCmd, 'P');
 
 	new GUI::ButtonWidget(this, "GlobalMenu.Load", _("~L~oad"), Common::U32String(), kLoadCmd);
@@ -126,6 +137,15 @@ MainMenuDialog::~MainMenuDialog() {
 void MainMenuDialog::handleCommand(GUI::CommandSender *sender, uint32 cmd, uint32 data) {
 	switch (cmd) {
 	case kPlayCmd:
+		close();
+		break;
+	case kGuidedPlayCmd:
+		// The view changes once this menu is gone, where the player sees it
+		GUI::GuidedPlay::requestToggle();
+		close();
+		break;
+	case kGuidedBrowseCmd:
+		GUI::GuidedPlay::requestBrowse();
 		close();
 		break;
 	case kLoadCmd:
@@ -212,7 +232,27 @@ void MainMenuDialog::reflowLayout() {
 	}
 #endif
 
+	updateGuidedPlay();
+
 	Dialog::reflowLayout();
+}
+
+void MainMenuDialog::updateGuidedPlay() {
+	if (!_guidedPlayButton)
+		return;
+
+	const bool open = GUI::GuidedPlay::isOpen();
+	_guidedPlayButton->setLabel(open ? _("Immersive Play") : _("Guided Play"));
+
+	// A row for a panel that isn't there would leave a gap if it was only hidden
+	if (open && !_guidedBrowseButton) {
+		_guidedBrowseButton = new GUI::ButtonWidget(this, "GlobalMenu.GuidedBrowse", _("Look at the Panel"), Common::U32String(), kGuidedBrowseCmd);
+	} else if (!open && _guidedBrowseButton) {
+		removeWidget(_guidedBrowseButton);
+		_guidedBrowseButton->setNext(nullptr);
+		delete _guidedBrowseButton;
+		_guidedBrowseButton = nullptr;
+	}
 }
 
 void MainMenuDialog::save() {

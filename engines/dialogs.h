@@ -47,7 +47,9 @@ public:
 		kAboutCmd = 'ABOU',
 		kQuitCmd = 'QUIT',
 		kLauncherCmd = 'LNCR',
-		kChooseCmd = 'CHOS'
+		kChooseCmd = 'CHOS',
+		kGuidedPlayCmd = 'GDPL',
+		kGuidedBrowseCmd = 'GDBR'
 	};
 
 public:
@@ -61,6 +63,7 @@ public:
 protected:
 	void save();
 	void load();
+	void updateGuidedPlay();
 
 protected:
 	Engine *_engine;
@@ -69,6 +72,8 @@ protected:
 
 	GUI::ButtonWidget    *_returnToLauncherButton;
 	GUI::ButtonWidget    *_helpButton;
+	GUI::ButtonWidget    *_guidedPlayButton;
+	GUI::ButtonWidget    *_guidedBrowseButton;
 
 	GUI::Dialog          *_aboutDialog;
 

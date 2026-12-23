@@ -434,6 +434,13 @@ public:
 
 	const Graphics::Font *getFont(FontStyle font = kFontStyleBold) const;
 
+	/**
+	 * One of the theme's fonts at a size of the caller's choosing, for text
+	 * drawn outside the GUI. A theme without scalable fonts gives the font at
+	 * its own size. The font belongs to the font manager.
+	 */
+	const Graphics::Font *getFontAtSize(FontStyle font, int pixelSize);
+
 	int getFontHeight(FontStyle font = kFontStyleBold) const;
 
 	int getStringWidth(const Common::U32String &str, FontStyle font = kFontStyleBold) const;

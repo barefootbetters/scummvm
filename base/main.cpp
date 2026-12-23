@@ -54,6 +54,7 @@
 #include "common/osd_message_queue.h"
 
 #include "gui/gui-manager.h"
+#include "gui/guided_play.h"
 #include "gui/error.h"
 #include "gui/message.h"
 
@@ -324,8 +325,13 @@ static Common::Error runGame(const Plugin *enginePlugin, OSystem &system, const 
 	system.getEventManager()->purgeKeyboardEvents();
 	system.getEventManager()->purgeMouseEvents();
 
+	// Offer the side panel, if there is a guide for this game
+	GUI::GuidedPlay::startGame();
+
 	// Run the engine
 	Common::Error result = engine->run();
+
+	GUI::GuidedPlay::endGame();
 
 	// Make sure we do not return to the launcher if this is not possible.
 	if (!engine->hasFeature(Engine::kSupportsReturnToLauncher))
@@ -776,6 +782,13 @@ extern "C" int scummvm_main(int argc, const char * const argv[]) {
 			extensionSupportString[avx2Support].c_str(),
 			extensionSupportString[neonSupport].c_str());
 	}
+
+#ifndef RELEASE_BUILD
+	if (ConfMan.getBool("guided_preview")) {
+		GUI::runGuidedPreview();
+		setupGraphics(system);
+	}
+#endif
 
 	// Unless a game was specified, show the launcher dialog
 	if (nullptr == ConfMan.getActiveDomain() && !ConfMan.hasKey("dump_all_dialogs"))

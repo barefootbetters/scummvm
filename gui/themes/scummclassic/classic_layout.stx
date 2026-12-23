@@ -1610,6 +1610,14 @@
 					width = '210'
 					height = 'Globals.Line.Height'
 			/>
+			<widget name = 'GuidedPlay'
+					width = '150'
+					height = 'Globals.Button.Height'
+			/>
+			<widget name = 'GuidedBrowse'
+					width = '150'
+					height = 'Globals.Button.Height'
+			/>
 			<widget name = 'Resume'
 					width = '150'
 					height = 'Globals.Button.Height'

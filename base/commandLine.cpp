@@ -407,6 +407,13 @@ void registerDefaults() {
 	// Play the GUI's own sounds (a tick as the arrows move the focus), for a
 	// packaged build that ships them; see GuiManager::playUiSound()
 	ConfMan.registerDefault("gui_sounds", false);
+
+#ifndef RELEASE_BUILD
+	// A test of the side panel's layouts before the launcher opens; the second
+	// also saves a picture of each and needs no one there
+	ConfMan.registerDefault("guided_preview", false);
+	ConfMan.registerDefault("guided_preview_shots", false);
+#endif
 	ConfMan.registerDefault("grid_items_per_row", 4);
 	ConfMan.registerDefault("gui_kinetic_scrolling", true);
 	// Specify threshold for scanning directories in the launcher
