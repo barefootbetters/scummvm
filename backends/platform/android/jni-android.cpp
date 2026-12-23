@@ -104,6 +104,7 @@ jmethodID JNI::_MID_getScummVMLogPath;
 jmethodID JNI::_MID_setCurrentGame = 0;
 jmethodID JNI::_MID_installPackage = 0;
 jmethodID JNI::_MID_receiveGames = 0;
+jmethodID JNI::_MID_printPage = 0;
 jmethodID JNI::_MID_hasGameCode = 0;
 jmethodID JNI::_MID_gameCodeDialog = 0;
 jmethodID JNI::_MID_notifyHTTPService = 0;
@@ -622,6 +623,27 @@ void JNI::installPackage(const Common::String &id) {
 	env->DeleteLocalRef(java_id);
 }
 
+void JNI::printPage(const byte *png, uint32 size, const Common::Rect &dest, const Common::Rect &paper, int dpi) {
+	JNIEnv *env = JNI::getEnv();
+
+	jbyteArray data = env->NewByteArray(size);
+	if (data) {
+		env->SetByteArrayRegion(data, 0, size, (const jbyte *)png);
+		env->CallVoidMethod(_jobj, _MID_printPage, data, dest.left, dest.top, dest.width(), dest.height(),
+			paper.width(), paper.height(), dpi);
+	}
+
+	if (env->ExceptionCheck()) {
+		LOGE("Failed to print a page");
+
+		env->ExceptionDescribe();
+		env->ExceptionClear();
+	}
+
+	if (data)
+		env->DeleteLocalRef(data);
+}
+
 Common::String JNI::receiveGames() {
 	JNIEnv *env = JNI::getEnv();
 
@@ -910,6 +932,7 @@ void JNI::create(JNIEnv *env, jobject self, jobject asset_manager,
 	FIND_METHOD(, setCurrentGame, "(Ljava/lang/String;)V");
 	FIND_METHOD(, installPackage, "(Ljava/lang/String;)V");
 	FIND_METHOD(, receiveGames, "()Ljava/lang/String;");
+	FIND_METHOD(, printPage, "([BIIIIIII)V");
 	FIND_METHOD(, hasGameCode, "()Z");
 	FIND_METHOD(, gameCodeDialog, "(Z)V");
 	FIND_METHOD(, notifyHTTPService, "(IZ)V");

@@ -29,6 +29,7 @@
 #include "common/fs.h"
 #include "common/archive.h"
 #include "common/array.h"
+#include "common/rect.h"
 #include "common/ustr.h"
 
 namespace Graphics {
@@ -105,6 +106,8 @@ public:
 	static void installPackage(const Common::String &id);
 	/** Shows the receive-games dialog; returns the folder the games are saved in, or empty */
 	static Common::String receiveGames();
+	/** Shows a page, as a PNG, to a phone or computer that can print it; waits until the player closes the dialog */
+	static void printPage(const byte *png, uint32 size, const Common::Rect &dest, const Common::Rect &paper, int dpi);
 	/** Whether a game code is stored (CL-010) */
 	static bool hasGameCode();
 	/** Shows the enter or remove game code dialog, and waits until it closes (CL-010) */
@@ -173,6 +176,7 @@ private:
 	static jmethodID _MID_setCurrentGame;
 	static jmethodID _MID_installPackage;
 	static jmethodID _MID_receiveGames;
+	static jmethodID _MID_printPage;
 	static jmethodID _MID_hasGameCode;
 	static jmethodID _MID_gameCodeDialog;
 	static jmethodID _MID_notifyHTTPService;

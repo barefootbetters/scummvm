@@ -58,6 +58,7 @@
 
 #include "backends/platform/android/android.h"
 #include "backends/platform/android/jni-android.h"
+#include "backends/platform/android/printing.h"
 #include "backends/fs/android/android-fs.h"
 #include "backends/fs/android/android-fs-factory.h"
 #include "backends/fs/posix/posix-iostream.h"
@@ -519,6 +520,9 @@ void OSystem_Android::initBackend() {
 	});
 	_eventManager = eventManager;
 	_audiocdManager = new DefaultAudioCDManager();
+
+	if (JNI::isTV())
+		_printingManager = createAndroidTVPrintingManager();
 
 	BaseBackend::initBackend();
 }

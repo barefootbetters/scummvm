@@ -6,6 +6,7 @@ MODULE_OBJS := \
 	android.o \
 	events.o \
 	options.o \
+	printing.o \
 	touchcontrols.o
 
 ifdef NEED_ANDROID_CPUFEATURES
