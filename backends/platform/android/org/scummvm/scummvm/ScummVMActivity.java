@@ -175,6 +175,9 @@ public class ScummVMActivity extends Activity {
 	private PluginBroadcastReceiver _pluginBroadcastReceiver = null;
 
 	private static final int MY_PERMISSION_LOCAL_NETWORK = 200;
+	private final Object _localNetworkLock = new Object();
+	/** Guarded by _localNetworkLock: whether the last question about the local network was answered */
+	private boolean _localNetworkAnswered;
 	private NsdManager.RegistrationListener nsdRegistrationListener = null;
 
 	private TextToSpeechManager _tts = null;
@@ -943,6 +946,9 @@ public class ScummVMActivity extends Activity {
 				Log.w(ScummVM.LOG_TAG, "receiveGames: can't create " + dir);
 				return null;
 			}
+			if (!askForLocalNetwork()) {
+				return null;
+			}
 			receiveGamesWithDialog(dir);
 			return dir.getPath();
 		}
@@ -1000,8 +1006,7 @@ public class ScummVMActivity extends Activity {
 				return;
 			}
 
-			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
-				checkPermission(Manifest.permission.ACCESS_LOCAL_NETWORK, Process.myPid(), Process.myUid()) != PackageManager.PERMISSION_GRANTED) {
+			if (!hasLocalNetwork()) {
 				Log.d(ScummVM.LOG_TAG, "Requesting local network permission");
 				final String[] PERMISSIONS = {
 					Manifest.permission.ACCESS_LOCAL_NETWORK,
@@ -1601,6 +1606,10 @@ public class ScummVMActivity extends Activity {
 				Toast.makeText(ScummVMActivity.this, getResources().getString(R.string.local_net_permission_denied), Toast.LENGTH_LONG).show();
 			} else {
 				Log.i(ScummVM.LOG_TAG, "Local network permission granted");
+			}
+			synchronized (_localNetworkLock) {
+				_localNetworkAnswered = true;
+				_localNetworkLock.notifyAll();
 			}
 		}
 	}
@@ -2859,6 +2868,39 @@ public class ScummVMActivity extends Activity {
 	// endregion
 
 	// region Receiving games over the local network
+
+	private boolean hasLocalNetwork() {
+		return Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN ||
+			checkPermission(Manifest.permission.ACCESS_LOCAL_NETWORK, Process.myPid(), Process.myUid()) == PackageManager.PERMISSION_GRANTED;
+	}
+
+	/**
+	 * From Android 17 other devices can connect to the app only with the local
+	 * network permission. Asks for it if it isn't granted and waits for the
+	 * answer. Called on ScummVM's thread. Returns whether it's granted; if it
+	 * isn't, onRequestPermissionsResult has told the player.
+	 */
+	private boolean askForLocalNetwork() {
+		if (hasLocalNetwork()) {
+			return true;
+		}
+		synchronized (_localNetworkLock) {
+			_localNetworkAnswered = false;
+			runOnUiThread(new Runnable() {
+				public void run() {
+					requestPermissions(new String[] { Manifest.permission.ACCESS_LOCAL_NETWORK }, MY_PERMISSION_LOCAL_NETWORK);
+				}
+			});
+			while (!_localNetworkAnswered) {
+				try {
+					_localNetworkLock.wait();
+				} catch (InterruptedException e) {
+					break;
+				}
+			}
+		}
+		return hasLocalNetwork();
+	}
 
 	/**
 	 * Runs a GameReceiver into dir and shows its address until the player
