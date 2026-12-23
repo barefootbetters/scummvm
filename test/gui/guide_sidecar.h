@@ -32,9 +32,11 @@ static const char *const kPlaceholderSidecar =
 	" \"tips\": [ { \"id\": \"tip-1\", \"room\": \"ROOM_A\", \"showWhen\": [ { \"flag\": \"FLAG\", \"equals\": 0 } ], \"steps\": [ \"nudge\", \"clue\", \"answer\" ] } ],"
 	" \"map\": { \"size\": [400, 300], \"areas\": [ { \"room\": \"ROOM_A\", \"shape\": [[0, 0], [400, 0], [400, 300]], \"unlockedWhen\": [ { \"flag\": \"FLAG\", \"equals\": 1 } ] } ] },"
 	" \"findIt\": [ { \"id\": \"object-1\", \"room\": \"ROOM_B\", \"label\": \"PLACEHOLDER\", \"area\": [0, 0, 10, 10] } ],"
-	" \"findItGameWide\": [ { \"id\": \"object-2\", \"label\": \"PLACEHOLDER\" } ],"
+	" \"findItGameWide\": [ { \"id\": \"object-2\", \"label\": \"PLACEHOLDER\", \"foundWhen\": [ { \"flag\": \"FLAG\", \"equals\": 2 } ] },"
+	" { \"id\": \"object-3\", \"label\": \"PLACEHOLDER\", \"room\": \"ROOM_B\", \"area\": [20, 20, 30, 30] } ],"
 	" \"facts\": [ { \"id\": \"fact-1\", \"room\": \"ROOM_A\", \"text\": \"PLACEHOLDER\" } ],"
-	" \"badges\": [ { \"id\": \"badge-1\", \"rule\": \"all-rooms\", \"name\": \"PLACEHOLDER\" } ] }";
+	" \"screen\": [320, 200], \"speedPlay\": { \"targetMinutes\": 45 },"
+	" \"badges\": [ { \"id\": \"badge-2\", \"rule\": \"beat-time\", \"name\": \"PLACEHOLDER\" }, { \"id\": \"badge-1\", \"rule\": \"all-rooms\", \"name\": \"PLACEHOLDER\" } ] }";
 
 class GuideSidecarTestSuite : public CxxTest::TestSuite {
 	// Swaps one part of the good file for another and expects the reason
@@ -69,9 +71,15 @@ public:
 		TS_ASSERT_EQUALS(sidecar.mapAreas[0].shape.size(), 3u);
 		TS_ASSERT_EQUALS(sidecar.mapAreas[0].unlockedWhen[0].equals, 1);
 		TS_ASSERT_EQUALS(sidecar.findIt[0].area.right, 10);
-		TS_ASSERT_EQUALS(sidecar.findItGameWide.size(), 1u);
+		TS_ASSERT_EQUALS(sidecar.findItGameWide.size(), 2u);
+		TS_ASSERT_EQUALS(sidecar.findItGameWide[0].foundWhen[0].equals, 2);
+		TS_ASSERT_EQUALS(sidecar.getObjectCount(), 3u);
+		TS_ASSERT_EQUALS(sidecar.getObject(2).id, "object-3");
+		TS_ASSERT_EQUALS(sidecar.screen.y, 200);
+		TS_ASSERT_EQUALS(sidecar.targetTime, 45u * 60000);
+		TS_ASSERT(!sidecar.isEmpty());
 		TS_ASSERT_EQUALS(sidecar.facts.size(), 1u);
-		TS_ASSERT_EQUALS(sidecar.badges[0].rule, "all-rooms");
+		TS_ASSERT_EQUALS(sidecar.badges[1].rule, GUI::GuideBadge::kAllRooms);
 	}
 
 	void test_sections_may_be_left_out() {
@@ -79,6 +87,8 @@ public:
 		Common::String error;
 		TS_ASSERT(sidecar.parse("{ \"format\": 1, \"game\": \"x\", \"match\": { \"engine\": \"x\", \"gameid\": \"x\", \"file\": \"x\", \"size\": 1, \"md5\": \"x\" } }", error));
 		TS_ASSERT_EQUALS(sidecar.theme, "default");
+		TS_ASSERT(sidecar.isEmpty());
+		TS_ASSERT(!sidecar.speedPlay);
 	}
 
 	void test_bad_files() {
@@ -98,6 +108,13 @@ public:
 		expectBad("[[0, 0], [400, 0], [400, 300]]", "[[0, 0], [400, 0]]", "map.areas[0].shape");
 		expectBad("[0, 0, 10, 10]", "[0, 0, 0, 10]", "findIt[0].area");
 		expectBad("[0, 0, 10, 10]", "[0, 0, 10]", "findIt[0].area");
+		expectBad(", \"foundWhen\": [ { \"flag\": \"FLAG\", \"equals\": 2 } ]", "", "findItGameWide[0].room");
+		expectBad("\"foundWhen\": [", "\"room\": \"ROOM_A\", \"foundWhen\": [", "findItGameWide[0].foundWhen");
+		expectBad("\"label\": \"PLACEHOLDER\", \"room\": \"ROOM_B\"", "\"label\": \"PLACEHOLDER\", \"room\": \"ROOM_C\"", "findItGameWide[1].room");
+		expectBad("[320, 200]", "[320, 0]", "screen");
+		expectBad("\"targetMinutes\": 45", "\"targetMinutes\": 0", "speedPlay.targetMinutes");
+		expectBad("\"targetMinutes\": 45", "", "badges[0].rule");
+		expectBad("\"all-rooms\"", "\"all-room\"", "badges[1].rule");
 		expectBad("\"facts\": [", "\"facts\": {} , \"x\": [", "facts");
 	}
 

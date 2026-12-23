@@ -27,6 +27,7 @@
 
 #include "graphics/managed_surface.h"
 
+#include "gui/guide_drawing.h"
 #include "gui/guide_map_view.h"
 #include "gui/guide_sidecar.h"
 
@@ -61,17 +62,53 @@ public:
 
 	/** Give the arrows to the panel as soon as no menu is in the way. */
 	static void requestBrowse();
+
+	/** What a game has to say by itself, since asking could miss it. */
+	enum GameEvent {
+		/** The player began a new game */
+		kNewGame,
+		/** The player went on with a saved game */
+		kLoadedGame,
+		/** The player reached the ending */
+		kFinishedGame
+	};
+
+	/** For an engine to call. Does nothing in a game without a guide. */
+	static void notifyGame(GameEvent event);
 };
 
 /** Draws the panel, and keeps track of what it shows. */
 class GuidedPanel {
 public:
 	struct Entry {
+		enum Mark {
+			kNoMark,
+			kUnticked,
+			kTicked,
+			kNoMedal,
+			kMedal
+		};
+
+		/** What OK does on it */
+		enum Action {
+			kNoAction,
+			kAskForStep,
+			kToggleFacts,
+			kToggleSpeedPlay
+		};
+
+		/** A sign beside its text */
+		Mark mark;
+		Action action;
+		/** What the action is for, such as a tip's number */
+		uint target;
 		Common::U32String heading;
 		/** Paragraphs */
 		Common::Array<Common::U32String> texts;
 		/** What there is to ask for, drawn as a button. Empty for nothing */
 		Common::U32String prompt;
+
+		Entry() : mark(kNoMark), action(kNoAction), target(0) {}
 	};
 
 	struct Section {
@@ -95,10 +132,8 @@ public:
 	/** Go back to the top of the section. */
 	void resetPosition();
 
-	uint getSection() const { return _section; }
-
-	/** The entry the arrows are on, in a section where they can be. */
-	uint getSelected() const { return _selected; }
+	/** The entry the arrows are on, or nullptr if they can't be on one. */
+	const Entry *getSelectedEntry() const;
 
 	/** Bring all of the selected entry into view, or as much as fits. */
 	void showSelected() { _showSelected = true; _dirty = true; }
@@ -112,6 +147,13 @@ public:
 	/** The line at the bottom. */
 	void setFooter(const Common::U32String &text);
 
+	/** The time on Speed Play's stopwatch. Empty for no stopwatch. */
+	void setStopwatch(const Common::U32String &time);
+
+	/** Pop up a bubble, in place of the one there is. */
+	void showBubble(const Common::U32String &heading, const Common::U32String &text);
+	void hideBubble();
+
 	/** Go to the next section, or back. False at the end. */
 	bool changeSection(int direction);
 
@@ -122,9 +164,10 @@ public:
 	void update();
 
 	/**
-	 * Draw the next moment of the map's locks coming off, if it is in view.
+	 * Draw the next moment of whatever moves: a bubble that pops up, and the
+	 * map's locks coming off, if it is in view.
 	 *
-	 * @return Whether they have just gone
+	 * @return Whether the locks have just gone
 	 */
 	bool animate();
 
@@ -146,12 +189,15 @@ private:
 			kPrompt
 		} kind;
 		uint entry;
+		Entry::Mark mark;
+		bool indented;
 		/** The space above it, in design pixels */
 		int gap;
 	};
 
 	void draw(int width, int height);
 	void drawMap(Common::Rect area, float scale);
+	void drawSection(const Common::Rect &area, float scale);
 	bool isMap() const { return _section < _sections.size() && _sections[_section].map; }
 	void wrapSection(int width);
 	bool scroll(int direction);
@@ -167,6 +213,9 @@ private:
 	GuideMapView _map;
 	Graphics::ManagedSurface _header;
 	Common::U32String _footer;
+	Common::U32String _stopwatch;
+	Common::Rect _stopwatchRect;
+	GuideBubble _bubble;
 	uint _section;
 	bool _browsing;
 

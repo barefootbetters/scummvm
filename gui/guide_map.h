@@ -23,41 +23,14 @@
 #define GUI_GUIDE_MAP_H
 
 #include "common/array.h"
-#include "common/hash-str.h"
-#include "common/hashmap.h"
 #include "common/rect.h"
-#include "common/str.h"
 
+#include "gui/guide_progress.h"
 #include "gui/guide_sidecar.h"
 
 namespace GUI {
 
 class GuideSource;
-
-/** What a player has done in one game, kept on the device. */
-class GuideProgress {
-public:
-	/** Note something down. False if it was already. */
-	bool visit(const Common::String &room) { return add(_visited, room); }
-	bool open(const Common::String &room) { return add(_opened, room); }
-
-	bool hasVisited(const Common::String &room) const { return _visited.contains(room); }
-
-	/** Whether the player saw the lock come off a room on the map. */
-	bool hasOpened(const Common::String &room) const { return _opened.contains(room); }
-
-	/** As the contents of a file, and back. A bad one changes nothing. */
-	Common::String write() const;
-	bool parse(const Common::String &json);
-
-private:
-	typedef Common::HashMap<Common::String, bool> Set;
-
-	static bool add(Set &set, const Common::String &id);
-
-	Set _visited;
-	Set _opened;
-};
 
 /** The state of each area of a guide's map. */
 class GuideMap {

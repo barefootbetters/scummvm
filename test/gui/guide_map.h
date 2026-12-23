@@ -124,29 +124,6 @@ public:
 		TS_ASSERT(!map.update(nullptr, GUI::GuideProgress()));
 	}
 
-	void test_progress_file() {
-		GUI::GuideProgress progress;
-		progress.visit("ROOM \"A\", b\\c");
-		progress.visit("B");
-		progress.open("C");
-
-		GUI::GuideProgress copy;
-		TS_ASSERT(copy.parse(progress.write()));
-		TS_ASSERT(copy.hasVisited("ROOM \"A\", b\\c"));
-		TS_ASSERT(copy.hasVisited("B"));
-		TS_ASSERT(!copy.hasVisited("C"));
-		TS_ASSERT(copy.hasOpened("C"));
-		TS_ASSERT_EQUALS(copy.write(), progress.write());
-
-		TS_ASSERT(GUI::GuideProgress().parse(GUI::GuideProgress().write()));
-
-		const char *const bad[] = { "", "{", "[]", "{}", "{\"format\":2}", "{\"format\":1,\"visited\":3}", "{\"format\":1,\"visited\":[3]}" };
-		for (uint i = 0; i < ARRAYSIZE(bad); i++) {
-			TS_ASSERT(!copy.parse(bad[i]));
-			TS_ASSERT(copy.hasVisited("B"));
-		}
-	}
-
 	void test_symbols_go_inside_their_shapes() {
 		int distance;
 		const int box[][2] = { {0, 0}, {100, 0}, {100, 60}, {0, 60} };

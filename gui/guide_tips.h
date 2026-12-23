@@ -23,6 +23,7 @@
 #define GUI_GUIDE_TIPS_H
 
 #include "common/array.h"
+#include "common/rect.h"
 #include "common/str.h"
 
 #include "gui/guide_sidecar.h"
@@ -39,6 +40,9 @@ public:
 
 	/** Read one of the game's flags or variables. False if it isn't known. */
 	virtual bool getValue(const Common::String &name, int &value) const = 0;
+
+	/** Where the screen's top left corner is in a room that scrolls. */
+	virtual Common::Point getViewOrigin() const { return Common::Point(); }
 };
 
 /**
