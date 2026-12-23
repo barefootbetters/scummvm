@@ -20,6 +20,7 @@
  */
 
 #include "mohawk/cstime_game.h" // debugging..
+#include "mohawk/cstime_signin.h"
 #include "mohawk/cstime_ui.h"
 #include "mohawk/cstime_view.h"
 #include "mohawk/resource.h"
@@ -681,6 +682,10 @@ void CSTimeModule::torchDrawProc(Feature *feature) {
 	// The light goes under the torch.
 	_vm->getInterface()->drawTorchLight(feature);
 	defaultDrawProc(feature);
+}
+
+void CSTimeModule::signInTextDrawProc(Feature *feature) {
+	_vm->getSignIn()->drawText();
 }
 
 } // End of namespace Mohawk

@@ -22,6 +22,7 @@
 #include "mohawk/cstime.h"
 #include "mohawk/cstime_cases.h"
 #include "mohawk/cstime_game.h"
+#include "mohawk/cstime_signin.h"
 #include "mohawk/cstime_tunnel.h"
 #include "mohawk/cstime_ui.h"
 #include "mohawk/cstime_view.h"
@@ -64,6 +65,8 @@ MohawkEngine_CSTime::MohawkEngine_CSTime(OSystem *syst, const MohawkGameDescript
 	_interface = 0;
 	_view = 0;
 	_tunnel = 0;
+	_signIn = 0;
+	_roster = 0;
 	_needsUpdate = false;
 	_showHotspots = false;
 	_case = 0;
@@ -72,6 +75,8 @@ MohawkEngine_CSTime::MohawkEngine_CSTime(OSystem *syst, const MohawkGameDescript
 
 MohawkEngine_CSTime::~MohawkEngine_CSTime() {
 	delete _tunnel;
+	delete _signIn;
+	delete _roster;
 	delete _interface;
 	delete _view;
 	delete _sound;
@@ -146,8 +151,15 @@ Common::Error MohawkEngine_CSTime::run() {
 	while (!shouldQuit()) {
 		switch (_state) {
 		case kCSTStateStartup:
-			// We just jump straight to the case for now.
-			_state = kCSTStateNewCase;
+			// The original starts at the sign-in screen (app state 8).
+			_roster = new CSTimeRoster(this, _targetName + ".users");
+			_signIn = new CSTimeSignIn(this);
+			_signIn->enter();
+			_state = kCSTStateSignIn;
+			break;
+
+		case kCSTStateSignIn:
+			updateSignIn();
 			break;
 
 		case kCSTStateNewCase:
@@ -265,8 +277,62 @@ void MohawkEngine_CSTime::updateTunnel() {
 
 	_tunnel->idle();
 
+	if (_tunnel->isBackToSignIn()) {
+		delete _tunnel;
+		_tunnel = nullptr;
+		_signIn->enter();
+		_state = kCSTStateSignIn;
+	}
+
 	// Cut down on CPU usage
 	_system->delayMillis(10);
+}
+
+void MohawkEngine_CSTime::updateSignIn() {
+	Common::Event event;
+	while (_eventMan->pollEvent(event)) {
+		switch (event.type) {
+		case Common::EVENT_LBUTTONDOWN:
+			_signIn->mouseDown(event.mouse);
+			break;
+
+		case Common::EVENT_LBUTTONUP:
+			_signIn->mouseUp(event.mouse);
+			break;
+
+		case Common::EVENT_KEYDOWN:
+			// The space bar types a space in a name here.
+			_signIn->keyDown(event.kbd);
+			break;
+
+		default:
+			break;
+		}
+	}
+
+	_signIn->idle();
+
+	if (_signIn->isDone())
+		startGame();
+
+	// Cut down on CPU usage
+	_system->delayMillis(10);
+}
+
+void MohawkEngine_CSTime::startGame() {
+	// The sign-in screen's last step (0x10) takes the case to play from the
+	// player's record, and goes to ACME headquarters (app state 0xb). From
+	// there a new player sees the opening, and every player goes through the
+	// time tunnel into the case (app state 0xc from step 1).
+	if (_player.nextCase == 1) {
+		// TODO: The opening at headquarters, and case 1's briefing in the
+		// tunnel.
+		_state = kCSTStateNewCase;
+		return;
+	}
+
+	_tunnel = new CSTimeTunnel(this, 0);
+	_state = kCSTStateTunnel;
 }
 
 void MohawkEngine_CSTime::pauseEngineIntern(bool pause) {
@@ -333,8 +399,10 @@ void MohawkEngine_CSTime::endCase() {
 	// fades to black here, marks the case as solved in the player's record
 	// and saves it, tears the case down and shows the time tunnel.
 	_interface->fadeToBlack(true);
-	// TODO: mark the case as solved and save the player's record
 	uint16 caseId = _case->getId();
+	// 0x453711 and UpdateUser() (0x43d41e).
+	_player.markSolved(caseId);
+	_roster->updatePlayer(_player);
 	_events.clear();
 	_sound->stopSound();
 
