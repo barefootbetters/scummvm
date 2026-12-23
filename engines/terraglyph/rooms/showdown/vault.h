@@ -76,6 +76,8 @@ private:
 class OpenSafeRoom : public RoomClass {
 public:
 	explicit OpenSafeRoom(TerraglyphEngine &engine) : RoomClass(engine) {}
+	/** A close-up: the player's Hotspot Magnet mode carries in (H10). */
+	bool keepsMode() const override { return true; }
 
 	void enter(const Common::String &from) override;                                // 0x429C40
 	void tick() override;                                                           // 0x429F10, with +0x38 (0x429CB0)
@@ -152,6 +154,8 @@ private:
 class VaultClockRoom : public RoomClass {
 public:
 	explicit VaultClockRoom(TerraglyphEngine &engine) : RoomClass(engine) {}
+	/** A close-up: the player's Hotspot Magnet mode carries in (H10). */
+	bool keepsMode() const override { return true; }
 
 	void enter(const Common::String &from) override;                                // 0x42AA70
 	void tick() override;                                                           // 0x42AAA0

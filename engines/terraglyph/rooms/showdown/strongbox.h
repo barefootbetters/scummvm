@@ -37,6 +37,8 @@ namespace Terraglyph {
 class StrongBoxRoom : public RoomClass {
 public:
 	explicit StrongBoxRoom(TerraglyphEngine &engine) : RoomClass(engine) {}
+	/** A close-up: the player's Hotspot Magnet mode carries in (H10). */
+	bool keepsMode() const override { return true; }
 
 	void reset() override;                                                          // 0x42A3A0
 	void enter(const Common::String &from) override;                                // 0x42A5B0

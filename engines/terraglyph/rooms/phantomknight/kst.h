@@ -55,6 +55,8 @@ namespace Terraglyph {
 class KstRoom : public RoomClass, public Room::Actor {
 public:
 	explicit KstRoom(TerraglyphEngine &engine) : RoomClass(engine) {}
+	/** Played with the pointer (Hotspot Magnet H10; its plan's 6.8). */
+	HotspotMagnet::Mode startMode() const override { return HotspotMagnet::kModeCursor; }
 
 	void enter(const Common::String &from) override;                                // 0x419A80
 	void roomLeft() override;                                                        // 0x419CC0

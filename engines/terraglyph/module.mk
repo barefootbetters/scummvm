@@ -40,6 +40,8 @@ MODULE_OBJS = \
 	hotspot_magnet/navigation.o \
 	rooms/idle_check.o \
 	graphics/inventory.o \
+	hotspot_magnet/input.o \
+	hotspot_magnet/input_check.o \
 	rooms/showdown/jail.o \
 	rooms/phantomknight/kitchen_check.o \
 	rooms/phantomknight/kitchen.o \
@@ -55,6 +57,8 @@ MODULE_OBJS = \
 	hotspot_magnet/navigation_check.o \
 	rooms/common/magnet_provider.o \
 	rooms/common/magnet_check.o \
+	rooms/common/magnet_input.o \
+	rooms/common/magnet_input_check.o \
 	rooms/common/menu.o \
 	mmfw/anim.o \
 	formats/mmfw_archive.o \

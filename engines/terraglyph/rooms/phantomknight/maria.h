@@ -58,6 +58,8 @@ public:
 	};
 
 	explicit MariaGameRoom(TerraglyphEngine &engine) : RoomClass(engine) {}
+	/** Played with the pointer (Hotspot Magnet H10; its plan's 6.8). */
+	HotspotMagnet::Mode startMode() const override { return HotspotMagnet::kModeCursor; }
 
 	void enter(const Common::String &from) override;                               // 0x428890
 	void tick() override;                                                          // 0x428CE0

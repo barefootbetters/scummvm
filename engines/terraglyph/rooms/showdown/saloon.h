@@ -129,6 +129,8 @@ private:
 class ArtieRoom : public RoomClass {
 public:
 	explicit ArtieRoom(TerraglyphEngine &engine) : RoomClass(engine) {}
+	/** A close-up: the player's Hotspot Magnet mode carries in (H10). */
+	bool keepsMode() const override { return true; }
 
 	void reset() override;                                                          // 0x40D540
 	void enter(const Common::String &from) override;                                // 0x40D680

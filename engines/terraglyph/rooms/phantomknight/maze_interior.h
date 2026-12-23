@@ -107,6 +107,8 @@ private:
 class FountainCloseupRoom : public RoomClass {
 public:
 	explicit FountainCloseupRoom(TerraglyphEngine &engine) : RoomClass(engine) {}
+	/** A close-up: the player's Hotspot Magnet mode carries in (H10). */
+	bool keepsMode() const override { return true; }
 
 	void enter(const Common::String &from) override;                                 // 0x4297D0
 	void roomLeft() override;                                                         // 0x42A040

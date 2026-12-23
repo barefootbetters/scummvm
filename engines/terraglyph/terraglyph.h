@@ -39,6 +39,7 @@
 #include "graphics/surface.h"
 
 #include "terraglyph/detection.h"
+#include "terraglyph/hotspot_magnet/input.h"
 #include "terraglyph/mmfw/mystery.h"
 
 namespace Common {
@@ -381,6 +382,42 @@ private:
 	Common::HashMap<Common::String, RoomClass *> _roomClasses;
 	RoomClass *_roomClass = nullptr;
 	bool _mouseDown = false;
+
+	// Hotspot Magnet's input (magnet_input.cpp; WP-162, its plan's 4.2 C-E,
+	// 6.1-6.2): with Hotspot Assist on in a Gen 1 game, the remote's D-pad
+	// moves the cursor between targets and OK clicks. With it off, none of
+	// this runs.
+	bool _magnetOn = false;
+	HotspotMagnet::InputAdapter _magnetInput;
+	/** Where the cursor adapter last put the cursor, or (-1, -1). */
+	Common::Point _magnetWarp = Common::Point(-1, -1);
+	/** Ticks until a click's release, or -1 for none pending; and where. */
+	int _magnetReleaseTicks = -1;
+	Common::Point _magnetReleaseAt;
+	/** A Magnet button's start or end, from its keymap or a test verb. Returns true if the screen changed. */
+	bool magnetAction(HotspotMagnet::Action action, bool start);
+	/** What the adapter asked: a press, a click, a mode switch. */
+	bool applyMagnetResult(const HotspotMagnet::Result &result);
+	/** A press in Magnet mode (5.5, 6.1): rebuild, from the target under the cursor, navigate(), move there. */
+	bool magnetNavigate(HotspotMagnet::Direction dir, bool repeat);
+	/** A short OK (6.1). */
+	bool magnetOk();
+	/** The mode, with the direction keymap on in Magnet mode only (6.2). */
+	void setMagnetMode(HotspotMagnet::Mode mode, const char *why);
+	/** The cursor adapter (D; 4.5): warp, then a pushed EVENT_MOUSEMOVE. Never while a release is pending. */
+	void moveCursorTo(const Common::Point &p);
+	/** Activation (E; H9): the button down through handleMouse(), its release after a game tick. */
+	bool magnetClick(const Common::Point &p);
+	/** Once per game tick: the adapter's tick, and a release that's due. */
+	bool tickMagnet();
+	/** A pending release, made now: _mouseDown cleared and handleRelease(), as a real button-up. */
+	bool releaseMagnetClick();
+	/** A room change, a movie or a pause (6.2): the hold ends with no click, a pending release is made. */
+	void resetMagnetInput(const char *why);
+	/** The test_script verbs nav, ok, okhold, okend and magnet (12.7). @p known is false for any other. */
+	bool runMagnetVerb(const Common::String &step, bool &known);
+	void checkMagnetAdapter(); // input_check.cpp
+	void checkMagnetInput();   // magnet_input_check.cpp
 	int _difficulty = 0;            // game +0x160
 	Common::String _requestedRoom;  // game vtable +0x04 / +0x08
 	int _requestedMovie = -1;
@@ -425,6 +462,8 @@ private:
 protected:
 	// Engine APIs
 	Common::Error run() override;
+	/** The main menu or a dialog: Hotspot Magnet's hold and pending release end (its plan's 6.2). */
+	void pauseEngineIntern(bool pause) override;
 
 public:
 	TerraglyphEngine(OSystem *syst, const TerraglyphGameDescription *gameDesc);

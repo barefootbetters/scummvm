@@ -77,6 +77,8 @@ private:
 class GardenPlaqueRoom : public RoomClass {
 public:
 	explicit GardenPlaqueRoom(TerraglyphEngine &engine) : RoomClass(engine) {}
+	/** A close-up: the player's Hotspot Magnet mode carries in (H10). */
+	bool keepsMode() const override { return true; }
 
 	void reset() override;                                                         // game +0x287 (0x42E880)
 	void enter(const Common::String &from) override;                               // 0x40F8A0
