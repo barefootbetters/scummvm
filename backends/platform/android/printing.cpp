@@ -33,8 +33,8 @@
 
 namespace {
 
-// US Letter at 144 dpi. The Humongous Entertainment games draw their pages
-// at this size, so without Fit to page they come out exactly right.
+// US Letter at 144 dpi, within 1% of the size of the pages that the Humongous
+// Entertainment games draw (1224x1600)
 const int kPaperDpi = 144;
 const int kPaperShortSide = 1224;
 const int kPaperLongSide = 1584;
