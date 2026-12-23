@@ -136,6 +136,7 @@ protected:
 	ButtonWidget	*_searchClearButton;
 	ButtonWidget	*_addButton;
 	Widget			*_removeButton;
+	bool			_removeDeletes = false;	// it reads Delete Download
 	Widget			*_startButton;
 	ButtonWidget	*_loadButton;
 	Widget			*_editButton;
@@ -191,6 +192,14 @@ protected:
 	 * Handle "Remove game..." button.
 	 */
 	void removeGame(int item);
+#ifdef ANDROID_BACKEND
+	/**
+	 * Confirm, then delete a downloaded game's files and its entry. Saves are kept.
+	 */
+	void deleteDownload(int item, const Common::String &package);
+#endif
+	/** Name the Remove button for what it does to the selected games. */
+	void updateRemoveButton();
 
 	/**
 	 * Remove multiple games and their addons.

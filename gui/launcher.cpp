@@ -380,6 +380,7 @@ void LauncherDialog::build() {
 		// I18N: Button caption. A is the shortcut, Ctrl+A, put it in parens for non-latin (~A~)
 		new DropdownButtonWidget(this, _title + ".AddGameButton", _("~A~dd Game..."), _("Add games to the list"), kAddGameCmd, 0, _c("~A~dd Game...", "lowres"));
 	_addButton = addButton;
+	_removeDeletes = false;
 	_removeButton =
 		// I18N: Button caption. R is the shortcut, Ctrl+R, put it in parens for non-latin (~R~)
 		new ButtonWidget(this, _title + ".RemoveGameButton", _("~R~emove Game"), _("Remove game from the list. The game data files stay intact"), kRemoveGameCmd, 0, _c("~R~emove Game", "lowres"));
@@ -546,10 +547,120 @@ Common::String LauncherDialog::getGameConfig(int item, Common::String key) {
 	return "";
 }
 
+#if defined(ANDROID_BACKEND) || !defined(DISABLE_LAUNCHERDISPLAY_GRID)
+// Sizes as a TV's Settings shows them: 1 GB = 1000 MB
+static Common::String storageSize(uint64 bytes) {
+	if (bytes >= 1000000000ULL)
+		return Common::String::format("%.1f GB", bytes / 1e9);
+	return Common::String::format("%d MB", (int)((bytes + 500000ULL) / 1000000ULL));
+}
+
+#endif
+
+#ifdef ANDROID_BACKEND
+// The list of packages a game code gives (WP-145; both builds since CL-010):
+// the package store's own folder, written by its Java side
+static Common::String packagesFolder() {
+	return JNI::getScummVMBasePath() + "/packages/";
+}
+
+// The package a library entry was downloaded as: the folder its path is in,
+// under packagesFolder(). Empty for any other game
+static Common::String packageOf(const Common::String &target) {
+	const Common::ConfigManager::Domain *domain = ConfMan.getDomain(target);
+	const Common::String folder = packagesFolder();
+	Common::String path;
+	if (!domain || !domain->tryGetVal("path", path) || !path.hasPrefix(folder))
+		return Common::String();
+	path = path.substr(folder.size());
+	const size_t slash = path.findFirstOf('/');
+	if (slash != Common::String::npos)
+		path = path.substr(0, slash);
+	return path.hasPrefix(".") ? Common::String() : path;
+}
+
+// Whether available.json lists a package, so it can be downloaded again
+static bool packageOffered(const Common::String &id) {
+	Common::FSNode node(Common::Path(packagesFolder() + "available.json", '/'));
+	Common::SeekableReadStream *stream = node.exists() ? node.createReadStream() : nullptr;
+	if (!stream)
+		return false;
+	const Common::String text = stream->readString(0, stream->size());
+	delete stream;
+	Common::JSONValue *root = Common::JSON::parse(text.c_str());
+	bool offered = false;
+	if (root && root->isObject() && root->asObject().contains("packages") && root->asObject()["packages"]->isArray()) {
+		for (const Common::JSONValue *entry : root->asObject()["packages"]->asArray()) {
+			if (entry->isObject() && entry->asObject().contains("id") && entry->asObject()["id"]->isString()
+				&& entry->asObject()["id"]->asString() == id)
+				offered = true;
+		}
+	}
+	delete root;
+	return offered;
+}
+
+void LauncherDialog::deleteDownload(int item, const Common::String &package) {
+	const Common::String size = storageSize(folderBytes(Common::Path(packagesFolder() + package, '/')));
+	// I18N: %s is a downloaded game's title, then its size on the device
+	Common::U32String message = Common::U32String::format(_("Delete the download of %s? This frees %s."),
+		_domainTitles[item].c_str(), size.c_str());
+	message += Common::U32String("\n\n");
+	if (packageOffered(package))
+		message += _("Your saves are kept, and you can get the game again from the library.");
+	else
+		message += _("Your saves are kept, but this game isn't in the list of downloads now, so you may not be able to get it again.");
+
+	// Every entry that plays from the same files goes with them
+	Common::String others;
+	for (uint i = 0; i < _domains.size(); ++i)
+		if ((int)i != item && !_domains[i].empty() && packageOf(_domains[i]) == package)
+			others += "\n" + _domainTitles[i];
+	if (!others.empty())
+		// I18N: Before a list of games, one per line
+		message += Common::U32String("\n\n") + _("These use the same files and are removed too:") + Common::U32String(others);
+
+	MessageDialog alert(message, _("Delete"), _("Cancel"));
+	if (alert.runModal() == GUI::kMessageOK)
+		JNI::removePackages(package);
+}
+#endif
+
+void LauncherDialog::updateRemoveButton() {
+#ifdef ANDROID_BACKEND
+	// Reads Delete Download when every game selected is a downloaded package
+	const Common::Array<bool> &selected = getSelectedItems();
+	bool any = false, all = true;
+	for (uint i = 0; i < selected.size() && i < _domains.size(); ++i) {
+		if (selected[i] && !_domains[i].empty()) {
+			any = true;
+			all = all && !packageOf(_domains[i]).empty();
+		}
+	}
+	const bool downloads = any && all;
+	if (downloads != _removeDeletes) {
+		_removeDeletes = downloads;
+		ButtonWidget *button = (ButtonWidget *)_removeButton;
+		button->setLabel(downloads ? _("Delete Download") : _("~R~emove Game"));
+		button->setTooltip(downloads ? _("Free the space; saves are kept") : _("Remove game from the list. The game data files stay intact"));
+		button->markAsDirty();
+	}
+#endif
+}
+
 void LauncherDialog::removeGame(int item) {
 	// A package tile that isn't installed has nothing to remove
 	if (item < 0 || _domains[item].empty())
 		return;
+
+#ifdef ANDROID_BACKEND
+	// Taking only the entry away would leave a download's files on the device
+	const Common::String package = packageOf(_domains[item]);
+	if (!package.empty()) {
+		deleteDownload(item, package);
+		return;
+	}
+#endif
 
 	MessageDialog alert(_("Do you really want to remove this game configuration?"), _("Yes"), _("No"));
 
@@ -1803,6 +1914,7 @@ void LauncherSimple::updateButtons() {
 
 	// Enable Remove button if at least one game is selected
 	_removeButton->setEnabled(hasSelection);
+	updateRemoveButton();
 
 	bool en = enable;
 
@@ -1980,6 +2092,9 @@ void LauncherGrid::handleCommand(CommandSender *sender, uint32 cmd, uint32 data)
 	case kUpdateButtonCmd:
 		installSelectedPackage();
 		break;
+	case kDeleteDownloadCmd:
+		removeGame(getSelected());
+		break;
 	case kBuyCmd:
 		openSelectedListing();
 		break;
@@ -2082,6 +2197,9 @@ void LauncherGrid::updateListing(int selPos) {
 		canLoad = !Common::checkGameGUIOption(GUIO_NOLAUNCHLOAD, guioptions);
 		gridList.push_back(GridItemInfo(k++, engineid, gameid, gridTitle(curDomain), curDomain.title, extra, Common::parseLanguage(language), Common::parsePlatform(platform), valid_path, canLoad));
 		gridList.back().setTarget(curDomain.key);
+#ifdef ANDROID_BACKEND
+		gridList.back().canDelete = !packageOf(curDomain.key).empty();
+#endif
 		_domains.push_back(curDomain.key);
 		_domainTitles.push_back(curDomain.description); // Store the game description (user's name for it)
 		_packageIds.push_back(Common::String());
@@ -2121,12 +2239,6 @@ void LauncherGrid::updateListing(int selPos) {
 }
 
 #ifdef ANDROID_BACKEND
-// The list of packages a game code gives (WP-145; both builds since CL-010):
-// the package store's own folder, written by its Java side
-static Common::String packagesFolder() {
-	return JNI::getScummVMBasePath() + "/packages/";
-}
-
 // What identifies a version of a file: it's replaced by a rename, so the
 // inode changes with each write, and so may the time and size
 static Common::String fileStamp(const Common::String &file) {
@@ -2230,8 +2342,19 @@ void LauncherGrid::addPackageTiles(Common::Array<LauncherEntry> &domainList, Com
 				}
 			}
 		}
-		if (kind != "get" || installed)
+		if (installed)
 			continue;
+		if (kind != "get") {
+			// Installed, but not in the library: Remove Game used to leave a
+			// download's files behind. Its Get tile adds it again with no
+			// download, unless the same game is there from another folder,
+			// which ScummVM's --add would keep
+			bool listed = false;
+			for (uint d = 0; d < paths.size() && !listed; ++d)
+				listed = gridList[d].engineid.equalsIgnoreCase(engineid) && gridList[d].gameid.equalsIgnoreCase(gameid);
+			if (listed)
+				continue;
+		}
 
 		gridList.push_back(GridItemInfo(gridList.size(), engineid, gameid, title, title, Common::String(),
 										Common::UNK_LANG, Common::kPlatformUnknown, true, false));
@@ -2376,6 +2499,7 @@ void LauncherGrid::updateButtons() {
     if (_grid) {
         const Common::Array<bool> &selectedItems = getSelectedItems();
         _removeButton->setEnabled(hasAnySelection(selectedItems));
+        updateRemoveButton();
     }
 }
 
@@ -2521,13 +2645,6 @@ void LauncherGrid::showUpdateResult() {
 }
 #endif
 
-// Sizes as a TV's Settings shows them: 1 GB = 1000 MB
-static Common::String storageSize(uint64 bytes) {
-	if (bytes >= 1000000000ULL)
-		return Common::String::format("%.1f GB", bytes / 1e9);
-	return Common::String::format("%d MB", (int)((bytes + 500000ULL) / 1000000ULL));
-}
-
 void LauncherGrid::updateStorageLabel(const Common::StringArray &paths) {
 	if (!_storageLabel)
 		return;
@@ -2664,6 +2781,14 @@ void LauncherDialog::confirmRemoveGames(const Common::Array<bool> &selectedItems
 	Common::U32String message = Common::U32String::format(
 		_("Do you really want to remove the following %d game configurations?\n\n"),
 		selectedCount);
+#ifdef ANDROID_BACKEND
+	for (uint i = 0; i < selectedItems.size(); ++i) {
+		if (selectedItems[i] && !packageOf(_domains[i]).empty()) {
+			message += _("Downloaded games are deleted from this device; saves are kept.") + Common::U32String("\n\n");
+			break;
+		}
+	}
+#endif
 
 	// Build array of game titles to display
 	Common::StringArray gameTitles;
@@ -2690,6 +2815,7 @@ void LauncherDialog::removeGames(const Common::Array<bool> &selectedItems, bool 
 
 	int selPos = -1;
 	Common::StringArray domainsToRemove;
+	Common::String packages;
 
 	for (int idx = selectedItems.size() - 1; idx >= 0; --idx) {
 		if (selectedItems[idx]) {
@@ -2697,6 +2823,14 @@ void LauncherDialog::removeGames(const Common::Array<bool> &selectedItems, bool 
 				if (_groupBy != kGroupByNone && !isGrid) {
 					selPos = getItemPos(idx);
 				}
+#ifdef ANDROID_BACKEND
+				// A download goes with its files, when ScummVM restarts
+				const Common::String package = packageOf(_domains[idx]);
+				if (!package.empty()) {
+					packages += (packages.empty() ? "" : "\n") + package;
+					continue;
+				}
+#endif
 				domainsToRemove.push_back(_domains[idx]);
 			}
 		}
@@ -2710,6 +2844,10 @@ void LauncherDialog::removeGames(const Common::Array<bool> &selectedItems, bool 
 	updateSelectionAfterRemoval();
 	updateButtons();
 	g_gui.scheduleTopDialogRedraw();
+#ifdef ANDROID_BACKEND
+	if (!packages.empty())
+		JNI::removePackages(packages);
+#endif
 }
 
 RemovalConfirmationDialog::RemovalConfirmationDialog(const Common::U32String &message, const Common::StringArray &gameTitles)

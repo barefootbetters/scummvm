@@ -7,8 +7,16 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.util.Log;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+import org.scummvm.scummvm.ScummVMActivity;
 
 import java.io.File;
+import java.io.IOException;
+import java.util.Arrays;
 
 /**
  * The game downloads both builds have: the launch-time fetch that feeds the
@@ -53,6 +61,36 @@ public final class Packages {
 		Intent intent = new Intent(activity, InstallActivity.class);
 		intent.putExtra(InstallActivity.EXTRA_PACKAGE_ID, id);
 		activity.startActivity(intent);
+	}
+
+	/**
+	 * Deletes downloaded packages (ids, one per line) with their library
+	 * entries. Saves are kept. Like an install, it's applied while the ScummVM
+	 * thread is stopped, so this restarts it; the library comes back with
+	 * their Get tiles. If the app stops first, the next start applies it.
+	 */
+	public static void removePackages(Activity activity, String ids) {
+		PackageStore store = new PackageStore(activity);
+		store.log("Delete download asked for from the library: " + ids.replace('\n', ' '));
+		try {
+			JSONObject op = new JSONObject();
+			op.put("op", "remove");
+			op.put("ids", new JSONArray(Arrays.asList(ids.split("\n"))));
+			store.setPending(op);
+		} catch (IOException | JSONException e) {
+			store.log("Delete download failed: " + e);
+			Toast.makeText(activity, "Couldn't delete the download. Try again.", Toast.LENGTH_LONG).show();
+			return;
+		}
+		restart(activity);
+	}
+
+	/** Restarts the ScummVM thread, which applies the pending operation. */
+	static void restart(Activity activity) {
+		Intent i = new Intent(activity, ScummVMActivity.class);
+		i.putExtra(EXTRA_RESTART, true);
+		i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+		activity.startActivity(i);
 	}
 
 	/** Applies a pending add, update or remove before the ScummVM thread starts. */

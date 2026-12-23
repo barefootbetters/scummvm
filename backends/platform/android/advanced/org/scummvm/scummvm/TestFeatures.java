@@ -48,4 +48,9 @@ public final class TestFeatures {
 	public static void installPackage(Activity activity, String id) {
 		Packages.installPackage(activity, id);
 	}
+
+	/** The library deletes downloaded packages (ids, one per line); saves are kept. */
+	public static void removePackages(Activity activity, String ids) {
+		Packages.removePackages(activity, ids);
+	}
 }

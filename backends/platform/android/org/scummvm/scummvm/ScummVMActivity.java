@@ -937,6 +937,16 @@ public class ScummVMActivity extends Activity {
 		}
 
 		@Override
+		protected void removePackages(final String ids) {
+			// The library's Delete download, already confirmed
+			runOnUiThread(new Runnable() {
+				public void run() {
+					TestFeatures.removePackages(ScummVMActivity.this, ids);
+				}
+			});
+		}
+
+		@Override
 		protected String receiveGames() {
 			// A packaged app's "Send games from a phone or computer" entry,
 			// for TVs with no system folder picker
