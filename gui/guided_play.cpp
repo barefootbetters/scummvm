@@ -353,6 +353,9 @@ public:
 
 	void setHeader(const Graphics::Surface &picture) { _panel.setHeader(picture); }
 
+	/** Draw the panel ahead of time, so that it slides in without a hitch. */
+	void prepare() { _panel.update(); }
+
 	void poll();
 	bool isOpen() const { return _open; }
 	void requestToggle() { _toggleRequested = true; }
@@ -692,6 +695,7 @@ void GuidedPlay::startGame() {
 	debug(1, "Guided Play: using %s", fileName.c_str());
 	s_guide = new Guide(sidecar, theme, sections);
 	loadHeader(theme, *s_guide);
+	s_guide->prepare();
 }
 
 void GuidedPlay::endGame() {
