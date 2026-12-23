@@ -14,6 +14,8 @@ MODULE_OBJS := \
 	EventRecorder.o \
 	filebrowser-dialog.o \
 	gui-manager.o \
+	guide_map.o \
+	guide_map_view.o \
 	guide_sidecar.o \
 	guide_tips.o \
 	guided_play.o \
