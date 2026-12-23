@@ -380,6 +380,9 @@ const uint32 kNoteTime = 7000;
 /** How often to ask the game where the player is. */
 const uint32 kLookInterval = 250;
 
+/** Longer than a held button takes to start repeating. */
+const uint32 kMenuPressTime = 600;
+
 /**
  * Open one of the app's guide files. They sit in a folder of their own, and
  * are only ever asked for with it, so they can't be taken for a game's files.
@@ -569,6 +572,7 @@ private:
 	void setOpen(bool open);
 	void browse();
 	bool handleBrowsing(const Common::Event &event);
+	void pressOK();
 	void askForStep();
 	void followGame();
 	void updatePanel();
@@ -577,6 +581,8 @@ private:
 	const GuideSidecar _sidecar;
 	GuideTips _tips;
 	uint32 _lastLook;
+	bool _okDown;
+	uint32 _browseTime;
 	GuideTheme _theme;
 	GuidedPanel _panel;
 	Graphics::SidePanelHost *_host;
@@ -592,7 +598,7 @@ private:
 Guide *s_guide = nullptr;
 
 Guide::Guide(const GuideSidecar &sidecar, const GuideTheme &theme)
-	: _sidecar(sidecar), _tips(_sidecar), _lastLook(0), _theme(theme), _panel(theme), _host(Graphics::SidePanelHost::current()),
+	: _sidecar(sidecar), _tips(_sidecar), _lastLook(0), _okDown(false), _browseTime(0), _theme(theme), _panel(theme), _host(Graphics::SidePanelHost::current()),
 	  _domain(ConfMan.getActiveDomainName()), _open(false), _browsing(false),
 	  _toggleRequested(false), _browseRequested(false), _noteDue(false), _startTime(g_system->getMillis(true)) {
 	updatePanel();
@@ -713,6 +719,18 @@ void Guide::followGame() {
 	}
 }
 
+/**
+ * OK, from a remote or a controller. A held button can come as many presses,
+ * and one press may only ever give away one step. That goes for the press
+ * that chose this in the menu as well, if it is still down.
+ */
+void Guide::pressOK() {
+	const bool held = _okDown || g_system->getMillis(true) - _browseTime < kMenuPressTime;
+	_okDown = true;
+	if (!held)
+		askForStep();
+}
+
 void Guide::askForStep() {
 	// The tips are the first section, and nothing in the others can be asked for
 	const Common::Array<uint> &visible = _tips.getVisible();
@@ -740,6 +758,8 @@ void Guide::browse() {
 	keymapper->setEnabledKeymapType(Common::Keymap::kKeymapTypeGui);
 
 	_browsing = true;
+	_okDown = false;
+	_browseTime = g_system->getMillis(true);
 	_panel.setBrowsing(true);
 	updatePanel();
 	g_gui.playUiSound(GuiManager::kUiSoundTick);
@@ -802,6 +822,21 @@ bool Guide::handleBrowsing(const Common::Event &event) {
 			g_gui.playUiSound(GuiManager::kUiSoundTick);
 		else if (!event.kbdRepeat)
 			g_gui.playUiSound(GuiManager::kUiSoundBonk);
+		return false;
+
+	case Common::EVENT_CUSTOM_ENGINE_ACTION_START:
+		// OK on a TV. Elsewhere a controller's button is a click
+		if (event.customType == kActionSelect)
+			pressOK();
+		return false;
+
+	case Common::EVENT_LBUTTONDOWN:
+		pressOK();
+		return false;
+
+	case Common::EVENT_CUSTOM_ENGINE_ACTION_END:
+	case Common::EVENT_LBUTTONUP:
+		_okDown = false;
 		return false;
 
 	case Common::EVENT_MAINMENU:
