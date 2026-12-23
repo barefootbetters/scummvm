@@ -104,10 +104,11 @@ bool ScummEngine::openGameSaveLoadScreen(bool save) {
 	// (see below), and the game's own screens open on S and L, which a TV
 	// remote can't send. The menu's buttons send those keys instead. Only for
 	// the games whose keys have been checked: Putt-Putt Saves the Zoo, and the
-	// editions of Freddi Fish 1 to 4 and of Putt-Putt's Parade, Moon and Time
-	// that were run. Freddi Fish 5 has no such keys (its screens open from the
-	// computer icon in the lower left corner), and nor do Putt-Putt's Race and
-	// Circus. Time's game id is "PuttTime" when it's detected by its MD5.
+	// editions of Freddi Fish 1 to 4, of Pajama Sam 1 and 2, and of Putt-Putt's
+	// Parade, Moon and Time that were run. Freddi Fish 5 has no such keys (its
+	// screens open from the computer icon in the lower left corner), and nor do
+	// Pajama Sam 3 and Putt-Putt's Race and Circus. Time's game id is "PuttTime"
+	// when it's detected by its MD5.
 	if (_game.heversion < 62)
 		return false;
 	const bool checked = _game.id == GID_PUTTZOO ||
@@ -115,11 +116,22 @@ bool ScummEngine::openGameSaveLoadScreen(bool save) {
 		(!strcmp(_game.gameid, "freddi2") && _game.heversion == 80) ||
 		(!strcmp(_game.gameid, "freddi3") && _game.heversion == 90) ||
 		(!strcmp(_game.gameid, "freddi4") && _game.heversion == 98) ||
+		(!strcmp(_game.gameid, "pajama") && _game.heversion == 99) ||
+		(!strcmp(_game.gameid, "pajama2") && _game.heversion == 95) ||
 		(!strcmp(_game.gameid, "puttputt") && _game.heversion == 70) ||
 		(!strcmp(_game.gameid, "puttmoon") && _game.heversion == 70) ||
 		(!scumm_stricmp(_game.gameid, "putttime") && _game.heversion == 85);
 	if (!checked)
 		return false;
+
+	// The scripts ignore the keys while they've taken control from the player,
+	// as in the talking scenes. parseEvents() then waits for the scene to end.
+	if (_userPut <= 0) {
+		GUI::MessageDialog dialog(save ?
+			_("The game can't save during this scene. Its Save screen will open when the scene ends, or when you skip it.") :
+			_("The game can't load during this scene. Its Load screen will open when the scene ends, or when you skip it."));
+		dialog.runModal();
+	}
 
 	// parseEvents() gives it to the game after the menu closes.
 	_menuKey = save ? Common::KeyState(Common::KEYCODE_s, 's') : Common::KeyState(Common::KEYCODE_l, 'l');
