@@ -92,9 +92,10 @@ bool CSTimeTunnel::isWaiting() {
 	if (_movie) {
 		if (!_movie->endOfVideo())
 			return true;
+		// The movie's palette stays, as in the original: the tunnel's own
+		// has only its greys, and the features that follow either set
+		// theirs or, like the question, draw with the movie's.
 		_movie.reset();
-		// The original puts back the tunnel's colors (0x45af62).
-		setPalette(kTunnelBaseId);
 	}
 
 	if (_waitFeature) {
