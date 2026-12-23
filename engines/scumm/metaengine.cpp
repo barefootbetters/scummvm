@@ -1181,7 +1181,8 @@ static bool isHEMouseGame(const Common::String &gameId) {
 		return false;
 
 	for (const GameSettings *g = gameVariantsTable; g->gameid; ++g) {
-		if (gameId == g->gameid && g->heversion != 0)
+		// Putt-Putt Travels Through Time is "PuttTime" when it's detected by its MD5.
+		if (gameId.equalsIgnoreCase(g->gameid) && g->heversion != 0)
 			return true;
 	}
 
