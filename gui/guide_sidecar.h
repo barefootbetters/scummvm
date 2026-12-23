@@ -58,11 +58,13 @@ struct GuideMapArea {
 
 struct GuideObject {
 	Common::String id;
-	/** Empty for one looked for in the whole game */
+	/** Where a click finds it. Empty for one that a flag finds */
 	Common::String room;
 	Common::U32String label;
 	/** The click area in the room, in the game's coordinates */
 	Common::Rect area;
+	/** The flags that find it, for one without a click area */
+	Common::Array<GuideCondition> foundWhen;
 };
 
 struct GuideFact {
@@ -72,8 +74,19 @@ struct GuideFact {
 };
 
 struct GuideBadge {
+	enum Rule {
+		/** Finish a game from its start without a hint */
+		kNoHints,
+		/** Find every object */
+		kAllFound,
+		/** Visit every room */
+		kAllRooms,
+		/** Finish within the target time, in Speed Play */
+		kBeatTime
+	};
+
 	Common::String id;
-	Common::String rule;
+	Rule rule;
 	Common::U32String name;
 };
 
@@ -104,12 +117,24 @@ struct GuideSidecar {
 	Common::Array<GuideTip> tips;
 	Common::Point mapSize;
 	Common::Array<GuideMapArea> mapAreas;
+	/** The size of the screen that click areas are for. Zero for the game's */
+	Common::Point screen;
 	Common::Array<GuideObject> findIt;
 	Common::Array<GuideObject> findItGameWide;
 	Common::Array<GuideFact> facts;
+	/** Whether the game can be timed, and the time to beat, if there is one */
+	bool speedPlay;
+	uint32 targetTime;
 	Common::Array<GuideBadge> badges;
 
-	GuideSidecar() : fileSize(0) {}
+	GuideSidecar() : fileSize(0), speedPlay(false), targetTime(0) {}
+
+	/** The objects of both lists, those of the rooms first. */
+	uint getObjectCount() const { return findIt.size() + findItGameWide.size(); }
+	const GuideObject &getObject(uint i) const { return i < findIt.size() ? findIt[i] : findItGameWide[i - findIt.size()]; }
+
+	/** Whether there is nothing in it to show. */
+	bool isEmpty() const { return tips.empty() && mapAreas.empty() && getObjectCount() == 0 && facts.empty() && badges.empty() && !speedPlay; }
 
 	/** A room's name, or an empty string if it isn't listed. */
 	Common::U32String getRoomName(const Common::String &id) const;

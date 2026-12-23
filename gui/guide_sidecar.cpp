@@ -207,25 +207,51 @@ Common::JSONValue *parseFile(const Common::String &json, Common::String &error) 
 	return root;
 }
 
-void readObjects(Reader &reader, Common::JSONValue *root, const char *key, const IdSet *rooms, IdSet &ids, Common::Array<GuideObject> &objects) {
+void readObjects(Reader &reader, Common::JSONValue *root, const char *key, bool gameWide, const IdSet &rooms, IdSet &ids, Common::Array<GuideObject> &objects) {
 	const Common::JSONArray values = reader.list(root, key, "");
 	for (uint i = 0; i < values.size() && !reader.failed(); i++) {
 		const Common::String where = place(key, i);
 		GuideObject object;
 		object.id = reader.uniqueId(values[i], ids, where);
-		if (rooms)
-			object.room = reader.knownRoom(values[i], *rooms, where);
 		object.label = reader.text(values[i], "label", where);
-		// An object of the whole game may be found without a click area
-		if (rooms || reader.find(values[i], "area")) {
+		// One of the whole game can be something that happens instead
+		if (gameWide)
+			object.foundWhen = reader.conditions(values[i], "foundWhen", where);
+		if (object.foundWhen.empty()) {
+			object.room = reader.knownRoom(values[i], rooms, where);
 			const Common::Array<int> area = reader.numbers(reader.find(values[i], "area"), 4, 0x3fff, where + "area");
 			if (!reader.failed() && (area[0] >= area[2] || area[1] >= area[3]))
 				reader.fail(where + "area", "must be left, top, right, bottom");
 			if (!reader.failed())
 				object.area = Common::Rect(area[0], area[1], area[2], area[3]);
+		} else if (reader.find(values[i], "room") || reader.find(values[i], "area")) {
+			reader.fail(where + "foundWhen", "can't go with a room and an area");
 		}
 		objects.push_back(object);
 	}
+}
+
+/** A badge's rule, and what the guide needs for it. */
+GuideBadge::Rule readRule(Reader &reader, Common::JSONValue *badge, const GuideSidecar &sidecar, const Common::String &where) {
+	const Common::String name = reader.string(badge, "rule", where);
+	if (name == "no-hints") {
+		if (sidecar.tips.empty())
+			reader.fail(where + "rule", "needs tips");
+		return GuideBadge::kNoHints;
+	}
+	if (name == "all-found") {
+		if (sidecar.getObjectCount() == 0)
+			reader.fail(where + "rule", "needs something to find");
+		return GuideBadge::kAllFound;
+	}
+	if (name == "beat-time") {
+		if (!sidecar.targetTime)
+			reader.fail(where + "rule", "needs speedPlay.targetMinutes");
+		return GuideBadge::kBeatTime;
+	}
+	if (name != "all-rooms")
+		reader.fail(where + "rule", "is one this version doesn't know");
+	return GuideBadge::kAllRooms;
 }
 
 } // End of anonymous namespace
@@ -331,8 +357,14 @@ bool GuideSidecar::parse(const Common::String &json, Common::String &error) {
 
 	// The two lists of objects share their ids, as found ones are saved by id
 	IdSet objectIds;
-	readObjects(reader, root, "findIt", &roomIds, objectIds, findIt);
-	readObjects(reader, root, "findItGameWide", nullptr, objectIds, findItGameWide);
+	readObjects(reader, root, "findIt", false, roomIds, objectIds, findIt);
+	readObjects(reader, root, "findItGameWide", true, roomIds, objectIds, findItGameWide);
+	if (!reader.failed() && reader.find(root, "screen")) {
+		const Common::Array<int> size = reader.numbers(reader.find(root, "screen"), 2, 0x3fff, "screen");
+		if (size[0] == 0 || size[1] == 0)
+			reader.fail("screen", "can't be zero");
+		screen = Common::Point(size[0], size[1]);
+	}
 
 	IdSet factIds;
 	values = reader.list(root, "facts", "");
@@ -344,12 +376,19 @@ bool GuideSidecar::parse(const Common::String &json, Common::String &error) {
 		facts.push_back(fact);
 	}
 
+	if (!reader.failed() && reader.find(root, "speedPlay")) {
+		Common::JSONValue *speed = reader.object(root, "speedPlay", "");
+		speedPlay = true;
+		if (reader.find(speed, "targetMinutes"))
+			targetTime = (uint32)reader.integer(reader.find(speed, "targetMinutes"), "speedPlay.targetMinutes", 1, 6000) * 60000;
+	}
+
 	IdSet badgeIds;
 	values = reader.list(root, "badges", "");
 	for (uint i = 0; i < values.size() && !reader.failed(); i++) {
 		GuideBadge badge;
 		badge.id = reader.uniqueId(values[i], badgeIds, place("badges", i));
-		badge.rule = reader.string(values[i], "rule", place("badges", i));
+		badge.rule = readRule(reader, values[i], *this, place("badges", i));
 		badge.name = reader.text(values[i], "name", place("badges", i));
 		badges.push_back(badge);
 	}

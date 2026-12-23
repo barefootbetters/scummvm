@@ -21,75 +21,9 @@
 
 #include "gui/guide_map.h"
 
-#include "common/algorithm.h"
-#include "common/formats/json.h"
-
 #include "gui/guide_tips.h"
 
 namespace GUI {
-
-//
-// Progress
-//
-
-bool GuideProgress::add(Set &set, const Common::String &id) {
-	if (set.contains(id))
-		return false;
-	set[id] = true;
-	return true;
-}
-
-Common::String GuideProgress::write() const {
-	const Set *const sets[] = { &_visited, &_opened };
-	const char *const keys[] = { "visited", "opened" };
-
-	Common::JSONObject root;
-	root["format"] = new Common::JSONValue((long long int)1);
-	for (uint i = 0; i < ARRAYSIZE(sets); i++) {
-		Common::Array<Common::String> ids;
-		for (Set::const_iterator it = sets[i]->begin(); it != sets[i]->end(); ++it)
-			ids.push_back(it->_key);
-		Common::sort(ids.begin(), ids.end());
-
-		Common::JSONArray list;
-		for (uint j = 0; j < ids.size(); j++)
-			list.push_back(new Common::JSONValue(ids[j]));
-		root[keys[i]] = new Common::JSONValue(list);
-	}
-
-	const Common::JSONValue value(root);
-	return Common::JSON::stringify(&value);
-}
-
-bool GuideProgress::parse(const Common::String &json) {
-	Common::JSONValue *root = Common::JSON::parse(json);
-	bool good = root && root->isObject() && root->hasChild("format") &&
-		root->child("format")->isIntegerNumber() && root->child("format")->asIntegerNumber() == 1;
-
-	Set sets[2];
-	const char *const keys[] = { "visited", "opened" };
-	for (uint i = 0; i < ARRAYSIZE(keys) && good; i++) {
-		if (!root->hasChild(keys[i]))
-			continue;
-		if (!root->child(keys[i])->isArray()) {
-			good = false;
-			break;
-		}
-		const Common::JSONArray &list = root->child(keys[i])->asArray();
-		for (uint j = 0; j < list.size() && good; j++) {
-			good = list[j]->isString();
-			if (good)
-				add(sets[i], list[j]->asString());
-		}
-	}
-	delete root;
-
-	if (good) {
-		_visited = sets[0];
-		_opened = sets[1];
-	}
-	return good;
-}
 
 //
 // The map
