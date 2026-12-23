@@ -352,7 +352,9 @@ void ScummEngine::parseEvents() {
 
 	// A key from the in-game menu (openGameSaveLoadScreen). It can't be pushed
 	// to the event queue: the menu's own loop would read it before it closes.
-	if (_menuKey.keycode != Common::KEYCODE_INVALID) {
+	// It waits while the scripts have taken control from the player, because
+	// they'd ignore it. A key that's down always comes back up.
+	if (_menuKey.keycode != Common::KEYCODE_INVALID && (_userPut > 0 || _menuKeyIsDown)) {
 		event.kbd = _menuKey;
 		if (!_menuKeyIsDown) {
 			event.type = Common::EVENT_KEYDOWN;
