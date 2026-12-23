@@ -1335,7 +1335,12 @@ void Wiz::trleFLIP90DegreeRotateCore(WizSimpleBitmap *dstBitmap, int x, int y, c
 			compData += 2;
 		}
 
-		dstPtr += dstOffset;
+		// dstPtr is a 16-bit pointer, so 8-bit bitmaps have to be stepped one byte at a time
+		if (!_uses16BitColor) {
+			dstPtr = (WizRawPixel *)((WizRawPixel8 *)dstPtr + dstOffset);
+		} else {
+			dstPtr = (WizRawPixel *)((WizRawPixel16 *)dstPtr + dstOffset);
+		}
 	}
 }
 
