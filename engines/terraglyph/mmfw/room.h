@@ -367,6 +367,7 @@ public:
 	// MmfwSequenceHost
 	bool say(int32 avatar, MmfwScripts::Resource sound, uint32 now) override;
 	void playLabel(int32 avatar, int32 label, uint32 now) override;
+	bool hasAvatarLabel(int32 avatar, int32 label) const override;
 	bool playFilm(MmfwScripts::Resource film, uint32 now) override;
 	bool isFilmPlaying() const override { return _film.get() != nullptr; }
 	void stopFilm() override;
@@ -377,6 +378,7 @@ public:
 	void setMusic(bool on) override;
 	MmfwGameState &getGameState() override { return _state; }
 	Common::String giveItem(int32 item) override;
+	bool hasItemData(int32 item) const override;
 	bool showObject(int32 id, bool show) override;
 	bool playObjectLabel(int32 id, int32 label) override;
 	bool addIdleSequence(int32 id) override {
@@ -451,6 +453,7 @@ private:
 		bool dimBlend = false, thumbBlend = false;
 		Slot slots[4];
 		Common::HashMap<int32, BarPicture> items; // by number
+		Common::Array<int32> numbers;             // every InventoryData's, its picture decoded or not (WP-169)
 		Common::SharedPtr<MmfwAnimPlayer> van, snackBox;
 		Common::Point vanAt, snackAt;
 		int snackLayer = 0;
