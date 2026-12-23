@@ -32,6 +32,7 @@
 #include "common/fs.h"
 #include "common/md5.h"
 #include "common/ptr.h"
+#include "common/savefile.h"
 #include "common/stream.h"
 #include "common/system.h"
 #include "common/textconsole.h"
@@ -64,6 +65,7 @@ static const int kTabGap = 6;
 static const int kMaxHeaderHeight = 200;
 static const int kBodySize = 30;
 static const int kSmallSize = 26;
+static const int kMapNameSize = 22;
 static const int kScrollLines = 3;
 static const int kEntryGap = 18;
 static const int kPartGap = 12;
@@ -78,15 +80,20 @@ void GuidedPanel::setSections(const Common::Array<Section> &sections) {
 	if (_section >= _sections.size()) {
 		_section = 0;
 		resetPosition();
-	} else if (_selected >= _sections[_section].entries.size()) {
+	} else if (!isMap() && _selected >= _sections[_section].entries.size()) {
 		_selected = 0;
 	}
 	_dirty = true;
 }
 
+void GuidedPanel::setMap(const Common::Point &size, const Common::Array<GuideMapView::Area> &areas) {
+	_map.setMap(size, areas);
+	_dirty = true;
+}
+
 void GuidedPanel::resetPosition() {
 	_firstLine = 0;
-	_selected = 0;
+	_selected = isMap() ? MAX(0, _map.getHere()) : 0;
 	_showSelected = false;
 	_dirty = true;
 }
@@ -122,6 +129,15 @@ bool GuidedPanel::scroll(int direction) {
 }
 
 bool GuidedPanel::move(int direction) {
+	if (isMap()) {
+		const int area = (int)_selected + direction;
+		if (area < 0 || area >= (int)_map.getAreas().size())
+			return false;
+		_selected = area;
+		_dirty = true;
+		return true;
+	}
+
 	if (_section >= _sections.size() || !_sections[_section].selectable)
 		return scroll(direction);
 
@@ -212,6 +228,48 @@ void GuidedPanel::wrapSection(int width) {
 	}
 }
 
+bool GuidedPanel::animate() {
+	if (!isMap() || !_map.isOpening() || _dirty) {
+		_map.stop();
+		return false;
+	}
+
+	const bool gone = _map.animate(_picture, _theme);
+	Graphics::SidePanelHost *host = Graphics::SidePanelHost::current();
+	if (host)
+		host->setSidePanelPicture(_picture.rawSurface());
+	return gone;
+}
+
+void GuidedPanel::drawMap(Common::Rect area, float scale) {
+	const Graphics::Font *body = g_gui.theme()->getFontAtSize(ThemeEngine::kFontStyleBold, (int)(kBodySize * scale + 0.5f));
+	const Graphics::Font *names = g_gui.theme()->getFontAtSize(ThemeEngine::kFontStyleBold, (int)(kMapNameSize * scale + 0.5f));
+	const int lineHeight = body->getFontHeight() + (int)(4 * scale);
+	const int gap = (int)(kPartGap * scale);
+
+	// Three lines at least are left for the words below
+	const Common::Point size = _map.getFit(area.width(), area.height() - gap - 3 * lineHeight);
+	const Common::Rect rect(Common::Point(area.left + (area.width() - size.x) / 2, area.top), size.x, size.y);
+	const int shown = _browsing ? (int)_selected : _map.getHere();
+	_map.draw(_picture, rect, _theme, *names, _browsing ? shown : -1, scale);
+	area.top = rect.bottom + gap;
+
+	if (shown < 0 || shown >= (int)_map.getAreas().size())
+		return;
+	const GuideMapView::Area &chosen = _map.getAreas()[shown];
+	Common::Array<Common::U32String> lines;
+	body->wordWrapText(chosen.name.empty() ? _("Not visited yet") : chosen.name, area.width(), lines);
+	const uint nameLines = lines.size();
+	if (chosen.state.here)
+		lines.push_back(_("You are here"));
+	else if (chosen.state.locked)
+		lines.push_back(_("Locked"));
+	for (uint i = 0; i < lines.size() && area.top + lineHeight <= area.bottom; i++, area.top += lineHeight) {
+		body->drawString(&_picture, lines[i], area.left, area.top, area.width(),
+			toPixel(_picture, i < nameLines ? _theme.heading : _theme.text), Graphics::kTextAlignCenter);
+	}
+}
+
 void GuidedPanel::draw(int width, int height) {
 	const float scale = height / (float)kDesignHeight;
 	const int padding = (int)(kPadding * scale);
@@ -279,6 +337,13 @@ void GuidedPanel::draw(int width, int height) {
 				toPixel(_picture, _theme.heading), Graphics::kTextAlignCenter);
 		}
 		area.bottom -= padding / 2;
+	}
+
+	if (isMap()) {
+		_lines.clear();
+		_firstLine = _lastFirstLine = _endLine = 0;
+		drawMap(area, scale);
+		return;
 	}
 
 	// The section. Room is always left for a scroll bar, so that the text
@@ -468,12 +533,8 @@ Common::Array<GuidedPanel::Section> makeSections(const GuideSidecar &sidecar, co
 
 	section = GuidedPanel::Section();
 	section.title = _("Map");
-	for (uint i = 0; i < sidecar.mapAreas.size(); i++) {
-		GuidedPanel::Entry entry;
-		entry.texts.push_back(sidecar.getRoomName(sidecar.mapAreas[i].room));
-		section.entries.push_back(entry);
-	}
-	if (!section.entries.empty())
+	section.map = true;
+	if (!sidecar.mapAreas.empty())
 		sections.push_back(section);
 
 	section = GuidedPanel::Section();
@@ -551,6 +612,20 @@ GuideSource *createGuideSource() {
 	return nullptr;
 }
 
+/** The map's areas as the player may see them. */
+Common::Array<GuideMapView::Area> makeMapAreas(const GuideSidecar &sidecar, const GuideMap &map) {
+	Common::Array<GuideMapView::Area> areas;
+	for (uint i = 0; i < sidecar.mapAreas.size(); i++) {
+		GuideMapView::Area area;
+		area.shape = sidecar.mapAreas[i].shape;
+		area.state = map.getAreas()[i];
+		if (area.state.visited)
+			area.name = sidecar.getRoomName(sidecar.mapAreas[i].room);
+		areas.push_back(area);
+	}
+	return areas;
+}
+
 class Guide : public Common::EventObserver {
 public:
 	Guide(const GuideSidecar &sidecar, const GuideTheme &theme);
@@ -576,10 +651,15 @@ private:
 	void askForStep();
 	void followGame();
 	void updatePanel();
+	void animatePanel();
+	void loadProgress();
+	void saveProgress();
 	void showNote();
 
 	const GuideSidecar _sidecar;
 	GuideTips _tips;
+	GuideMap _map;
+	GuideProgress _progress;
 	uint32 _lastLook;
 	bool _okDown;
 	uint32 _browseTime;
@@ -598,9 +678,11 @@ private:
 Guide *s_guide = nullptr;
 
 Guide::Guide(const GuideSidecar &sidecar, const GuideTheme &theme)
-	: _sidecar(sidecar), _tips(_sidecar), _lastLook(0), _okDown(false), _browseTime(0), _theme(theme), _panel(theme), _host(Graphics::SidePanelHost::current()),
+	: _sidecar(sidecar), _tips(_sidecar), _map(_sidecar), _lastLook(0), _okDown(false), _browseTime(0), _theme(theme), _panel(theme), _host(Graphics::SidePanelHost::current()),
 	  _domain(ConfMan.getActiveDomainName()), _open(false), _browsing(false),
 	  _toggleRequested(false), _browseRequested(false), _noteDue(false), _startTime(g_system->getMillis(true)) {
+	loadProgress();
+	_map.update(nullptr, _progress);
 	updatePanel();
 
 	// The keymap is only there for a game with a guide, so that these
@@ -670,8 +752,10 @@ void Guide::poll() {
 		setOpen(!_open);
 	}
 
-	if (_open)
+	if (_open) {
 		_panel.update();
+		animatePanel();
+	}
 
 	if (_noteDue && g_system->getMillis(true) - _startTime >= kNoteDelay) {
 		_noteDue = false;
@@ -688,6 +772,7 @@ void Guide::poll() {
 void Guide::setOpen(bool open) {
 	_open = open;
 	_noteDue = false;
+	_panel.stopAnimation();
 	_host->setSidePanelNote(nullptr, 0);
 	if (open)
 		_panel.update();
@@ -712,11 +797,56 @@ void Guide::followGame() {
 
 	const Common::String room = _tips.getRoom();
 	Common::ScopedPtr<GuideSource> source(createGuideSource());
-	if (_tips.update(source.get())) {
-		if (_tips.getRoom() != room)
-			_panel.resetPosition();
+	bool changed = _tips.update(source.get());
+	const bool moved = _tips.getRoom() != room;
+	if (moved && !_sidecar.getRoomName(_tips.getRoom()).empty() && _progress.visit(_tips.getRoom()))
+		saveProgress();
+	changed |= _map.update(source.get(), _progress);
+
+	if (changed)
 		updatePanel();
+	if (moved)
+		_panel.resetPosition();
+}
+
+void Guide::animatePanel() {
+	if (!_panel.animate())
+		return;
+
+	// Each lock comes off once, however often the game is played
+	for (uint i = 0; i < _map.getAreas().size(); i++) {
+		if (_map.getAreas()[i].opening)
+			_progress.open(_sidecar.mapAreas[i].room);
 	}
+	saveProgress();
+	Common::ScopedPtr<GuideSource> source(createGuideSource());
+	_map.update(source.get(), _progress);
+	updatePanel();
+}
+
+/** A file of its own beside the game's saves, whose names it can't be taken for. */
+static Common::String getProgressFile(const Common::String &domain) {
+	return "guided-play-" + domain + ".json";
+}
+
+void Guide::loadProgress() {
+	Common::ScopedPtr<Common::InSaveFile> file(g_system->getSavefileManager()->openForLoading(getProgressFile(_domain)));
+	if (!file)
+		return;
+	const uint size = MIN<int64>(file->size(), GuideSidecar::kMaxSize);
+	Common::Array<char> data(size);
+	if (!size || file->read(data.data(), size) != size || !_progress.parse(Common::String(data.data(), size)))
+		warning("Guided Play: %s can't be read, so the rooms visited start again", getProgressFile(_domain).c_str());
+}
+
+void Guide::saveProgress() {
+	Common::ScopedPtr<Common::OutSaveFile> file(g_system->getSavefileManager()->openForSaving(getProgressFile(_domain), false));
+	if (file) {
+		file->writeString(_progress.write());
+		file->finalize();
+	}
+	if (!file || file->err())
+		warning("Guided Play: can't save %s", getProgressFile(_domain).c_str());
 }
 
 /**
@@ -744,6 +874,7 @@ void Guide::askForStep() {
 }
 
 void Guide::updatePanel() {
+	_panel.setMap(_sidecar.mapSize, makeMapAreas(_sidecar, _map));
 	_panel.setSections(makeSections(_sidecar, _tips, _browsing));
 	_panel.setFooter(_browsing ? _("BACK returns to the game") : _("Hold BACK to look closer"));
 }
@@ -770,6 +901,7 @@ void Guide::browse() {
 		while (!done && eventMan->pollEvent(event))
 			done = handleBrowsing(event);
 		_panel.update();
+		animatePanel();
 		g_system->updateScreen();
 		g_system->delayMillis(10);
 	}

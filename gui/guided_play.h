@@ -27,6 +27,7 @@
 
 #include "graphics/managed_surface.h"
 
+#include "gui/guide_map_view.h"
 #include "gui/guide_sidecar.h"
 
 namespace GUI {
@@ -78,14 +79,18 @@ public:
 		Common::Array<Entry> entries;
 		/** Whether the arrows go from entry to entry */
 		bool selectable;
+		/** Whether this is the map, which setMap() gives, and has no entries */
+		bool map;
 
-		Section() : selectable(false) {}
+		Section() : selectable(false), map(false) {}
 	};
 
 	explicit GuidedPanel(const GuideTheme &theme);
 
 	/** The sections, each with a tab. The chosen tab stays if it can. */
 	void setSections(const Common::Array<Section> &sections);
+
+	void setMap(const Common::Point &size, const Common::Array<GuideMapView::Area> &areas);
 
 	/** Go back to the top of the section. */
 	void resetPosition();
@@ -116,6 +121,16 @@ public:
 	/** Draw the panel if it changed or the screen did, and hand it over. */
 	void update();
 
+	/**
+	 * Draw the next moment of the map's locks coming off, if it is in view.
+	 *
+	 * @return Whether they have just gone
+	 */
+	bool animate();
+
+	/** Take the locks off from the start, the next time they are in view. */
+	void stopAnimation() { _map.stop(); }
+
 	/** Draw the panel again, for a new backend. */
 	void invalidate() { _dirty = true; }
 
@@ -136,6 +151,8 @@ private:
 	};
 
 	void draw(int width, int height);
+	void drawMap(Common::Rect area, float scale);
+	bool isMap() const { return _section < _sections.size() && _sections[_section].map; }
 	void wrapSection(int width);
 	bool scroll(int direction);
 
@@ -147,6 +164,7 @@ private:
 
 	GuideTheme _theme;
 	Common::Array<Section> _sections;
+	GuideMapView _map;
 	Graphics::ManagedSurface _header;
 	Common::U32String _footer;
 	uint _section;
