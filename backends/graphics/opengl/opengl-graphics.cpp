@@ -62,6 +62,8 @@
 
 #include "common/text-to-speech.h"
 
+#include "graphics/guided_layout.h"
+
 #if !USE_FORCED_GLES
 #include "backends/graphics/opengl/pipelines/libretro/parser.h"
 #endif
@@ -80,7 +82,10 @@ OpenGLGraphicsManager::OpenGLGraphicsManager()
 	  _cursor(nullptr), _cursorMask(nullptr),
 	  _cursorHotspotX(0), _cursorHotspotY(0), _cursorScaleX(0), _cursorScaleY(0),
 	  _cursorHotspotXScaled(0), _cursorHotspotYScaled(0), _cursorWidthScaled(0), _cursorHeightScaled(0),
-	  _cursorKeyColor(0), _cursorUseKey(true), _cursorPaletteEnabled(false), _shakeOffsetScaled()
+	  _cursorKeyColor(0), _cursorUseKey(true), _cursorPaletteEnabled(false), _shakeOffsetScaled(),
+	  _sidePanelSurface(nullptr), _sidePanelNoteSurface(nullptr), _sidePanelNoteEndTime(0),
+	  _sidePanelPosition(0.0f), _sidePanelSlideFrom(0.0f), _sidePanelSlideTo(0.0f),
+	  _sidePanelSlideStart(0), _sidePanelSliding(false)
 #if !USE_FORCED_GLES
 	  , _libretroPipeline(nullptr)
 #endif
@@ -97,6 +102,7 @@ OpenGLGraphicsManager::OpenGLGraphicsManager()
 	{
 	memset(_gamePalette, 0, sizeof(_gamePalette));
 	OpenGLContext.reset();
+	registerSidePanelHost();
 }
 
 OpenGLGraphicsManager::~OpenGLGraphicsManager() {
@@ -107,6 +113,8 @@ OpenGLGraphicsManager::~OpenGLGraphicsManager() {
 	delete _overlay;
 	delete _cursor;
 	delete _cursorMask;
+	delete _sidePanelSurface;
+	delete _sidePanelNoteSurface;
 #ifdef USE_OSD
 	delete _osdMessageSurface;
 	delete _osdIconSurface;
@@ -750,6 +758,14 @@ void OpenGLGraphicsManager::updateScreen() {
 	if (debugger)
 		debugger->onFrame();
 
+	if (_sidePanelSliding) {
+		advanceSidePanel();
+	}
+
+	if (_sidePanelNoteSurface && g_system->getMillis(true) >= _sidePanelNoteEndTime) {
+		setSidePanelNote(nullptr, 0);
+	}
+
 	// We only update the screen when there actually have been any changes.
 	if (   !_forceRedraw
 	    && !_cursorNeedsRedraw
@@ -804,7 +820,11 @@ void OpenGLGraphicsManager::updateScreen() {
 		GL_CALL(glClear(GL_COLOR_BUFFER_BIT));
 	}
 
-	if (!_overlayVisible) {
+	// Something the game draws on the overlay belongs to its picture, and must
+	// not cover a side panel. The GUI's overlay covers the window as always.
+	const bool overlayOnGame = _overlayVisible && !_overlayInGUI && _sidePanelPosition > 0.0f;
+
+	if (!_overlayVisible || overlayOnGame) {
 		// The scissor test is enabled to:
 		// - Clip the cursor to the game screen
 		// - Clip the game screen when the shake offset is non-zero
@@ -846,8 +866,18 @@ void OpenGLGraphicsManager::updateScreen() {
 	}
 #endif
 
+	// The side panel goes beside the game, and under the GUI.
+	if (_sidePanelPosition > 0.0f) {
+		_targetBuffer->enableScissorTest(false);
+		renderSidePanel();
+		_targetBuffer->enableScissorTest(!_overlayVisible || overlayOnGame);
+	}
+
 	// Third step: Draw the overlay if visible.
-	if (_overlayVisible) {
+	if (overlayOnGame) {
+		_targetBuffer->enableBlend(Framebuffer::kBlendModeTraditionalTransparency);
+		_pipeline->drawTexture(_overlay->getGLTexture(), _gameDrawRect.left, _gameDrawRect.top, _gameDrawRect.width(), _gameDrawRect.height());
+	} else if (_overlayVisible) {
 		int dstX = (_windowWidth - _overlayDrawRect.width()) / 2;
 		int dstY = (_windowHeight - _overlayDrawRect.height()) / 2;
 		_targetBuffer->enableBlend(Framebuffer::kBlendModeTraditionalTransparency);
@@ -858,8 +888,12 @@ void OpenGLGraphicsManager::updateScreen() {
 	if (drawCursor)
 		renderCursor();
 
-	if (!_overlayVisible) {
+	if (!_overlayVisible || overlayOnGame) {
 		_targetBuffer->enableScissorTest(false);
+	}
+
+	if (_sidePanelNoteSurface && !_overlayInGUI) {
+		renderSidePanelNote();
 	}
 
 #ifdef USE_OSD
@@ -1720,6 +1754,14 @@ void OpenGLGraphicsManager::notifyContextCreate(ContextType type,
 		_cursorMask->recreate();
 	}
 
+	if (_sidePanelSurface) {
+		_sidePanelSurface->recreate();
+	}
+
+	if (_sidePanelNoteSurface) {
+		_sidePanelNoteSurface->recreate();
+	}
+
 #ifdef USE_OSD
 	if (_osdMessageSurface) {
 		_osdMessageSurface->recreate();
@@ -1757,6 +1799,14 @@ void OpenGLGraphicsManager::notifyContextDestroy() {
 
 	if (_cursorMask) {
 		_cursorMask->destroy();
+	}
+
+	if (_sidePanelSurface) {
+		_sidePanelSurface->destroy();
+	}
+
+	if (_sidePanelNoteSurface) {
+		_sidePanelNoteSurface->destroy();
 	}
 
 #ifdef USE_OSD
@@ -2008,11 +2058,177 @@ void OpenGLGraphicsManager::recalculateDisplayAreas() {
 	_shakeOffsetScaled = Common::Point(_gameScreenShakeXOffset * rotatedWidth / (int)_currentState.gameWidth,
 	                                   _gameScreenShakeYOffset * rotatedHeight / (int)_currentState.gameHeight);
 
+	// With a side panel open, the game's new size decides how it is scaled
+	if (_sidePanelPosition > 0.0f) {
+		updateTextureSettings();
+	}
+
 	// Update the cursor position to adjust for new display area.
 	setMousePosition(_cursorX, _cursorY);
 
 	// Force a redraw to assure screen is properly redrawn.
 	_forceRedraw = true;
+}
+
+//
+// Side panel
+//
+
+namespace {
+/** How long the panel takes to slide in or out, in milliseconds. */
+const uint32 kSidePanelSlideTime = 250;
+} // End of anonymous namespace
+
+Common::Rect OpenGLGraphicsManager::getSidePanelRect() const {
+	// A phone held upright has no room beside a game
+	if (_rotationMode != Common::kRotationNormal || _windowWidth <= _windowHeight)
+		return Common::Rect();
+
+	// Any game gives the same panel
+	return Graphics::computeGuidedLayout(4, 3, false, _windowWidth, _windowHeight, Graphics::kGuidedViewGuided).panel;
+}
+
+void OpenGLGraphicsManager::setSidePanelOpen(bool open, bool animate) {
+	const float target = open && !getSidePanelRect().isEmpty() ? 1.0f : 0.0f;
+	if (_sidePanelSliding ? _sidePanelSlideTo == target && animate : _sidePanelPosition == target)
+		return;
+
+	if (!_overlayInGUI && _gameDrawRect.width() > 0 && _gameDrawRect.height() > 0) {
+		_sidePanelGameCursor = convertWindowToVirtual(_cursorX, _cursorY);
+		_sidePanelWindowCursor = Common::Point(_cursorX, _cursorY);
+	}
+
+	if (animate) {
+		_sidePanelSlideFrom = _sidePanelPosition;
+		_sidePanelSlideTo = target;
+		_sidePanelSlideStart = g_system->getMillis(true);
+		_sidePanelSliding = true;
+		_forceRedraw = true;
+	} else {
+		_sidePanelSliding = false;
+		_sidePanelPosition = target;
+		followSidePanel();
+	}
+}
+
+void OpenGLGraphicsManager::advanceSidePanel() {
+	const uint32 elapsed = g_system->getMillis(true) - _sidePanelSlideStart;
+	if (elapsed >= kSidePanelSlideTime) {
+		_sidePanelSliding = false;
+		_sidePanelPosition = _sidePanelSlideTo;
+	} else {
+		// Start and stop gently
+		const float time = elapsed / (float)kSidePanelSlideTime;
+		_sidePanelPosition = _sidePanelSlideFrom + (_sidePanelSlideTo - _sidePanelSlideFrom) * time * time * (3.0f - 2.0f * time);
+	}
+	followSidePanel();
+}
+
+void OpenGLGraphicsManager::followSidePanel() {
+	// The pointer is the GUI's while a menu is open, and stays where it is
+	const bool moveCursor = !_overlayInGUI && _gameDrawRect.width() > 0 && _gameDrawRect.height() > 0;
+	if (moveCursor && (_cursorX != _sidePanelWindowCursor.x || _cursorY != _sidePanelWindowCursor.y)) {
+		// The player moved it since the last step
+		_sidePanelGameCursor = convertWindowToVirtual(_cursorX, _cursorY);
+	}
+
+	recalculateDisplayAreas();
+	recalculateCursorScaling();
+	updateTextureSettings();
+
+	if (moveCursor) {
+		_sidePanelWindowCursor = convertVirtualToWindow(_sidePanelGameCursor.x, _sidePanelGameCursor.y);
+		setMousePosition(_sidePanelWindowCursor.x, _sidePanelWindowCursor.y);
+		if (!_sidePanelSliding)
+			setSystemMousePosition(_sidePanelWindowCursor.x, _sidePanelWindowCursor.y);
+	}
+
+	_forceRedraw = true;
+}
+
+void OpenGLGraphicsManager::placeGame(Common::Rect &drawRect) const {
+	if (_sidePanelPosition <= 0.0f || getSidePanelRect().isEmpty())
+		return;
+
+	Common::Rect guided = Graphics::computeGuidedLayout(getWidth(), getHeight(), gameNeedsAspectRatioCorrection(),
+		_windowWidth, _windowHeight, Graphics::kGuidedViewGuided).game;
+	if (guided.isEmpty())
+		return;
+
+	// The given rect already has the shake offset, at its own scale
+	guided.translate(_gameScreenShakeXOffset * guided.width() / getWidth(),
+	                 _gameScreenShakeYOffset * guided.height() / getHeight());
+	drawRect = Graphics::interpolateRect(drawRect, guided, _sidePanelPosition);
+}
+
+bool OpenGLGraphicsManager::isGameFiltered() const {
+	if (_currentState.filtering || _sidePanelPosition <= 0.0f)
+		return _currentState.filtering;
+
+	// Between the two views the scale is rarely whole
+	if (_sidePanelSliding)
+		return true;
+
+	return !Graphics::computeGuidedLayout(getWidth(), getHeight(), gameNeedsAspectRatioCorrection(),
+		_windowWidth, _windowHeight, Graphics::kGuidedViewGuided).wholeScale;
+}
+
+void OpenGLGraphicsManager::setPanelSurface(Surface *&surface, const Graphics::Surface &picture) {
+	if (!surface || surface->getFormat() != _defaultFormatAlpha) {
+		delete surface;
+		surface = createSurface(_defaultFormatAlpha);
+		assert(surface);
+	}
+	surface->enableLinearFiltering(true);
+	surface->allocate(picture.w, picture.h);
+
+	Graphics::Surface *converted = picture.convertTo(_defaultFormatAlpha);
+	surface->copyRectToTexture(0, 0, converted->w, converted->h, converted->getPixels(), converted->pitch);
+	converted->free();
+	delete converted;
+
+	_forceRedraw = true;
+}
+
+void OpenGLGraphicsManager::setSidePanelPicture(const Graphics::Surface &picture) {
+	setPanelSurface(_sidePanelSurface, picture);
+}
+
+void OpenGLGraphicsManager::setSidePanelNote(const Graphics::Surface *picture, uint32 milliseconds) {
+	if (picture) {
+		setPanelSurface(_sidePanelNoteSurface, *picture);
+		_sidePanelNoteEndTime = g_system->getMillis(true) + milliseconds;
+	} else if (_sidePanelNoteSurface) {
+		delete _sidePanelNoteSurface;
+		_sidePanelNoteSurface = nullptr;
+		_forceRedraw = true;
+	}
+}
+
+void OpenGLGraphicsManager::renderSidePanel() {
+	const Common::Rect panel = getSidePanelRect();
+	if (!_sidePanelSurface || panel.isEmpty())
+		return;
+
+	// It comes in from the right edge of the window
+	const int left = _windowWidth + (int)((panel.left - _windowWidth) * _sidePanelPosition);
+
+	_sidePanelSurface->updateGLTexture();
+	_targetBuffer->enableBlend(Framebuffer::kBlendModeTraditionalTransparency);
+	_pipeline->drawTexture(_sidePanelSurface->getGLTexture(), left, panel.top, panel.width(), panel.height());
+}
+
+void OpenGLGraphicsManager::renderSidePanelNote() {
+	const int width = _sidePanelNoteSurface->getWidth();
+	const int height = _sidePanelNoteSurface->getHeight();
+	// Inside the 5% at the edge that some TVs cut off
+	const int bottom = MIN<int>(_gameDrawRect.bottom - height / 2, _windowHeight * 19 / 20);
+
+	_sidePanelNoteSurface->updateGLTexture();
+	_targetBuffer->enableBlend(Framebuffer::kBlendModeTraditionalTransparency);
+	_pipeline->drawTexture(_sidePanelNoteSurface->getGLTexture(),
+	                       _gameDrawRect.left + (_gameDrawRect.width() - width) / 2, bottom - height,
+	                       width, height);
 }
 
 void OpenGLGraphicsManager::updateCursorPalette() {
@@ -2094,15 +2310,17 @@ void OpenGLGraphicsManager::recalculateCursorScaling() {
 }
 
 void OpenGLGraphicsManager::updateTextureSettings() {
+	const bool gameFiltering = isGameFiltered();
+
 #if !USE_FORCED_GLES
 	if (_libretroPipeline) {
-		_libretroPipeline->enableLinearFiltering(_currentState.filtering);
+		_libretroPipeline->enableLinearFiltering(gameFiltering);
 		_libretroPipeline->setRotation(_rotationMode);
 	}
 #endif
 
 	if (_gameScreen) {
-		_gameScreen->enableLinearFiltering(_currentState.filtering);
+		_gameScreen->enableLinearFiltering(gameFiltering);
 		_gameScreen->setRotation(_rotationMode);
 	}
 
@@ -2113,12 +2331,12 @@ void OpenGLGraphicsManager::updateTextureSettings() {
 #endif
 
 	if (_cursor) {
-		_cursor->enableLinearFiltering(_currentState.filtering);
+		_cursor->enableLinearFiltering(gameFiltering);
 		_cursor->setRotation(_rotationMode);
 	}
 
 	if (_cursorMask) {
-		_cursorMask->enableLinearFiltering(_currentState.filtering);
+		_cursorMask->enableLinearFiltering(gameFiltering);
 		_cursorMask->setRotation(_rotationMode);
 	}
 

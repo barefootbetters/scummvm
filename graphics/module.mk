@@ -24,6 +24,7 @@ MODULE_OBJS := \
 	fonts/ttf.o \
 	fonts/winfont.o \
 	framelimiter.o \
+	guided_layout.o \
 	hotspot_renderer.o \
 	image-archive.o \
 	korfont.o \
@@ -58,6 +59,7 @@ MODULE_OBJS := \
 	scalerplugin.o \
 	scaler/downscaler.o \
 	scaler/thumbnail_intern.o \
+	side_panel.o \
 	screen.o \
 	scaler/normal.o \
 	segagfx.o \

@@ -34,6 +34,7 @@
 
 #include "engines/engine.h"
 #include "gui/debugger.h"
+#include "gui/guided_play.h"
 #include "gui/message.h"
 
 DefaultEventManager::DefaultEventManager(Common::EventSource *boss) :
@@ -85,6 +86,9 @@ bool DefaultEventManager::pollEvent(Common::Event &event) {
 	if (g_engine)
 		// Handle autosaves if enabled
 		g_engine->handleAutoSave();
+
+	// The side panel, in a game that has one. It may run a loop of its own.
+	GUI::GuidedPlay::poll();
 
 	if (_eventQueue.empty()) {
 		return false;

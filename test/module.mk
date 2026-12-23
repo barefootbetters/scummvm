@@ -10,8 +10,10 @@ TESTS        := $(srcdir)/test/common/*.h \
 	$(srcdir)/test/common/formats/*.h \
 	$(srcdir)/test/audio/*.h \
 	$(srcdir)/test/math/*.h \
-	$(srcdir)/test/image/*.h
-TEST_LIBS    :=
+	$(srcdir)/test/image/*.h \
+	$(srcdir)/test/graphics/guided_layout.h \
+	$(srcdir)/test/gui/*.h
+TEST_LIBS    := gui/guide_sidecar.o
 
 ifdef POSIX
 TEST_LIBS += test/system/null_osystem.o \

@@ -24,6 +24,7 @@
 
 #include "backends/graphics/opengl/framebuffer.h"
 #include "backends/graphics/windowed.h"
+#include "graphics/side_panel.h"
 
 #include "base/plugins.h"
 
@@ -57,7 +58,7 @@ enum {
 	GFX_OPENGL = 0
 };
 
-class OpenGLGraphicsManager : virtual public WindowedGraphicsManager {
+class OpenGLGraphicsManager : virtual public WindowedGraphicsManager, public Graphics::SidePanelHost {
 public:
 	OpenGLGraphicsManager();
 	virtual ~OpenGLGraphicsManager();
@@ -141,6 +142,12 @@ public:
 	 * look like input that went nowhere.
 	 */
 	void showBusySign();
+
+	// SidePanelHost interface
+	Common::Rect getSidePanelRect() const override;
+	void setSidePanelOpen(bool open, bool animate) override;
+	void setSidePanelPicture(const Graphics::Surface &picture) override;
+	void setSidePanelNote(const Graphics::Surface *picture, uint32 milliseconds) override;
 
 	// PaletteManager interface
 	void setPalette(const byte *colors, uint start, uint num) override;
@@ -344,10 +351,64 @@ protected:
 	int getGameRenderScale() const override;
 	void recalculateDisplayAreas() override;
 	void handleResizeImpl(const int width, const int height) override;
+	void placeGame(Common::Rect &drawRect) const override;
 
 	void updateTextureSettings();
 
 	Pipeline *getPipeline() const { return _pipeline; }
+
+	//
+	// Side panel
+	//
+
+	/**
+	 * Copy a picture to a surface that is drawn over the game or beside it.
+	 */
+	void setPanelSurface(Surface *&surface, const Graphics::Surface &picture);
+
+	/**
+	 * Work out how far open the side panel is now, while it slides.
+	 */
+	void advanceSidePanel();
+
+	/**
+	 * Move the game's picture after the side panel moved, and keep the
+	 * pointer on the same spot in the game.
+	 */
+	void followSidePanel();
+
+	/**
+	 * Whether the game's picture is drawn smoothly. The player's filtering
+	 * setting decides, but with the side panel open a scale that isn't whole
+	 * is always smooth, since uneven pixels show more in a smaller picture.
+	 */
+	bool isGameFiltered() const;
+
+	void renderSidePanel();
+	void renderSidePanelNote();
+
+	/** What the side panel shows, or nullptr before it was ever used. */
+	Surface *_sidePanelSurface;
+
+	/** The note over the game, or nullptr without one. */
+	Surface *_sidePanelNoteSurface;
+
+	/** When the note goes away. */
+	uint32 _sidePanelNoteEndTime;
+
+	/** How far open the side panel is, from 0 (closed) to 1 (open). */
+	float _sidePanelPosition;
+
+	/** Where the side panel is sliding from and to, and since when. */
+	float _sidePanelSlideFrom, _sidePanelSlideTo;
+	uint32 _sidePanelSlideStart;
+	bool _sidePanelSliding;
+
+	/**
+	 * The pointer's spot in the game during a slide, and where that put it in
+	 * the window. Converting back and forth at each step would let it drift.
+	 */
+	Common::Point _sidePanelGameCursor, _sidePanelWindowCursor;
 
 	/**
 	 * The default pixel format of the backend.

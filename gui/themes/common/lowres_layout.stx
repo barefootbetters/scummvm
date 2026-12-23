@@ -1827,6 +1827,14 @@
 					height = 'Globals.Button.Height'
 			/>
 			<space size = '2'/>
+			<widget name = 'GuidedPlay'
+					width = '120'
+					height = 'Globals.Button.Height'
+			/>
+			<widget name = 'GuidedBrowse'
+					width = '120'
+					height = 'Globals.Button.Height'
+			/>
 			<widget name = 'Resume'
 					width = '120'
 					height = 'Globals.Button.Height'

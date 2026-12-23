@@ -66,6 +66,7 @@ const char *const ThemeEngine::kImageFastReplaySmallButton = "fastreplay_small.b
 
 struct TextDrawData {
 	const Graphics::Font *_fontPtr;
+	Common::String _scalableFile;
 };
 
 struct WidgetDrawData {
@@ -538,6 +539,7 @@ bool ThemeEngine::addFont(TextData textId, const Common::String &language, const
 		delete _texts[textId];
 
 	_texts[textId] = new TextDrawData;
+	_texts[textId]->_scalableFile = scalableFile;
 
 	if (file == "default") {
 		_texts[textId]->_fontPtr = _font;
@@ -1887,6 +1889,20 @@ const Graphics::Font *ThemeEngine::loadScalableFont(const Common::String &filena
 		return font;
 #endif
 	return nullptr;
+}
+
+const Graphics::Font *ThemeEngine::getFontAtSize(FontStyle style, int pixelSize) {
+	const TextDrawData *text = _texts[fontStyleToData(style)];
+	if (text && !text->_scalableFile.empty()) {
+		Common::String name;
+		const Graphics::Font *font = loadScalableFont(text->_scalableFile, pixelSize, name);
+		if (font) {
+			if (font != FontMan.getFontByName(name))
+				FontMan.assignFontToName(name, font);
+			return font;
+		}
+	}
+	return getFont(style);
 }
 
 const Graphics::Font *ThemeEngine::loadFont(const Common::String &filename, Common::String &name) {

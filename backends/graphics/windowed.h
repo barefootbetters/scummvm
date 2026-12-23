@@ -357,6 +357,15 @@ protected:
 	}
 
 	/**
+	 * Lets a backend put the game somewhere other than where the stretch mode
+	 * does, to make room for a side panel.
+	 *
+	 * @param drawRect The game's draw rect as the stretch mode has it, shake
+	 *                 offset included. Left alone, it is used as it is.
+	 */
+	virtual void placeGame(Common::Rect &drawRect) const {}
+
+	/**
 	 * Recalculates the display areas for the game and overlay surfaces within
 	 * the window.
 	 */
@@ -380,6 +389,7 @@ protected:
 		populateDisplayAreaDrawRect(getDesiredGameAspectRatio(),
 				getWidth() * getGameRenderScale(), getHeight() * getGameRenderScale(),
 				safeArea, _gameDrawRect);
+		placeGame(_gameDrawRect);
 
 		if (getOverlayHeight()) {
 			const int16 overlayWidth = getOverlayWidth(),
