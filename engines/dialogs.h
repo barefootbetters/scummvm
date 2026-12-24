@@ -49,7 +49,8 @@ public:
 		kLauncherCmd = 'LNCR',
 		kChooseCmd = 'CHOS',
 		kGuidedPlayCmd = 'GDPL',
-		kGuidedBrowseCmd = 'GDBR'
+		kGuidedBrowseCmd = 'GDBR',
+		kShareIdeaCmd = 'IDEA'
 	};
 
 public:
@@ -59,6 +60,8 @@ public:
 	virtual void handleCommand(GUI::CommandSender *sender, uint32 cmd, uint32 data) override;
 
 	virtual void reflowLayout() override;
+
+	void open() override;
 
 protected:
 	void save();
@@ -74,6 +77,9 @@ protected:
 	GUI::ButtonWidget    *_helpButton;
 	GUI::ButtonWidget    *_guidedPlayButton;
 	GUI::ButtonWidget    *_guidedBrowseButton;
+
+	/** Where the pointer was in the game, before the menu got its own */
+	Common::Point         _gamePointer;
 
 	GUI::Dialog          *_aboutDialog;
 

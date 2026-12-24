@@ -1637,6 +1637,10 @@
 						height = '12'
 				/>
 				<space size = '1'/>
+				<widget name = 'ShareIdea'
+						width = '120'
+						height = '12'
+				/>
 				<widget name = 'Options'
 						width = '120'
 						height = '12'

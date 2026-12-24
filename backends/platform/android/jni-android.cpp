@@ -109,6 +109,7 @@ jmethodID JNI::_MID_receiveGames = 0;
 jmethodID JNI::_MID_printPage = 0;
 jmethodID JNI::_MID_hasGameCode = 0;
 jmethodID JNI::_MID_gameCodeDialog = 0;
+jmethodID JNI::_MID_keepIdea = 0;
 jmethodID JNI::_MID_notifyHTTPService = 0;
 jmethodID JNI::_MID_getTTSManager = 0;
 jmethodID JNI::_MID_getMIDIDevices = 0;
@@ -733,6 +734,35 @@ bool JNI::hasGameCode() {
 	return stored;
 }
 
+bool JNI::keepIdea(const Common::String &json, const byte *png, uint32 size) {
+	JNIEnv *env = JNI::getEnv();
+
+	jbyteArray data = nullptr;
+	if (png) {
+		data = env->NewByteArray(size);
+		if (data)
+			env->SetByteArrayRegion(data, 0, size, (const jbyte *)png);
+		else
+			env->ExceptionClear();
+	}
+	jstring java_json = convertToJString(env, Common::U32String(json));
+
+	bool kept = env->CallBooleanMethod(_jobj, _MID_keepIdea, data, java_json);
+
+	if (env->ExceptionCheck()) {
+		LOGE("Failed to keep an idea");
+
+		env->ExceptionDescribe();
+		env->ExceptionClear();
+		kept = false;
+	}
+
+	env->DeleteLocalRef(java_json);
+	if (data)
+		env->DeleteLocalRef(data);
+	return kept;
+}
+
 void JNI::gameCodeDialog(bool remove) {
 	JNIEnv *env = JNI::getEnv();
 
@@ -982,6 +1012,7 @@ void JNI::create(JNIEnv *env, jobject self, jobject asset_manager,
 	FIND_METHOD(, printPage, "([BIIIIIII)V");
 	FIND_METHOD(, hasGameCode, "()Z");
 	FIND_METHOD(, gameCodeDialog, "(Z)V");
+	FIND_METHOD(, keepIdea, "([BLjava/lang/String;)Z");
 	FIND_METHOD(, notifyHTTPService, "(IZ)V");
 	FIND_METHOD(, getTTSManager, "()Lorg/scummvm/scummvm/TextToSpeechManager;");
 	FIND_METHOD(, getMIDIDevices, "()[Ljava/lang/String;");
