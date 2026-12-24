@@ -911,6 +911,16 @@ public class ScummVMActivity extends Activity {
 			} else return "";
 		}
 
+		/** The APK's version name, "2026.4.1-play.15" say */
+		@Override
+		protected String getAppVersion() {
+			try {
+				return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+			} catch (PackageManager.NameNotFoundException e) {
+				return null;
+			}
+		}
+
 		@Override
 		protected void setCurrentGame(String target) {
 			Uri data = null;

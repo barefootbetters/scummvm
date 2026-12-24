@@ -332,6 +332,14 @@ static void registerPackagedDefaults() {
 			keys += ", ";
 		keys += kv.key;
 	}
+
+	// The launcher's version line. A tvapp.ini is shared by every build, so
+	// the version comes from the APK
+	if (ConfMan.get("app_version").empty()) {
+		const Common::String version = JNI::getAppVersion();
+		if (!version.empty())
+			ConfMan.registerDefault("app_version", version);
+	}
 	LOGI("Packaged defaults registered from tvapp.ini: %s", keys.empty() ? "(none)" : keys.c_str());
 }
 

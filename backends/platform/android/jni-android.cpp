@@ -101,6 +101,7 @@ jmethodID JNI::_MID_setOrientation = 0;
 jmethodID JNI::_MID_getScummVMBasePath;
 jmethodID JNI::_MID_getScummVMConfigPath;
 jmethodID JNI::_MID_getScummVMLogPath;
+jmethodID JNI::_MID_getAppVersion = 0;
 jmethodID JNI::_MID_setCurrentGame = 0;
 jmethodID JNI::_MID_installPackage = 0;
 jmethodID JNI::_MID_removePackages = 0;
@@ -501,6 +502,33 @@ void JNI::setOrientation(int orientation) {
 		env->ExceptionDescribe();
 		env->ExceptionClear();
 	}
+}
+
+Common::String JNI::getAppVersion() {
+	JNIEnv *env = JNI::getEnv();
+
+	jstring versionObj = (jstring)env->CallObjectMethod(_jobj, _MID_getAppVersion);
+
+	if (env->ExceptionCheck()) {
+		LOGE("Failed to get the app's version");
+
+		env->ExceptionDescribe();
+		env->ExceptionClear();
+
+		return Common::String();
+	}
+	if (!versionObj)
+		return Common::String();
+
+	Common::String version;
+	const char *versionP = env->GetStringUTFChars(versionObj, 0);
+	if (versionP != 0) {
+		version = Common::String(versionP);
+		env->ReleaseStringUTFChars(versionObj, versionP);
+	}
+	env->DeleteLocalRef(versionObj);
+
+	return version;
 }
 
 Common::String JNI::getScummVMBasePath() {
@@ -946,6 +974,7 @@ void JNI::create(JNIEnv *env, jobject self, jobject asset_manager,
 	FIND_METHOD(, getScummVMBasePath, "()Ljava/lang/String;");
 	FIND_METHOD(, getScummVMConfigPath, "()Ljava/lang/String;");
 	FIND_METHOD(, getScummVMLogPath, "()Ljava/lang/String;");
+	FIND_METHOD(, getAppVersion, "()Ljava/lang/String;");
 	FIND_METHOD(, setCurrentGame, "(Ljava/lang/String;)V");
 	FIND_METHOD(, installPackage, "(Ljava/lang/String;)V");
 	FIND_METHOD(, removePackages, "(Ljava/lang/String;)V");
