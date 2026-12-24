@@ -128,6 +128,8 @@ public abstract class ScummVM implements SurfaceHolder.Callback,
 	/** @noinspection unused */ @Keep
 	abstract protected String getScummVMLogPath();
 	/** @noinspection unused */ @Keep
+	abstract protected String getAppVersion();
+	/** @noinspection unused */ @Keep
 	abstract protected void setCurrentGame(String target);
 	/** @noinspection unused */ @Keep
 	abstract protected void installPackage(String id);

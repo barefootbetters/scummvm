@@ -96,9 +96,10 @@ static Common::String packagedAppName() {
 	return ConfMan.get("app_name");
 }
 
-// A packaged app's version: the config key "app_version" where its
-// packaging sets one, else the ScummVM version it's built on, up to the
-// first character that isn't a digit or a dot ("2026.4.1git..." is 2026.4.1)
+// A packaged app's version: the config key "app_version" where its packaging
+// sets one (on Android, the APK's own version name), else the ScummVM version
+// it's built on, up to the first character that isn't a digit or a dot
+// ("2026.4.1git..." is 2026.4.1)
 static Common::String packagedAppVersion() {
 	const Common::String set = ConfMan.get("app_version");
 	if (!set.empty())
@@ -113,19 +114,15 @@ static Common::String packagedAppVersion() {
 	return version;
 }
 
-// The version line under the launcher logo. On a TV a packaged app leaves it
-// blank: its logo already names it, and its About dialog carries the ScummVM
-// credit and version. On a computer it shows the app's own version.
+// The version line under the launcher logo. A packaged app shows its own
+// version: its logo already names it, and its About dialog carries the
+// ScummVM credit and version.
 static Common::U32String launcherVersionLine() {
 	const Common::String appName = packagedAppName();
 	if (appName.empty())
 		return Common::U32String(gScummVMFullVersion);
-#ifdef ANDROID_BACKEND
-	return Common::U32String();
-#else
 	// I18N: The version line of a packaged app built on ScummVM. %s is its version number
 	return Common::U32String::format(_("Version %s"), packagedAppVersion().c_str());
-#endif
 }
 
 // A string that names ScummVM: ScummVM's own when no app name is set, else
@@ -1404,18 +1401,21 @@ private:
 
 	void updateStorageLabel(const Common::StringArray &paths);
 
-#ifndef ANDROID_BACKEND
-	// A packaged app on a computer: its website (config key "app_site") as a
-	// QR code, top right, that opens the site when clicked, and a Check for
-	// Updates button beside it when it has "app_update_url". Placed by
-	// reflowLayout, as themes have no layout for them
+	// A packaged app: its website (config key "app_site") as a QR code, top
+	// right, that opens the site when clicked. Placed by reflowLayout, as
+	// themes have no layout for it
 	PicButtonWidget *_siteCode = nullptr;
-	ButtonWidget *_updatesButton = nullptr;
 	int _siteCodeSide = 0;
 	int _siteCodeDrawn = 0;
-	UpdateCheck *_updateCheck = nullptr;
 
 	void drawSiteCode();
+
+#ifndef ANDROID_BACKEND
+	// On a computer, a Check for Updates button beside the QR code when the
+	// app has "app_update_url". Android leaves updates to the store
+	ButtonWidget *_updatesButton = nullptr;
+	UpdateCheck *_updateCheck = nullptr;
+
 	void checkForUpdates();
 	void showUpdateResult();
 #endif
@@ -2098,10 +2098,10 @@ void LauncherGrid::handleCommand(CommandSender *sender, uint32 cmd, uint32 data)
 	case kBuyCmd:
 		openSelectedListing();
 		break;
-#ifndef ANDROID_BACKEND
 	case kOpenSiteCmd:
 		g_system->openUrl(ConfMan.get("app_site"));
 		break;
+#ifndef ANDROID_BACKEND
 	case kCheckUpdatesCmd:
 		checkForUpdates();
 		break;
@@ -2466,11 +2466,11 @@ void LauncherGrid::addGame() {
 
 void LauncherGrid::handleTickle() {
 	LauncherDialog::handleTickle();
-#ifndef ANDROID_BACKEND
 	// The QR code's picture is set once the dialog shows, as a button drops
 	// pictures set while it's hidden
 	if (_siteCode && _siteCodeDrawn != _siteCodeSide)
 		drawSiteCode();
+#ifndef ANDROID_BACKEND
 	showUpdateResult();
 #endif
 #ifdef ANDROID_BACKEND
@@ -2535,7 +2535,6 @@ void LauncherGrid::reflowLayout() {
 		_storageLabel->setSize(MAX<int16>(right - x, 1), _gridItemSizeLabel->getHeight());
 	}
 
-#ifndef ANDROID_BACKEND
 	Widget *help = findWidget(Common::String(_title + ".HelpButton").c_str());
 	if (!_siteCode || !help)
 		return;
@@ -2553,16 +2552,23 @@ void LauncherGrid::reflowLayout() {
 	// The version line and Check for Updates, right-aligned beside it: the
 	// version on the help button's row, which the logo leaves room for as
 	// it's short, and the button on the search row below, where there's room
-	// for its width
+	// for its width. On Android there's no such button, and the version, which
+	// is longer there, has the search row
 	const int16 textRight = codeLeft - 2 * gap;
 	StaticTextWidget *ver = (StaticTextWidget *)findWidget(Common::String(_title + ".Version").c_str());
+	Widget *search = findWidget(Common::String(_title + ".Search").c_str());
 	if (ver) {
+		Widget *row = help;
+#ifdef ANDROID_BACKEND
+		if (search)
+			row = search;
+#endif
 		const int16 w = MIN<int16>(g_gui.getStringWidth(ver->getLabel()) + gap, MAX<int16>(textRight - _grid->getRelX(), 1));
-		ver->setPos(textRight - w, top + (help->getHeight() - ver->getHeight()) / 2);
+		ver->setPos(textRight - w, row->getRelY() + (row->getHeight() - ver->getHeight()) / 2);
 		ver->setSize(w, ver->getHeight());
 		ver->setAlign(Graphics::kTextAlignRight);
 	}
-	Widget *search = findWidget(Common::String(_title + ".Search").c_str());
+#ifndef ANDROID_BACKEND
 	if (_updatesButton && search) {
 		const int16 w = g_gui.getStringWidth(_updatesButton->getLabel()) + 4 * g_gui.getStringWidth(Common::U32String("M"));
 		const int16 h = help->getHeight();
@@ -2572,7 +2578,6 @@ void LauncherGrid::reflowLayout() {
 #endif
 }
 
-#ifndef ANDROID_BACKEND
 void LauncherGrid::drawSiteCode() {
 	if (!_siteCode || _siteCodeSide <= 0)
 		return;
@@ -2582,6 +2587,15 @@ void LauncherGrid::drawSiteCode() {
 	if (!surf)
 		return;
 	_siteCode->setGfx(surf, kPicButtonStateEnabled, false);
+	// With the focus on it, a frame in the outer half of the light border:
+	// the button itself isn't drawn, so nothing else would show it
+	const int frame = MAX(surf->w / (code.size() + 4), 2);
+	const uint32 color = surf->format.RGBToColor(148, 166, 10);
+	surf->fillRect(Common::Rect(0, 0, surf->w, frame), color);
+	surf->fillRect(Common::Rect(0, surf->h - frame, surf->w, surf->h), color);
+	surf->fillRect(Common::Rect(0, 0, frame, surf->h), color);
+	surf->fillRect(Common::Rect(surf->w - frame, 0, surf->w, surf->h), color);
+	_siteCode->setGfx(surf, kPicButtonHighlight, false);
 	surf->free();
 	delete surf;
 	// The button keeps no picture while hidden; try again from handleTickle
@@ -2590,6 +2604,7 @@ void LauncherGrid::drawSiteCode() {
 	_siteCode->markAsDirty();
 }
 
+#ifndef ANDROID_BACKEND
 void LauncherGrid::checkForUpdates() {
 	const Common::String url = ConfMan.get("app_update_url");
 #ifdef USE_HTTP
@@ -2702,7 +2717,6 @@ void LauncherGrid::build() {
 	if (!packagedAppName().empty())
 #endif
 		_storageLabel = new StaticTextWidget(this, 0, 0, 1, 1, Common::U32String(), Graphics::kTextAlignRight);
-#ifndef ANDROID_BACKEND
 	if (!packagedAppName().empty() && !ConfMan.get("app_site").empty()) {
 		const Common::String site = ConfMan.get("app_site");
 		Common::String shown = site;
@@ -2716,6 +2730,7 @@ void LauncherGrid::build() {
 		_siteCode = new PicButtonWidget(this, 0, 0, 1, 1, Common::U32String::format(_("Scan with a phone, or click to open %s"), shown.c_str()), kOpenSiteCmd);
 		_siteCode->setButtonDisplay(false);
 	}
+#ifndef ANDROID_BACKEND
 	if (!packagedAppName().empty() && !ConfMan.get("app_update_url").empty())
 		// I18N: Button in a packaged app built on ScummVM that looks for a newer version of the app
 		_updatesButton = new ButtonWidget(this, 0, 0, 1, 1, _("Check for Updates"), Common::U32String(), kCheckUpdatesCmd);

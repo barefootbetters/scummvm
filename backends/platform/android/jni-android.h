@@ -100,6 +100,7 @@ public:
 	static Common::String getScummVMAssetsPath();
 	static Common::String getScummVMConfigPath();
 	static Common::String getScummVMLogPath();
+	static Common::String getAppVersion();
 	static jint getAndroidSDKVersionId();
 	static void setCurrentGame(const Common::String &target);
 	// The library installs or updates a package (WP-145; both builds since CL-010)
@@ -175,6 +176,7 @@ private:
 	static jmethodID _MID_getScummVMBasePath;
 	static jmethodID _MID_getScummVMConfigPath;
 	static jmethodID _MID_getScummVMLogPath;
+	static jmethodID _MID_getAppVersion;
 	static jmethodID _MID_setCurrentGame;
 	static jmethodID _MID_installPackage;
 	static jmethodID _MID_removePackages;
