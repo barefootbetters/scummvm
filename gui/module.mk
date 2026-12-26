@@ -23,6 +23,7 @@ MODULE_OBJS := \
 	guide_tips.o \
 	guided_play.o \
 	guided_preview.o \
+	share_idea.o \
 	helpdialog.o \
 	imagealbum-dialog.o \
 	launcher.o \

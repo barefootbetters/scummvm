@@ -90,6 +90,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.RequiresApi;
 
 import org.scummvm.scummvm.advanced.GameCode;
+import org.scummvm.scummvm.advanced.Ideas;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -988,6 +989,12 @@ public class ScummVMActivity extends Activity {
 		@Override
 		protected boolean hasGameCode() {
 			return GameCode.isStored(ScummVMActivity.this);
+		}
+
+		@Override
+		protected boolean keepIdea(byte[] png, String json) {
+			// Share an Idea in a game's menu (CL-015): saved here, sent later
+			return Ideas.keep(ScummVMActivity.this, png, json);
 		}
 
 		@Override

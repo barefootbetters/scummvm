@@ -115,6 +115,8 @@ public:
 	static bool hasGameCode();
 	/** Shows the enter or remove game code dialog, and waits until it closes (CL-010) */
 	static void gameCodeDialog(bool remove);
+	/** Saves an idea shared from a game's menu, to be sent to the game server (CL-015); png may be null */
+	static bool keepIdea(const Common::String &json, const byte *png, uint32 size);
 	static void notifyHTTPService(int localPort, bool minimal);
 	static jobject getTTSManager();
 	static Common::Array<Common::String> getMIDIDevices();
@@ -184,6 +186,7 @@ private:
 	static jmethodID _MID_printPage;
 	static jmethodID _MID_hasGameCode;
 	static jmethodID _MID_gameCodeDialog;
+	static jmethodID _MID_keepIdea;
 	static jmethodID _MID_notifyHTTPService;
 	static jmethodID _MID_getTTSManager;
 	static jmethodID _MID_getMIDIDevices;

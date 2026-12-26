@@ -50,9 +50,13 @@ public final class Packages {
 		return intent != null && intent.getBooleanExtra(EXTRA_RESTART, false);
 	}
 
-	/** Starts the launch-time manifest fetch that feeds the library's Get and Update tiles. */
+	/**
+	 * Starts the launch-time manifest fetch that feeds the library's Get and
+	 * Update tiles, and sends the ideas still waiting on this TV (CL-015).
+	 */
 	public static void onAppStart(Context context) {
 		AvailableList.fetchInBackground(context);
+		Ideas.sendInBackground(context);
 	}
 
 	/** Opens the one-package install screen for a Get tile or a tray's Update. */
