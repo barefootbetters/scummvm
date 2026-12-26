@@ -203,13 +203,14 @@ void GridItemWidget::drawWidget() {
 
 	// Draw the play band. While the grid has the focus, the selected entry's
 	// band shows it as its title does. A package not yet installed reads
-	// "Get", a game whose package has a newer version "Update", and a game
-	// sold on Google Play "Buy"
+	// "Get", a game whose package has a newer version "Update", a game sold
+	// on Google Play "Buy", and a storybook "Open"
 	if (!band.isEmpty()) {
 		Common::Rect button(band.left + margin, band.top + margin, band.right - margin, band.bottom - margin);
 		const Common::U32String bandLabel = _activeEntry->kind == GridItemInfo::kKindGet ? _("Get") :
 			_activeEntry->kind == GridItemInfo::kKindUpdate ? _("Update") :
-			_activeEntry->kind == GridItemInfo::kKindBuy ? _("Buy") : _("Play");
+			_activeEntry->kind == GridItemInfo::kKindBuy ? _("Buy") :
+			_activeEntry->kind == GridItemInfo::kKindBook ? _("Open") : _("Play");
 		if (isSelected && _grid->_hasFocus) {
 			// A game's selected band also says how to reach its saves and
 			// settings, when the band has room for a second line
@@ -1483,6 +1484,11 @@ void GridWidget::openTrayAtSelected() {
 		// Nor does a game sold on Google Play: it opens its listing
 		if (_selectedEntry->kind == GridItemInfo::kKindBuy) {
 			sendCommand(kBuyCmd, _selectedEntry->entryID);
+			return;
+		}
+		// Nor does a storybook: it opens its own app
+		if (_selectedEntry->kind == GridItemInfo::kKindBook) {
+			sendCommand(kOpenBookCmd, _selectedEntry->entryID);
 			return;
 		}
 		// Where choosing the game starts it, its tray doesn't repeat Play
