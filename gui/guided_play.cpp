@@ -630,16 +630,21 @@ private:
 };
 #endif
 
-/**
- * Ask the running game. No engine can say which room it is in yet, so there
- * is only the test's.
- */
+/** Asks the running game, through the guide functions of its engine. */
+class EngineGuideSource : public GuideSource {
+public:
+	Common::String getRoom() const override { return g_engine->getGuideRoom(); }
+	bool getValue(const Common::String &name, int &value) const override { return g_engine->getGuideValue(name, value); }
+	Common::Point getViewOrigin() const override { return g_engine->getGuideViewOrigin(); }
+};
+
+/** The running game, or a test's stand-in for it. */
 GuideSource *createGuideSource() {
 #ifndef RELEASE_BUILD
 	if (ConfMan.hasKey("guided_test_file"))
 		return new TestGuideSource(ConfMan.getPath("guided_test_file"));
 #endif
-	return nullptr;
+	return g_engine ? new EngineGuideSource() : nullptr;
 }
 
 /** The map's areas as the player may see them. */

@@ -113,7 +113,7 @@ public:
 	void addSubtitleToQueue(const byte *text, const Common::Point &pos, byte color, byte charset, bool center, bool wrap);
 	void clearSubtitleQueue();
 	void displayDialog() override;
-	bool isSmushActive() override { return _smushActive; }
+	bool isSmushActive() const override { return _smushActive; }
 	bool isInsaneActive() override { return _insane ? _insane->isInsaneActive() : false; }
 	Insane *getInsane() { return _insane; }
 #ifdef ENABLE_REBEL2_PSX
