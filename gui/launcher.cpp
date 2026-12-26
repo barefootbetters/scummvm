@@ -1427,19 +1427,26 @@ private:
 	// The Google Play app id behind each Buy tile, in step with _domains;
 	// "" for every other entry
 	Common::StringArray _playIds;
+	// The app id behind each storybook's Open tile, in step with _domains; ""
+	// for every other entry
+	Common::StringArray _bookIds;
 #ifdef ANDROID_BACKEND
 	// packages/available.json, as last read, and when it was last checked
 	Common::String _availableStamp;
 	uint32 _availableChecked = 0;
 	// store/games.json, as last read
 	Common::String _storeStamp;
+	// books/installed.json, as last read
+	Common::String _booksStamp;
 
 	void addPackageTiles(Common::Array<LauncherEntry> &domainList, Common::Array<GridItemInfo> &gridList,
 						 const Common::StringArray &paths);
 	void addStoreTiles(Common::Array<LauncherEntry> &domainList, Common::Array<GridItemInfo> &gridList);
+	void addBookTiles(Common::Array<LauncherEntry> &domainList, Common::Array<GridItemInfo> &gridList);
 #endif
 	void installSelectedPackage();
 	void openSelectedListing();
+	void openSelectedBook();
 };
 #endif // !DISABLE_LAUNCHERDISPLAY_GRID
 
@@ -2076,12 +2083,14 @@ void LauncherGrid::handleCommand(CommandSender *sender, uint32 cmd, uint32 data)
 	switch (cmd) {
 	case kPlayButtonCmd:
 	case kItemDoubleClickedCmd: {
-		// Playing a package tile that isn't installed installs it instead, and
-		// a Buy tile opens its Google Play listing
+		// Playing a package tile that isn't installed installs it instead, a
+		// Buy tile opens its Google Play listing, and a storybook its own app
 		const int sel = getSelected();
 		if (sel >= 0 && sel < (int)_domains.size() && _domains[sel].empty()) {
 			if (sel < (int)_playIds.size() && !_playIds[sel].empty())
 				openSelectedListing();
+			else if (sel < (int)_bookIds.size() && !_bookIds[sel].empty())
+				openSelectedBook();
 			else
 				installSelectedPackage();
 		} else
@@ -2097,6 +2106,9 @@ void LauncherGrid::handleCommand(CommandSender *sender, uint32 cmd, uint32 data)
 		break;
 	case kBuyCmd:
 		openSelectedListing();
+		break;
+	case kOpenBookCmd:
+		openSelectedBook();
 		break;
 	case kOpenSiteCmd:
 		g_system->openUrl(ConfMan.get("app_site"));
@@ -2168,6 +2180,7 @@ void LauncherGrid::updateListing(int selPos) {
 	_domainTitles.clear();
 	_packageIds.clear();
 	_playIds.clear();
+	_bookIds.clear();
 	const Common::ConfigManager::DomainMap &domains = ConfMan.getGameDomains();
 
 	// Turn it into a sorted list of entries
@@ -2204,12 +2217,15 @@ void LauncherGrid::updateListing(int selPos) {
 		_domainTitles.push_back(curDomain.description); // Store the game description (user's name for it)
 		_packageIds.push_back(Common::String());
 		_playIds.push_back(Common::String());
+		_bookIds.push_back(Common::String());
 		paths.push_back(path);
 	}
 
 #ifdef ANDROID_BACKEND
 	// A test build's packages: Get tiles after the games, and Update marks
 	addPackageTiles(domainList, gridList, paths);
+	// Storybooks installed as their own apps: Open tiles
+	addBookTiles(domainList, gridList);
 	// Games sold on Google Play that aren't in the library: Buy tiles last
 	addStoreTiles(domainList, gridList);
 #endif
@@ -2257,6 +2273,11 @@ static Common::String availableStamp() {
 // StoreList fetches the list at start and keeps it here, in every build
 static Common::String storeFile() {
 	return JNI::getScummVMBasePath() + "/store/games.json";
+}
+
+// The storybooks installed beside this app, as Java's BookList last saw them
+static Common::String booksFile() {
+	return JNI::getScummVMBasePath() + "/books/installed.json";
 }
 
 // The covers the package store keeps (Covers.java), in packages/.covers/icons/:
@@ -2364,6 +2385,7 @@ void LauncherGrid::addPackageTiles(Common::Array<LauncherEntry> &domainList, Com
 		_domainTitles.push_back(title);
 		_packageIds.push_back(id);
 		_playIds.push_back(Common::String());
+		_bookIds.push_back(Common::String());
 		++added;
 	}
 	delete root;
@@ -2423,10 +2445,58 @@ void LauncherGrid::addStoreTiles(Common::Array<LauncherEntry> &domainList, Commo
 		_domainTitles.push_back(title);
 		_packageIds.push_back(Common::String());
 		_playIds.push_back(playId);
+		_bookIds.push_back(Common::String());
 		++added;
 	}
 	delete root;
 	debug(1, "Store: %d game(s) to buy", added);
+}
+
+void LauncherGrid::addBookTiles(Common::Array<LauncherEntry> &domainList, Common::Array<GridItemInfo> &gridList) {
+	const Common::String file = booksFile();
+	_booksStamp = fileStamp(file);
+	if (_booksStamp.empty())
+		return;
+	Common::FSNode node(Common::Path(file, '/'));
+	Common::SeekableReadStream *stream = node.createReadStream();
+	if (!stream)
+		return;
+	const Common::String text = stream->readString(0, stream->size());
+	delete stream;
+
+	Common::JSONValue *root = Common::JSON::parse(text.c_str());
+	if (!root || !root->isObject() || !root->asObject().contains("books") || !root->asObject()["books"]->isArray()) {
+		warning("Books: %s isn't a book list; no Open tiles", file.c_str());
+		delete root;
+		return;
+	}
+	for (const Common::JSONValue *entry : root->asObject()["books"]->asArray()) {
+		if (!entry->isObject())
+			continue;
+		const Common::JSONObject &o = entry->asObject();
+		Common::String fields[4];
+		const char *const names[4] = { "title", "appid", "engineid", "gameid" };
+		bool ok = true;
+		for (int f = 0; f < 4; ++f) {
+			if (o.contains(names[f]) && o[names[f]]->isString())
+				fields[f] = o[names[f]]->asString();
+			ok = ok && !fields[f].empty();
+		}
+		if (!ok)
+			continue;
+		const Common::String &title = fields[0], &appId = fields[1], &engineid = fields[2], &gameid = fields[3];
+
+		gridList.push_back(GridItemInfo(gridList.size(), engineid, gameid, title, title, Common::String(),
+										Common::UNK_LANG, Common::kPlatformUnknown, true, false));
+		gridList.back().kind = GridItemInfo::kKindBook;
+		domainList.push_back(LauncherEntry(Common::String(), engineid, gameid, title, title, nullptr));
+		_domains.push_back(Common::String());
+		_domainTitles.push_back(title);
+		_packageIds.push_back(Common::String());
+		_playIds.push_back(Common::String());
+		_bookIds.push_back(appId);
+	}
+	delete root;
 }
 #endif
 
@@ -2448,6 +2518,13 @@ void LauncherGrid::openSelectedListing() {
 	// shows the play.google.com page instead
 	debug(1, "Store: opening the Google Play listing of %s", _playIds[sel].c_str());
 	g_system->openUrl("market://details?id=" + _playIds[sel]);
+}
+
+void LauncherGrid::openSelectedBook() {
+	const int sel = getSelected();
+	if (sel < 0 || sel >= (int)_bookIds.size() || _bookIds[sel].empty())
+		return;
+	g_system->openUrl("android-app://" + _bookIds[sel]);
 }
 
 #ifdef ANDROID_BACKEND
@@ -2474,14 +2551,15 @@ void LauncherGrid::handleTickle() {
 	showUpdateResult();
 #endif
 #ifdef ANDROID_BACKEND
-	// The package and store lists can change after the library is shown (a
+	// The package, store and book lists can change after the library is shown (a
 	// fetch that finishes late, an install); look at them once a second
 	const uint32 now = g_system->getMillis();
 	if (now - _availableChecked < 1000)
 		return;
 	_availableChecked = now;
-	if (availableStamp() != _availableStamp || fileStamp(storeFile()) != _storeStamp) {
-		debug(1, "WP-145: the package or store list changed; listing again");
+	if (availableStamp() != _availableStamp || fileStamp(storeFile()) != _storeStamp ||
+			fileStamp(booksFile()) != _booksStamp) {
+		debug(1, "WP-145: the package, store or book list changed; listing again");
 		updateListing();
 		_grid->reflowLayout();
 		g_gui.scheduleTopDialogRedraw();

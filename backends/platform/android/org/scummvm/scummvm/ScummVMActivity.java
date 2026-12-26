@@ -1404,6 +1404,7 @@ public class ScummVMActivity extends Activity {
 		});
 
 		StoreList.fetchInBackground(_actualScummVMDataDir);
+		BookList.refresh(this, _actualScummVMDataDir);
 
 		_scummvm_thread = new Thread(null, _scummvm, "ScummVM", 8388608); // 8MB
 		_scummvm_thread.start();
@@ -1494,6 +1495,7 @@ public class ScummVMActivity extends Activity {
 		_scummvm.setArgs(args);
 
 		StoreList.fetchInBackground(_actualScummVMDataDir);
+		BookList.refresh(this, _actualScummVMDataDir);
 
 		_scummvm_thread = new Thread(_scummvm, "ScummVM");
 		_scummvm_thread.start();
@@ -1508,6 +1510,9 @@ public class ScummVMActivity extends Activity {
 		super.onResume();
 
 		CompatHelpers.HideSystemStatusBar.hide(getWindow());
+
+		// A book can be installed or removed while Classics is in the background
+		BookList.refresh(this, _actualScummVMDataDir);
 
 		if (_scummvm != null)
 			_scummvm.setPause(false);
@@ -2783,12 +2788,28 @@ public class ScummVMActivity extends Activity {
 		}
 	}
 
+	private boolean startBook(String appId) {
+		Intent intent = BookList.launchIntent(this, appId);
+		if (intent == null) {
+			Log.i(ScummVM.LOG_TAG, "openUrl: " + appId + " isn't an installed book");
+			return false;
+		}
+		try {
+			startActivity(intent);
+			return true;
+		} catch (ActivityNotFoundException | SecurityException e) {
+			Log.w(ScummVM.LOG_TAG, "openUrl: can't start " + appId, e);
+			return false;
+		}
+	}
+
 	/**
 	 * g_system->openUrl(), on ScummVM's thread. On a TV a web address shows as
 	 * a QR code for a phone, with Open on this TV where a browser is
 	 * installed; elsewhere it opens in the browser. A Google Play address
 	 * (market://details?id=...) opens the Play Store, or where there's none,
-	 * shows its play.google.com address the same way.
+	 * shows its play.google.com address the same way. A storybook's address
+	 * (android-app://<app id>) starts the book's own app.
 	 */
 	private boolean openLink(String url) {
 		Uri uri = Uri.parse(url);
@@ -2802,6 +2823,8 @@ public class ScummVMActivity extends Activity {
 			url = "https://play.google.com/store/apps/details?id=" + Uri.encode(id);
 			scheme = "https";
 		}
+		if (scheme.equals("android-app"))
+			return startBook(uri.getHost());
 		if (!scheme.equals("http") && !scheme.equals("https"))
 			return startViewActivity(url);
 

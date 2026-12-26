@@ -51,19 +51,23 @@ enum {
 	// The tray's Delete download, for a game that came as a package
 	kDeleteDownloadCmd = 'DELD',
 	// A Buy tile asks for its Google Play listing
-	kBuyCmd = 'BUYG'
+	kBuyCmd = 'BUYG',
+	// An Open tile asks for its storybook's app
+	kOpenBookCmd = 'BOOK'
 };
 
 /* GridItemInfo */
 struct GridItemInfo {
 	// What the tile is: a game in the library, a package that can be
-	// installed (Get), a game whose package has a newer version (Update), or
-	// a game sold on Google Play (Buy)
+	// installed (Get), a game whose package has a newer version (Update), a
+	// game sold on Google Play (Buy), or a storybook installed as its own app
+	// (Open)
 	enum Kind {
 		kKindInstalled,
 		kKindGet,
 		kKindUpdate,
-		kKindBuy
+		kKindBuy,
+		kKindBook
 	};
 
 	bool		isHeader, validEntry;
@@ -71,7 +75,7 @@ struct GridItemInfo {
 	// The game is a downloaded package, so its tray can delete the download
 	bool		canDelete = false;
 
-	// A game in the library has saves and settings; a Get or Buy tile doesn't
+	// A game in the library has saves and settings; a Get, Buy or Open tile doesn't
 	bool inLibrary() const { return kind == kKindInstalled || kind == kKindUpdate; }
 	int 		entryID;
 	Common::String 		engineid;

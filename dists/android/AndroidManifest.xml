@@ -51,6 +51,8 @@
 		android:required="true" />
 
 	<queries>
+		<!-- Storybooks the library lists and opens (BookList.java) -->
+		<package android:name="com.barefootbetters.storybook.spike" />
 		<intent>
 			<action android:name="android.intent.action.TTS_SERVICE" />
 		</intent>
