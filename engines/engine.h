@@ -607,6 +607,24 @@ public:
 	HotspotKeyMode effectiveHotspotKeyMode() const;
 
 	/**
+	 * @name Guided Play
+	 * What a guide's panel asks the running game, a few times a second. They
+	 * only look: none of them may change anything in the game.
+	 * @{
+	 */
+
+	/** The current room's id as a guide names it. Empty in menus and movies. */
+	virtual Common::String getGuideRoom() const { return Common::String(); }
+
+	/** Read one of the game's flags or variables. False if there is no such one. */
+	virtual bool getGuideValue(const Common::String &name, int &value) const { return false; }
+
+	/** Where the screen's top left corner is in a room that scrolls. */
+	virtual Common::Point getGuideViewOrigin() const { return Common::Point(); }
+
+	/** @} */
+
+	/**
 	 * Request the engine to quit.
 	 *
 	 * Sends an EVENT_QUIT event to the Event Manager.

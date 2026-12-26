@@ -34,6 +34,7 @@
 
 #include "engines/util.h"
 
+#include "gui/guided_play.h"
 #include "gui/message.h"
 
 #include "graphics/cursorman.h"
@@ -2797,6 +2798,7 @@ Common::Error ScummEngine::go() {
 		runBootscript();
 	} else {
 		_loadFromLauncher = true; // The only purpose of this is triggering the IQ points update for INDY3/4
+		GUI::GuidedPlay::notifyGame(GUI::GuidedPlay::kLoadedGame);
 		_saveLoadFlag = 0;
 	}
 
@@ -3501,8 +3503,13 @@ void ScummEngine::scummLoop_handleSaveLoad() {
 			runDialog(dialog);
 		}
 
-		if (success && _saveLoadFlag != 1)
+		if (success && _saveLoadFlag != 1) {
 			clearClickedStatus();
+			// Leaving the save screen without loading goes back to a copy of
+			// the same game
+			if (!_saveTemporaryState)
+				GUI::GuidedPlay::notifyGame(GUI::GuidedPlay::kLoadedGame);
+		}
 
 		_saveLoadFlag = 0;
 	}

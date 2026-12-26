@@ -12,7 +12,8 @@ TESTS        := $(srcdir)/test/common/*.h \
 	$(srcdir)/test/math/*.h \
 	$(srcdir)/test/image/*.h \
 	$(srcdir)/test/graphics/guided_layout.h \
-	$(srcdir)/test/gui/*.h
+	$(srcdir)/test/gui/*.h \
+	$(srcdir)/test/engines/scumm/*.h
 TEST_LIBS    := gui/guide_goals.o gui/guide_map.o gui/guide_progress.o gui/guide_sidecar.o gui/guide_tips.o
 
 ifdef POSIX

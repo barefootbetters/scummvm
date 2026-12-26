@@ -620,6 +620,16 @@ public:
 
 	void pauseEngineIntern(bool pause) override;
 
+	Common::String getGuideRoom() const override;
+	bool getGuideValue(const Common::String &name, int &value) const override;
+	Common::Point getGuideViewOrigin() const override;
+
+private:
+	/** Tell a guide's panel of a new game and of the ending, by their rooms. */
+	void notifyGuideOfRoom(int room);
+
+public:
+
 protected:
 	virtual void setupScumm(const Common::Path &macResourceFile);
 	virtual void resetScumm();
@@ -788,7 +798,7 @@ protected:
 								 int anchorPointX, int anchorPointY, int x, int y, const char *label, bool centerFlag, bool unknownFlag);
 	void drawInternalGUIControl(int id, bool highlightColor);
 	int getInternalGUIControlFromCoordinates(int x, int y);
-	virtual bool isSmushActive() { return false; }
+	virtual bool isSmushActive() const { return false; }
 	virtual bool isInsaneActive() { return false; }
 
 	virtual void queryQuit(bool returnToLauncher);

@@ -43,6 +43,7 @@ void ScummEngine::startScene(int room, Actor *a, int objectNr) {
 	int i, where;
 
 	debugC(DEBUG_GENERAL, "Loading room %d", room);
+	notifyGuideOfRoom(room);
 
 #ifdef ENABLE_SCUMM_7_8
 	if (_game.version >= 7) {
