@@ -472,12 +472,6 @@ ScummEngine::ScummEngine(OSystem *syst, const DetectorResult &dr)
 
 	_isRTL = (_language == Common::HE_ISR && (_game.heversion == 0 || _game.heversion >= 72))
 			&& (_game.id == GID_MANIAC || (_game.version >= 4 && _game.version < 7)) && !(_game.features & GF_HE_NO_BIDI);
-#ifndef DISABLE_HELP
-	// Create custom GMM dialog providing a help subdialog
-	assert(!_mainMenuDialog);
-	_mainMenuDialog = new ScummMenuDialog(this);
-#endif
-
 	_isIndy4Jap = _game.id == GID_INDY4 &&
 				  (_game.platform == Common::kPlatformMacintosh || _game.platform == Common::kPlatformDOS) &&
 				  _language == Common::JA_JPN;
@@ -1013,6 +1007,13 @@ ScummEngine_v8::~ScummEngine_v8() {
 #pragma mark -
 
 Common::Error ScummEngine::init() {
+#ifndef DISABLE_HELP
+	// Create custom GMM dialog providing a help subdialog. Not in the
+	// constructor: Guided Play adds its rows when the menu is made, and only
+	// knows by now whether the game has a guide
+	assert(!_mainMenuDialog);
+	_mainMenuDialog = new ScummMenuDialog(this);
+#endif
 
 	const Common::FSNode gameDataDir(ConfMan.getPath("path"));
 
