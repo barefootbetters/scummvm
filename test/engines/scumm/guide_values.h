@@ -28,6 +28,7 @@ class ScummGuideValuesTestSuite : public CxxTest::TestSuite {
 	byte _bits[2];
 	byte _owners[3];
 	byte _states[3];
+	uint32 _classes[3];
 
 	Scumm::GuideValues makeValues() {
 		_vars[0] = 7;
@@ -41,6 +42,9 @@ class ScummGuideValuesTestSuite : public CxxTest::TestSuite {
 		_states[0] = 0;
 		_states[1] = 2;
 		_states[2] = 255;
+		_classes[0] = 0;
+		_classes[1] = 0x20;
+		_classes[2] = 0x80000001;
 
 		Scumm::GuideValues values;
 		values.vars = _vars;
@@ -49,6 +53,7 @@ class ScummGuideValuesTestSuite : public CxxTest::TestSuite {
 		values.numBits = 16;
 		values.owners = _owners;
 		values.states = _states;
+		values.classes = _classes;
 		values.numObjects = 3;
 		values.player = 1;
 		return values;
@@ -76,6 +81,11 @@ public:
 		TS_ASSERT_EQUALS(get(values, "held:2"), 0);
 		TS_ASSERT_EQUALS(get(values, "state:1"), 2);
 		TS_ASSERT_EQUALS(get(values, "state:2"), 255);
+		TS_ASSERT_EQUALS(get(values, "class6:0"), 0);
+		TS_ASSERT_EQUALS(get(values, "class6:1"), 1);
+		TS_ASSERT_EQUALS(get(values, "class5:1"), 0);
+		TS_ASSERT_EQUALS(get(values, "class1:2"), 1);
+		TS_ASSERT_EQUALS(get(values, "class32:2"), 1);
 	}
 
 	void test_reading_changes_nothing() {
@@ -90,7 +100,8 @@ public:
 		const Scumm::GuideValues values = makeValues();
 		static const char *const kBad[] = {
 			"", ":", "var", "var:", ":1", "var:3", "var:-1", "var:99999", "var:4294967296", "var:1x", "var: 1", "var:0x1",
-			"bit:16", "bit:2147483648", "held:3", "state:3", "Var:1", "local:1", "var:1:1"
+			"bit:16", "bit:2147483648", "held:3", "state:3", "Var:1", "local:1", "var:1:1",
+			"class6:3", "class:1", "class0:1", "class33:1", "class006:1", "class-1:1", "class6x:1"
 		};
 		for (uint i = 0; i < ARRAYSIZE(kBad); i++) {
 			int value = 42;
@@ -106,6 +117,7 @@ public:
 		TS_ASSERT(!values.read("bit:0", value));
 		TS_ASSERT(!values.read("held:0", value));
 		TS_ASSERT(!values.read("state:0", value));
+		TS_ASSERT(!values.read("class6:0", value));
 		TS_ASSERT_EQUALS(value, 42);
 	}
 };

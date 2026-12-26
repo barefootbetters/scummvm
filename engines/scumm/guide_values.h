@@ -40,11 +40,13 @@ struct GuideValues {
 	uint numBits;
 	const byte *owners;
 	const byte *states;
+	/** A bit for each class, class 1 lowest */
+	const uint32 *classes;
 	uint numObjects;
 	/** Who has what the player carries */
 	int player;
 
-	GuideValues() : vars(nullptr), numVars(0), bits(nullptr), numBits(0), owners(nullptr), states(nullptr), numObjects(0), player(0) {}
+	GuideValues() : vars(nullptr), numVars(0), bits(nullptr), numBits(0), owners(nullptr), states(nullptr), classes(nullptr), numObjects(0), player(0) {}
 
 	/**
 	 * Read a value by the name that a guide has for it:
@@ -53,6 +55,7 @@ struct GuideValues {
 	 *   bit:N    a bit variable, 1 or 0
 	 *   held:N   1 if the player carries object N, otherwise 0
 	 *   state:N  the state of object N, which picks what it looks like
+	 *   classC:N 1 if object N is in class C (1 to 32), otherwise 0
 	 *
 	 * @return False if there is no such value, which leaves the result alone
 	 */
@@ -77,8 +80,24 @@ struct GuideValues {
 			value = owners[number] == player ? 1 : 0;
 		else if (kind == "state" && states && number < numObjects)
 			value = states[number];
+		else if (kind.hasPrefix("class") && classes && number < numObjects)
+			return readClass(kind.c_str() + 5, classes[number], value);
 		else
 			return false;
+		return true;
+	}
+
+private:
+	static bool readClass(const char *digits, uint32 inClasses, int &value) {
+		int number = 0;
+		for (int i = 0; digits[i]; i++) {
+			if (digits[i] < '0' || digits[i] > '9' || i == 2)
+				return false;
+			number = number * 10 + (digits[i] - '0');
+		}
+		if (number < 1 || number > 32)
+			return false;
+		value = (inClasses >> (number - 1)) & 1;
 		return true;
 	}
 };

@@ -47,6 +47,7 @@ bool ScummEngine::getGuideValue(const Common::String &name, int &value) const {
 	values.numBits = MAX(_numBitVariables, 0);
 	values.owners = _objectOwnerTable;
 	values.states = _objectStateTable;
+	values.classes = _classData;
 	values.numObjects = MAX(_numGlobalObjects, 0);
 	if (_scummVars && VAR_EGO != 0xFF)
 		values.player = _scummVars[VAR_EGO];
