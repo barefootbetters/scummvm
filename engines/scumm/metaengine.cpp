@@ -1189,13 +1189,14 @@ static bool isHEMouseGame(const Common::String &gameId) {
 	return false;
 }
 
-// The keymap of HE's mouse-only games. No direction is bound, so a gamepad's
+// The keymap of games played with the mouse alone: HE's, and The Curse of
+// Monkey Island. No direction is bound, so a gamepad's
 // or a TV remote's D-pad moves the virtual mouse rather than sending keypad
 // keys, as the default game keymap does.
-static Common::Keymap *createHEMouseKeymap() {
+static Common::Keymap *createMouseKeymap(const char *id, const Common::U32String &description) {
 	using namespace Common;
 
-	Keymap *keymap = new Keymap(Keymap::kKeymapTypeGame, "scumm-he", _("Humongous games"));
+	Keymap *keymap = new Keymap(Keymap::kKeymapTypeGame, id, description);
 	keymap->setPartialMatchAllowed(false);
 
 	Action *act;
@@ -1254,11 +1255,14 @@ Common::KeymapArray ScummMetaEngine::initKeymaps(const char *target) const {
 
 	// Only where the D-pad is a remote's (gui_dpad_focus): elsewhere the
 	// default keymap's actions, and remaps saved under it, stay.
-	if (isHEMouseGame(gameId) && ConfMan.getBool("gui_dpad_focus")) {
+	const bool isCOMI = gameId == "comi";
+	if ((isHEMouseGame(gameId) || isCOMI) && ConfMan.getBool("gui_dpad_focus")) {
 		for (uint i = 0; i < keymaps.size(); ++i) {
 			if (keymaps[i]->getId() == "engine-default") {
 				delete keymaps.remove_at(i);
-				keymaps.insert_at(i, createHEMouseKeymap());
+				keymaps.insert_at(i, isCOMI ?
+					createMouseKeymap("scumm-comi", _("The Curse of Monkey Island")) :
+					createMouseKeymap("scumm-he", _("Humongous games")));
 				break;
 			}
 		}

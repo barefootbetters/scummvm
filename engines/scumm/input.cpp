@@ -550,6 +550,21 @@ void ScummEngine::processInput() {
 
 #ifdef ENABLE_SCUMM_7_8
 void ScummEngine_v8::processKeyboard(Common::KeyState lastKeyHit) {
+	// A TV remote (gui_dpad_focus) has no right button, which opens and closes
+	// the inventory, and no key for skipping a line. Its BACK arrives as
+	// Escape, which does nothing outside a movie or a scene that can be
+	// skipped, so there it does those two jobs.
+	if (_game.id == GID_CMI && lastKeyHit.keycode == Common::KEYCODE_ESCAPE && lastKeyHit.hasFlags(0) &&
+		!isSmushActive() && !vm.cutScenePtr[vm.cutSceneStackPointer] && ConfMan.getBool("gui_dpad_focus")) {
+		if (VAR(VAR_HAVE_MSG)) {
+			lastKeyHit = Common::KeyState(Common::KEYCODE_PERIOD, '.');
+		} else {
+			// Read as a click on the next pass
+			_rightBtnPressed |= msClicked;
+			return;
+		}
+	}
+
 	if (isUsingOriginalGUI()) {
 		if (lastKeyHit.keycode == Common::KEYCODE_INVALID)
 			return;
