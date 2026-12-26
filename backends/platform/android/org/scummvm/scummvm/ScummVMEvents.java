@@ -118,6 +118,11 @@ public class ScummVMEvents implements
 
 	protected boolean _doubleTapMode;
 
+	// Remote buttons whose press went to the on-screen keyboard. Their release
+	// belongs to it too, and the release of a button that was already down when
+	// the keyboard opened belongs to the game.
+	private final java.util.HashSet<Integer> _keyboardButtons = new java.util.HashSet<>();
+
 	// Custom handler code (to avoid mem leaks, see warning "This Handler Class Should Be Static Or Leaks Might Occur”) based on:
 	// https://stackoverflow.com/a/27826094
 	public static class ScummVMEventHandler extends Handler {
@@ -438,6 +443,22 @@ public class ScummVMEvents implements
 					}
 					return true;
 				}
+			}
+		}
+
+		// The keyboard's own arrow keys carry the soft keyboard flag and go to the game
+		if ((e.getFlags() & KeyEvent.FLAG_SOFT_KEYBOARD) == 0) {
+			if (action == KeyEvent.ACTION_DOWN && _activity.isScreenKeyboardShown()
+			    && (e.getRepeatCount() == 0 || _keyboardButtons.contains(keyCode))) {
+				if (_activity.onScreenKeyboardRemoteKey(keyCode, e.getRepeatCount() > 0)) {
+					_keyboardButtons.add(keyCode);
+					return true;
+				}
+			} else if (_keyboardButtons.contains(keyCode)) {
+				if (action == KeyEvent.ACTION_UP) {
+					_keyboardButtons.remove(keyCode);
+				}
+				return true;
 			}
 		}
 

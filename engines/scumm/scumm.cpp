@@ -481,6 +481,9 @@ ScummEngine::ScummEngine(OSystem *syst, const DetectorResult &dr)
 
 
 ScummEngine::~ScummEngine() {
+	if (_saveNameKeyboard)
+		_system->setFeatureState(OSystem::kFeatureVirtualKeyboard, false);
+
 	delete _musicEngine;
 
 	// Delete the sound object earlier than the actors
@@ -3475,6 +3478,16 @@ void ScummEngine::scummLoop_handleSaveLoad() {
 
 			if (!_saveTemporaryState)
 				_lastSaveTime = _system->getMillis();
+
+			// The HE games' own save screens write the save as soon as a slot is
+			// picked, and then wait for its name to be typed. A TV remote has no
+			// letters, so bring up the on-screen keyboard. Slot 255 is a save by
+			// file name, which the scripts make by themselves.
+			if (success && _game.heversion >= 62 && _saveTemporaryState && _saveLoadSlot != 255 &&
+					_system->hasFeature(OSystem::kFeatureVirtualKeyboard)) {
+				_system->setFeatureState(OSystem::kFeatureVirtualKeyboard, true);
+				_saveNameKeyboard = true;
+			}
 		} else {
 			success = loadState(_saveLoadSlot, _saveTemporaryState, filename);
 			if (!success) {

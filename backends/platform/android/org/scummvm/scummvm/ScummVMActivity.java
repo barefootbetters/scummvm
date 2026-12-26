@@ -220,6 +220,44 @@ public class ScummVMActivity extends Activity {
 			Settings.Secure.getInt(getContentResolver(), SHOW_IME_WITH_HARD_KEYBOARD, 0) == 0;
 	}
 
+	// Where the next keyboard goes: over the top of the screen when what's
+	// being typed is in the lower half
+	private boolean _keyboardAtTop = false;
+
+	/**
+	 * Lets a remote control use the on-screen keyboard: the arrows choose a key
+	 * and OK types it. Enter also puts the keyboard away.
+	 * @return whether the keyboard took the button
+	 */
+	public boolean onScreenKeyboardRemoteKey(int keyCode, boolean repeated) {
+		if (!(_screenKeyboard instanceof CustomKeyboardView)) {
+			return false;
+		}
+		final CustomKeyboardView keyboard = (CustomKeyboardView)_screenKeyboard;
+		switch (keyCode) {
+		case KeyEvent.KEYCODE_DPAD_LEFT:
+			keyboard.moveFocus(-1, 0);
+			return true;
+		case KeyEvent.KEYCODE_DPAD_RIGHT:
+			keyboard.moveFocus(1, 0);
+			return true;
+		case KeyEvent.KEYCODE_DPAD_UP:
+			keyboard.moveFocus(0, -1);
+			return true;
+		case KeyEvent.KEYCODE_DPAD_DOWN:
+			keyboard.moveFocus(0, 1);
+			return true;
+		case KeyEvent.KEYCODE_DPAD_CENTER:
+		case KeyEvent.KEYCODE_BUTTON_A:
+			if (keyboard.pressFocusedKey(repeated) == KeyEvent.KEYCODE_ENTER) {
+				hideScreenKeyboard();
+			}
+			return true;
+		default:
+			return false;
+		}
+	}
+
 	public boolean isKeyboardOverlayShown() {
 		return keyboardWithoutTextInputShown;
 	}
@@ -375,8 +413,12 @@ public class ScummVMActivity extends Activity {
 							}
 
 							final BuiltInKeyboardView builtinKeyboard = new BuiltInKeyboardView(ScummVMActivity.this, null);
-							builtinKeyboard.setAlpha(0.7f);
+							final boolean tv = _scummvm.isTV();
+							builtinKeyboard.setAlpha(tv ? 0.9f : 0.7f);
 							builtinKeyboard.ChangeKeyboard();
+							if (tv) {
+								builtinKeyboard.focusKey(KeyEvent.KEYCODE_G);
+							}
 							builtinKeyboard.setOnKeyboardActionListener(new CustomKeyboardView.OnKeyboardActionListener() {
 
 								public void onPress(int key) {
@@ -551,7 +593,7 @@ public class ScummVMActivity extends Activity {
 							_screenKeyboard = builtinKeyboard;
 							// TODO better to have specific dimensions in dp and not adjusted to parent
 							//		it may resolve the issue of resizing the keyboard wrongly (smaller) when returning to the suspended Activity in low resolution
-							FrameLayout.LayoutParams sKeyboardLayout = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+							FrameLayout.LayoutParams sKeyboardLayout = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, (_keyboardAtTop ? Gravity.TOP : Gravity.BOTTOM) | Gravity.CENTER_HORIZONTAL);
 
 							_videoLayout.addView(_screenKeyboard, sKeyboardLayout);
 							_videoLayout.bringChildToFront(_screenKeyboard);
@@ -669,6 +711,7 @@ public class ScummVMActivity extends Activity {
 		if (isScreenKeyboardShown()) {
 			hideScreenKeyboard();
 		} else {
+			_keyboardAtTop = false;
 			showScreenKeyboard(true);
 		}
 	}
@@ -845,11 +888,12 @@ public class ScummVMActivity extends Activity {
 		}
 
 		@Override
-		protected void showVirtualKeyboard(final boolean enable) {
+		protected void showVirtualKeyboard(final boolean enable, final boolean atTop) {
 			runOnUiThread(new Runnable() {
 				public void run() {
 					//showKeyboard(enable);
 					if (enable) {
+						_keyboardAtTop = atTop;
 						showScreenKeyboard(false);
 					} else {
 						hideScreenKeyboard();

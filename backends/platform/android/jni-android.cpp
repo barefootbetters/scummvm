@@ -437,10 +437,10 @@ void JNI::setWindowCaption(const Common::U32String &caption) {
 	env->DeleteLocalRef(java_caption);
 }
 
-void JNI::showVirtualKeyboard(bool enable) {
+void JNI::showVirtualKeyboard(bool enable, bool atTop) {
 	JNIEnv *env = JNI::getEnv();
 
-	env->CallVoidMethod(_jobj, _MID_showVirtualKeyboard, enable);
+	env->CallVoidMethod(_jobj, _MID_showVirtualKeyboard, enable, atTop);
 
 	if (env->ExceptionCheck()) {
 		LOGE("Error trying to show virtual keyboard");
@@ -966,7 +966,7 @@ void JNI::create(JNIEnv *env, jobject self, jobject asset_manager,
 	FIND_METHOD(, isConnectionLimited, "()Z");
 	FIND_METHOD(, isTV, "()Z");
 	FIND_METHOD(, setWindowCaption, "(Ljava/lang/String;)V");
-	FIND_METHOD(, showVirtualKeyboard, "(Z)V");
+	FIND_METHOD(, showVirtualKeyboard, "(ZZ)V");
 	FIND_METHOD(, showOnScreenControls, "(I)V");
 	FIND_METHOD(, setTouchMode, "(I)V");
 	FIND_METHOD(, getTouchMode, "()I");

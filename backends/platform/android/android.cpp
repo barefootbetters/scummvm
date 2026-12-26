@@ -729,9 +729,14 @@ void OSystem_Android::setFeatureState(Feature f, bool enable) {
 	ENTER("%d, %d", f, enable);
 
 	switch (f) {
-	case kFeatureVirtualKeyboard:
-		JNI::showVirtualKeyboard(enable);
+	case kFeatureVirtualKeyboard: {
+		// In a game, what's being typed is where the player just clicked. Keep
+		// the keyboard off that half of the screen.
+		const bool atTop = enable && g_engine && !isOverlayVisible() &&
+			getEventManager()->getMousePos().y * 2 > getHeight();
+		JNI::showVirtualKeyboard(enable, atTop);
 		break;
+	}
 	default:
 		ModularGraphicsBackend::setFeatureState(f, enable);
 		break;
