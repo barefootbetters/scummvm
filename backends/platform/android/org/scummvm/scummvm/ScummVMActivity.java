@@ -893,6 +893,10 @@ public class ScummVMActivity extends Activity {
 				public void run() {
 					//showKeyboard(enable);
 					if (enable) {
+						// Showing it again would put it away
+						if (isScreenKeyboardShown()) {
+							return;
+						}
 						_keyboardAtTop = atTop;
 						showScreenKeyboard(false);
 					} else {

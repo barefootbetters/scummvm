@@ -668,6 +668,14 @@ public:
 	virtual void setFeatureState(Feature f, bool enable) {}
 
 	/**
+	 * Tell the backend where on the game screen text is about to be typed, so
+	 * that a virtual keyboard opened next can keep clear of it.
+	 *
+	 * @param y  Vertical position in game screen coordinates, or -1 if unknown.
+	 */
+	virtual void setTextInputPosition(int y) {}
+
+	/**
 	 * Query the state of the specified feature.
 	 *
 	 * For example, test whether fullscreen mode is active or not.

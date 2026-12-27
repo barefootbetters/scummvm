@@ -1365,6 +1365,18 @@ void ScummEngine::drawString(int a, const byte *msg, Common::TextToSpeechManager
 
 	convertMessageToString(msg, buf, sizeof(buf));
 
+	// When a slot is picked on an HE game's own save screen, the game waits for
+	// a name to be typed there, and draws its cursor: a lone underscore, drawn
+	// again only when the name changes. A TV remote has no letters, so bring up
+	// the on-screen keyboard.
+	if (_game.heversion >= 62 && buf[0] == '_' && buf[1] == 0 &&
+			_system->hasFeature(OSystem::kFeatureVirtualKeyboard)) {
+		_system->setTextInputPosition(_string[a].ypos);
+		_system->setFeatureState(OSystem::kFeatureVirtualKeyboard, true);
+		_system->setTextInputPosition(-1);
+		_saveNameKeyboard = true;
+	}
+
 	if (_isRTL)
 		fakeBidiString(buf, false, sizeof(buf));
 
