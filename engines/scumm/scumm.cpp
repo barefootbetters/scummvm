@@ -481,6 +481,9 @@ ScummEngine::ScummEngine(OSystem *syst, const DetectorResult &dr)
 
 
 ScummEngine::~ScummEngine() {
+	if (_saveNameKeyboard)
+		_system->setFeatureState(OSystem::kFeatureVirtualKeyboard, false);
+
 	delete _musicEngine;
 
 	// Delete the sound object earlier than the actors

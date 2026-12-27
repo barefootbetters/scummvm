@@ -43,6 +43,13 @@ void ScummEngine::startScene(int room, Actor *a, int objectNr) {
 	int i, where;
 
 	debugC(DEBUG_GENERAL, "Loading room %d", room);
+
+	// Leaving the save screen
+	if (_saveNameKeyboard) {
+		_saveNameKeyboard = false;
+		_system->setFeatureState(OSystem::kFeatureVirtualKeyboard, false);
+	}
+
 	notifyGuideOfRoom(room);
 
 #ifdef ENABLE_SCUMM_7_8

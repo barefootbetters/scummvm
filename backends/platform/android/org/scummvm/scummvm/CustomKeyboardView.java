@@ -529,12 +529,17 @@ public class CustomKeyboardView extends View implements View.OnClickListener {
 		if (mKeyboard != null) {
 			showPreview(NOT_A_KEY);
 		}
+		// The highlighted key keeps its place when Shift or "123..." changes the layout
+		final CustomKeyboard.CustomKey oldFocus = getFocusedKey();
 		// Remove any pending messages
 		clearMessages();
 		mKeyboard = keyboard;
 		List<CustomKeyboard.CustomKey> keys = mKeyboard.getKeys();
 //		mKeys = keys.toArray(new CustomKeyboard.Key[keys.size()]);
 		mKeys = keys.toArray(new CustomKeyboard.CustomKey[0]);
+		if (oldFocus != null) {
+			mFocusedKey = closestKey(oldFocus.x + oldFocus.width / 2, oldFocus.y + oldFocus.height / 2);
+		}
 		requestLayout();
 		// Hint to reallocate the buffer if the size changed
 		mKeyboardChanged = true;
@@ -712,6 +717,122 @@ public class CustomKeyboardView extends View implements View.OnClickListener {
 		canvas.drawBitmap(mBuffer, 0, 0, null);
 	}
 
+	// Remote control support: one key is highlighted, the arrows move the
+	// highlight and OK presses the key. NOT_A_KEY while the remote isn't used.
+	private int mFocusedKey = NOT_A_KEY;
+	private int mFocusColumn;
+	private final Paint mFocusPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+	private CustomKeyboard.CustomKey getFocusedKey() {
+		return mKeys != null && mFocusedKey >= 0 && mFocusedKey < mKeys.length ? mKeys[mFocusedKey] : null;
+	}
+
+	private int closestKey(int x, int y) {
+		int best = NOT_A_KEY;
+		int bestDistance = Integer.MAX_VALUE;
+		for (int i = 0; i < mKeys.length; i++) {
+			final int distance = mKeys[i].squaredDistanceFrom(x, y);
+			if (mKeys[i].isInside(x, y)) {
+				return i;
+			}
+			if (distance < bestDistance) {
+				bestDistance = distance;
+				best = i;
+			}
+		}
+		return best;
+	}
+
+	private void setFocusedKey(int index) {
+		mFocusedKey = index;
+		invalidateAllKeys();
+	}
+
+	/** Highlights the key with this code, for a remote control to start from. */
+	public void focusKey(int code) {
+		for (int i = 0; i < mKeys.length; i++) {
+			if (mKeys[i].codes[0] == code) {
+				mFocusColumn = mKeys[i].x + mKeys[i].width / 2;
+				setFocusedKey(i);
+				return;
+			}
+		}
+	}
+
+	/** Moves the highlight. Rows wrap around at their ends; columns stop. */
+	public void moveFocus(int dx, int dy) {
+		final CustomKeyboard.CustomKey from = getFocusedKey();
+		if (from == null) {
+			return;
+		}
+
+		int best = NOT_A_KEY;
+		if (dx != 0) {
+			int wrapped = NOT_A_KEY;
+			for (int i = 0; i < mKeys.length; i++) {
+				if (mKeys[i].y != from.y) {
+					continue;
+				}
+				final int ahead = (mKeys[i].x - from.x) * dx;
+				if (ahead > 0 && (best == NOT_A_KEY || ahead < (mKeys[best].x - from.x) * dx)) {
+					best = i;
+				}
+				if (wrapped == NOT_A_KEY || mKeys[i].x * dx < mKeys[wrapped].x * dx) {
+					wrapped = i;
+				}
+			}
+			if (best == NOT_A_KEY) {
+				best = wrapped;
+			}
+			mFocusColumn = mKeys[best].x + mKeys[best].width / 2;
+		} else {
+			int row = -1;
+			for (CustomKeyboard.CustomKey key : mKeys) {
+				final int ahead = (key.y - from.y) * dy;
+				if (ahead > 0 && (row == -1 || ahead < (row - from.y) * dy)) {
+					row = key.y;
+				}
+			}
+			if (row == -1) {
+				return;
+			}
+			int bestDistance = Integer.MAX_VALUE;
+			for (int i = 0; i < mKeys.length; i++) {
+				if (mKeys[i].y != row) {
+					continue;
+				}
+				final boolean inside = mFocusColumn >= mKeys[i].x && mFocusColumn < mKeys[i].x + mKeys[i].width;
+				final int distance = inside ? 0 : Math.abs(mKeys[i].x + mKeys[i].width / 2 - mFocusColumn);
+				if (distance < bestDistance) {
+					bestDistance = distance;
+					best = i;
+				}
+			}
+		}
+		setFocusedKey(best);
+	}
+
+	/**
+	 * Presses and releases the highlighted key in one go. The text field may
+	 * close the keyboard on the press, and would then miss a later release.
+	 * @return the key's code, or 0 if no key was pressed
+	 */
+	public int pressFocusedKey(boolean repeated) {
+		final CustomKeyboard.CustomKey key = getFocusedKey();
+		if (key == null || mKeyboardActionListener == null) {
+			return 0;
+		}
+		final int code = key.codes[0];
+		// Holding OK only repeats the key that deletes
+		if (repeated && code != android.view.KeyEvent.KEYCODE_DEL) {
+			return 0;
+		}
+		mKeyboardActionListener.onPress(code);
+		mKeyboardActionListener.onKey(code, key.codes);
+		mKeyboardActionListener.onRelease(code);
+		return code;
+	}
+
 	private void onBufferDraw() {
 		if (mBuffer == null || mKeyboardChanged) {
 			if (mBuffer == null || mKeyboardChanged
@@ -774,6 +895,12 @@ public class CustomKeyboardView extends View implements View.OnClickListener {
 			}
 			canvas.translate(key.x + kbdPaddingLeft, key.y + kbdPaddingTop);
 			keyBackground.draw(canvas);
+			if (i == mFocusedKey) {
+				final float inset = Math.min(key.width, key.height) * 0.05f;
+				mFocusPaint.setColor(0xFF97A50A);
+				canvas.drawRoundRect(new android.graphics.RectF(inset, inset, key.width - inset, key.height - inset),
+				                     inset * 2, inset * 2, mFocusPaint);
+			}
 
 			if (label != null) {
 				// For characters, use large font. For labels like "Done", use small font.

@@ -90,7 +90,7 @@ public:
 	static bool setTextInClipboard(const Common::U32String &text);
 	static bool isConnectionLimited();
 	static bool isTV();
-	static void showVirtualKeyboard(bool enable);
+	static void showVirtualKeyboard(bool enable, bool atTop);
 	static void showOnScreenControls(int enableMask);
 	static void setTouchMode(int touchMode);
 	static int getTouchMode();

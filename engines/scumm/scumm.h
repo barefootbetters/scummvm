@@ -988,6 +988,9 @@ protected:
 	// game once the menu has closed: down on one frame, up on the next.
 	Common::KeyState _menuKey;
 	bool _menuKeyIsDown = false;
+
+	// Whether the on-screen keyboard is up for the name of a saved game
+	bool _saveNameKeyboard = false;
 	bool _keyDownMap[512]; // FIXME - 512 is a guess. it's max(kbd.ascii)
 	bool _actionMap[kScummActionCount];
 

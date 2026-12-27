@@ -135,6 +135,7 @@ private:
 	pthread_t _timer_thread;
 
 	bool _virtkeybd_on;
+	int _textInputY = -1;
 
 	timeval _startTime;
 
@@ -218,6 +219,7 @@ public:
 
 	bool hasFeature(OSystem::Feature f) override;
 	void setFeatureState(OSystem::Feature f, bool enable) override;
+	void setTextInputPosition(int y) override { _textInputY = y; }
 	bool getFeatureState(OSystem::Feature f) override;
 
 	void setPause(bool pause);
