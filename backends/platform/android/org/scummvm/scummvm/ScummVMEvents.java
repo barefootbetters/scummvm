@@ -163,6 +163,10 @@ public class ScummVMEvents implements
 		public void onBackStarted(@NonNull BackEvent backEvent) {
 			final int typeOfLongPressMessage = MSG_SBACK_LONG_PRESS;
 			_handler.removeMessages(typeOfLongPressMessage);
+			// Back only closes the keyboard, however long it's held
+			if (_activity.isKeyboardOverlayShown() && _activity.isScreenKeyboardShown()) {
+				return;
+			}
 			_handler.sendMessageDelayed(_handler.obtainMessage(typeOfLongPressMessage), _longPressTimeout);
 		}
 
