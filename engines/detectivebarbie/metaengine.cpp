@@ -32,6 +32,14 @@ public:
 		*engine = new DetectiveBarbie::DetectiveBarbieEngine(syst, desc);
 		return Common::kNoError;
 	}
+
+	bool hasFeature(MetaEngineFeature f) const override {
+		return checkExtendedSaves(f) || f == kSupportsLoadingDuringStartup;
+	}
+
+	void getSavegameThumbnail(Graphics::Surface &thumb) override {
+		((DetectiveBarbie::DetectiveBarbieEngine *)g_engine)->makeThumbnail(thumb);
+	}
 };
 
 #if PLUGIN_ENABLED_DYNAMIC(DETECTIVEBARBIE)

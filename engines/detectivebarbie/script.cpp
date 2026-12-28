@@ -21,6 +21,7 @@
 
 #include "common/config-manager.h"
 #include "common/file.h"
+#include "common/keyboard.h"
 #include "common/system.h"
 #include "common/tokenizer.h"
 #include "image/bmp.h"
@@ -52,6 +53,52 @@ void TestScript::fail(const Common::String &line) {
 	_vm->quitGame();
 }
 
+// Goes through every step of the story, and looks for a clue to each place on the way
+bool TestScript::checkShuffles(int count) {
+	int culprits[3] = {}, used[16] = {}, wrong = 0;
+	for (int game = 0; game < count; game++) {
+		GameState s;
+		s.reset(_vm->_random);
+		culprits[s.culprit]++;
+		for (int i = 0; i < GameState::kStoryPlaces; i++) {
+			used[s.places[i]]++;
+			for (int k = 0; k < i; k++)
+				wrong += s.places[i] == s.places[k];
+		}
+		int found[3] = {};
+		for (int i = 0; i < GameState::kSpots; i++)
+			found[0] += s.clueAt[i] == kToolGear || s.clueAt[i] == kToolCrystal || s.clueAt[i] == kToolSpoke;
+		if (found[0] < 3)
+			wrong++;
+		for (int step = 0; step < GameState::kLastStep; step++) {
+			if (step == 1)
+				s.startCase();
+			s.step = step;
+			if (step == 2) {
+				s.step = 1;
+				s.addTool(kToolPicture2);
+			}
+			s.advance(_vm->_random, kPlaceLobby);
+			// The clues for step 3 come from the chase before it, and one more is in its places
+			int clues = 0, chase = 0;
+			for (int i = 0; i < GameState::kSpots; i++) {
+				const int place = GameState::cluePlace(s.clueAt[i]);
+				clues += place == s.storyPlace() || (step == 5 && (place == 9 || place == 4 || place == 8));
+				chase += place == s.places[7];
+			}
+			if (s.step != step || (!clues && step < 7) || (step == 6 && !chase)) {
+				debug("Game %d has no clue in step %d, place %d", game, step, s.storyPlace());
+				wrong++;
+			}
+		}
+	}
+	Common::String places;
+	for (int i = 1; i < 16; i++)
+		places += Common::String::format(" %d:%d", i, used[i]);
+	debug("TEST shuffles: %d games, %d wrong. Culprits %d %d %d. Places%s", count, wrong, culprits[0], culprits[1], culprits[2], places.c_str());
+	return !wrong;
+}
+
 void TestScript::run() {
 	Actor &b = _vm->_actors[_vm->_barbie];
 	while (active() && _vm->_now >= _wait) {
@@ -59,10 +106,12 @@ void TestScript::run() {
 		const Common::StringArray word = Common::StringTokenizer(line).split();
 		auto number = [&](uint i) { return i < word.size() ? atoi(word[i].c_str()) : 0; };
 
-		if (word[0] == "until" || word[0] == "arrive") {
+		if (word[0] == "until" || word[0] == "arrive" || word[0] == "intro") {
 			bool done;
 			if (word[0] == "arrive") {
 				done = _vm->_place == number(1) && !_vm->_leaving;
+			} else if (word[0] == "intro") {
+				done = _vm->_place == kPlaceLibrary && !_vm->_leaving;
 			} else if (word[1] == "free") {
 				done = !_vm->_controlsOff && !_vm->_talkStart && _vm->_mouse.x == 320;
 			} else {
@@ -87,7 +136,7 @@ void TestScript::run() {
 			_next++;
 			return;
 		} else if (word[0] == "clue") {
-			const int spot = CLIP<int>(number(1), 0, GameState::kClueSpots - 1);
+			const int spot = CLIP<int>(number(1), 0, GameState::kSpots - 1);
 			_vm->_state.clueAt[spot] = number(2);
 			_vm->_state.clueFound[spot] = false;
 		} else if (word[0] == "at") {
@@ -102,6 +151,46 @@ void TestScript::run() {
 				Image::writeBMP(out, _vm->_screen);
 		} else if (word[0] == "say") {
 			debug("TEST %s: place %d, Barbie at %d %d %d, facing %d", line.c_str() + 4, _vm->_place, b.x, b.y, b.z, b.p[8]);
+		} else if (word[0] == "start") {
+			// The engine has already looked at it
+		} else if (word[0] == "type") {
+			for (uint i = 5; i < line.size(); i++)
+				_vm->_keys.push_back(line[i] == '<' ? (uint16)Common::KEYCODE_BACKSPACE : (byte)line[i]);
+		} else if (word[0] == "give") {
+			if (!_vm->_state.give(word[1], number(2)))
+				fail(line);
+		} else if (word[0] == "step") {
+			_vm->_state.step = CLIP<int>(number(1), 0, GameState::kLastStep);
+		} else if (word[0] == "save" || word[0] == "load") {
+			const Common::Error result = word[0] == "save" ? _vm->saveGameState(number(1), "Test") : _vm->loadGameState(number(1));
+			debug("TEST %s: %s", line.c_str(), result.getDesc().c_str());
+			_next++;
+			if (word[0] == "load")
+				return;
+			continue;
+		} else if (word[0] == "state") {
+			const GameState &s = _vm->_state;
+			Common::String out = Common::String::format("'%s' step %d culprit %d news %d places", _vm->_playerName.c_str(), s.step, s.culprit, s.news);
+			for (int p : s.places)
+				out += Common::String::format(" %d", p);
+			out += " clues";
+			for (byte n : s.clues)
+				out += Common::String::format(" %d", n);
+			out += " suspects";
+			for (byte n : s.suspects)
+				out += Common::String::format(" %d", n);
+			out += " tools";
+			for (byte n : s.tools)
+				out += Common::String::format(" %d", n);
+			out += " spots";
+			for (int i = 0; i < GameState::kSpots; i++) {
+				if (s.clueAt[i] >= 0)
+					out += Common::String::format(" %d:%d%s", i, s.clueAt[i], s.clueFound[i] ? "f" : "");
+			}
+			debug("TEST state %s", out.c_str());
+		} else if (word[0] == "shuffles") {
+			if (!checkShuffles(number(1)))
+				fail(line);
 		} else if (word[0] == "original") {
 			// Only for the original game
 		} else if (word[0] == "quit") {

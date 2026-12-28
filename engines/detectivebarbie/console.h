@@ -36,6 +36,8 @@ private:
 	bool cmdPlace(int argc, const char **argv);
 	bool cmdWhere(int argc, const char **argv);
 	bool cmdClues(int argc, const char **argv);
+	bool cmdStory(int argc, const char **argv);
+	bool cmdGive(int argc, const char **argv);
 
 	DetectiveBarbieEngine *_vm;
 };

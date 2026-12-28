@@ -41,6 +41,14 @@ class DetectiveBarbieEngine;
  *   arrive n         wait for a place, for 20 seconds at most
  *   shot name        save the screen as name.bmp
  *   say text         write text and Barbie's place to the log
+ *   start signin     as the first line: start at the sign-in screen, not in the lobby
+ *   type text        type on the keyboard. < is backspace
+ *   intro            wait for the library after the sign-in
+ *   give clue|suspect|tool n
+ *   step n           go to a step of the story
+ *   save n, load n   a ScummVM slot
+ *   state            write the story to the log
+ *   shuffles n       shuffle n new games, and check that each can be solved
  *   quit
  */
 class TestScript {
@@ -48,10 +56,12 @@ public:
 	TestScript(DetectiveBarbieEngine *vm);
 
 	bool active() const { return _next < _lines.size(); }
+	bool startsAtSignIn() const { return active() && _lines[_next] == "start signin"; }
 	void run();
 
 private:
 	void fail(const Common::String &line);
+	bool checkShuffles(int count);
 
 	DetectiveBarbieEngine *_vm;
 	Common::StringArray _lines;

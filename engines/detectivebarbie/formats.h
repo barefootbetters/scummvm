@@ -38,6 +38,9 @@ void loadFile(const Common::Path &name, Bytes &out);
 /** Reads a file and unpacks it if it's DIF1 (.c16, .s16, .cmp). */
 void loadUnpacked(const Common::Path &name, Bytes &out);
 
+/** Loads a .c16 picture in the screen's format, one row after another. */
+void loadPicture(const Common::Path &name, int width, int height, Bytes &out);
+
 /** Unpacks a .wpk sound to a whole WAV file. The caller owns the stream. */
 Common::SeekableReadStream *unpackWpk(const Bytes &data);
 
@@ -71,6 +74,8 @@ struct LipSync {
 	void load(const Common::Path &name);
 	void clear() { open.clear(); }
 	bool empty() const { return open.empty(); }
+	/** One of five mouths for a time, or -1 when there's nothing to show. A start of 0 is not talking. */
+	int mouth(uint32 start, uint32 now) const;
 };
 
 /**

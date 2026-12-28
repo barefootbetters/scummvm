@@ -28,6 +28,8 @@ Console::Console(DetectiveBarbieEngine *vm) : _vm(vm) {
 	registerCmd("place", WRAP_METHOD(Console, cmdPlace));
 	registerCmd("where", WRAP_METHOD(Console, cmdWhere));
 	registerCmd("clues", WRAP_METHOD(Console, cmdClues));
+	registerCmd("story", WRAP_METHOD(Console, cmdStory));
+	registerCmd("give", WRAP_METHOD(Console, cmdGive));
 }
 
 bool Console::cmdPlace(int argc, const char **argv) {
@@ -54,10 +56,36 @@ bool Console::cmdWhere(int argc, const char **argv) {
 }
 
 bool Console::cmdClues(int argc, const char **argv) {
-	for (int i = 0; i < GameState::kClueSpots; i++) {
+	for (int i = 0; i < GameState::kSpots; i++) {
 		if (_vm->_state.clueAt[i] >= 0)
 			debugPrintf("Spot %d: clue %d%s\n", i, _vm->_state.clueAt[i], _vm->_state.clueFound[i] ? ", found" : "");
 	}
+	return true;
+}
+
+bool Console::cmdStory(int argc, const char **argv) {
+	GameState &s = _vm->_state;
+	if (argc == 2)
+		s.step = CLIP<int>(atoi(argv[1]), 0, GameState::kLastStep);
+	debugPrintf("Step %d of 0 to 8. The steps' places:", s.step);
+	for (int place : s.places)
+		debugPrintf(" %d", place);
+	debugPrintf("\nClues:");
+	for (byte clue : s.clues)
+		debugPrintf(" %d", clue);
+	debugPrintf("\nSuspects:");
+	for (byte suspect : s.suspects)
+		debugPrintf(" %d", suspect);
+	debugPrintf("\nTools:");
+	for (byte tool : s.tools)
+		debugPrintf(" %d", tool);
+	debugPrintf("\nTo change the step: %s <step>. To get something: give clue|suspect|tool <number>\n", argv[0]);
+	return true;
+}
+
+bool Console::cmdGive(int argc, const char **argv) {
+	if (argc != 3 || !_vm->_state.give(argv[1], atoi(argv[2])))
+		debugPrintf("Usage: %s clue|suspect|tool <number>\n", argv[0]);
 	return true;
 }
 

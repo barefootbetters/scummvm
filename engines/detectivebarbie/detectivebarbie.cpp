@@ -24,9 +24,12 @@
 #include "common/file.h"
 #include "common/system.h"
 #include "engines/util.h"
+#include "graphics/managed_surface.h"
 #include "graphics/pixelformat.h"
+#include "graphics/scaler.h"
 #include "detectivebarbie/console.h"
 #include "detectivebarbie/detectivebarbie.h"
+#include "detectivebarbie/screens/screen.h"
 
 namespace DetectiveBarbie {
 
@@ -41,6 +44,7 @@ DetectiveBarbieEngine::DetectiveBarbieEngine(OSystem *syst, const ADGameDescript
 DetectiveBarbieEngine::~DetectiveBarbieEngine() {
 	_sound.stopAll();
 	_screen.free();
+	_roomPicture.free();
 	delete _script;
 }
 
@@ -54,47 +58,140 @@ Common::Error DetectiveBarbieEngine::run() {
 	_script = new TestScript(this);
 
 	_general.load("gen.s16");
-	newGame();
-	if (ConfMan.hasKey("boot_param"))
-		_nextPlace = ConfMan.getInt("boot_param");
-	while (!shouldQuit())
+	if (ConfMan.hasKey("save_slot") && ConfMan.getInt("save_slot") >= 0) {
+		if (loadGameState(ConfMan.getInt("save_slot")).getCode() != Common::kNoError)
+			_signInNext = true;
+	} else if (ConfMan.hasKey("boot_param") || (_script->active() && !_script->startsAtSignIn())) {
+		_signInNext = false;
+		_names.load();
+		_playerName = _names.name(0);
+		_state.reset(_random);
+		if (ConfMan.hasKey("boot_param"))
+			_nextPlace = ConfMan.getInt("boot_param");
+	}
+
+	while (!shouldQuit()) {
+		if (_signInNext) {
+			signIn();
+			continue;
+		}
+		if (!_loadedSpot.set)
+			_state.advance(_random, _nextPlace);
 		enterRoom(_nextPlace, _nextEntrance);
+	}
 	return Common::kNoError;
 }
 
-// The story isn't in the engine yet, so this only hides a clue where the original can
-// hide one, and sets up the lobby's puzzle
-void DetectiveBarbieEngine::newGame() {
-	enum { kLobbySpot = 19, kFirstSuspectClue = 4, kSuspectClues = 5 };
-	for (int i = 0; i < GameState::kClueSpots; i++) {
-		_state.clueAt[i] = -1;
-		_state.clueFound[i] = false;
+void DetectiveBarbieEngine::signIn() {
+	enum { kFirstEntrance = 3 };
+	_place = 0;
+	_leaving = false;
+	_loadedSpot.set = false;
+	const SignIn::Result result = SignIn(this).run();
+	if (result == SignIn::kAccepted) {
+		Badge(this).run();
+		// ScummVM's own menu can load a game at any time
+		if (_loadedSpot.set || shouldQuit())
+			return;
+		_state.reset(_random);
+		leaveTo(kPlaceLibrary, kFirstEntrance);
+		_signInNext = false;
+	} else if (result == SignIn::kLoadGame) {
+		if (Computer(this, true).run() == Computer::kQuit)
+			quitGame();
 	}
-	_state.clueAt[kLobbySpot] = kFirstSuspectClue + _random.getRandomNumber(kSuspectClues - 1);
+}
 
-	static const byte kLit[] = { 7, 11, 13, 17 };
-	memset(_state.pictureTiles, 0, sizeof(_state.pictureTiles));
-	for (byte lit : kLit)
-		_state.pictureTiles[lit] = 1;
-	_state.pictureNumber = 1;
-	int gap = 24;
-	_state.pictureTiles[gap] = 2;
-	for (int moves = 0; moves < 100; moves++) {
-		static const int8 kNext[] = { -5, 5, -1, 1 };
-		const int way = _random.getRandomNumber(3);
-		const int to = gap + kNext[way];
-		if (to < 0 || to > 24 || (way > 1 && to / 5 != gap / 5))
-			continue;
-		SWAP(_state.pictureTiles[gap], _state.pictureTiles[to]);
-		gap = to;
+void DetectiveBarbieEngine::sayName(const Common::String &name) {
+	Bytes wpk;
+	if (_names.recording(name, wpk))
+		_sound.playSpeech(wpk);
+}
+
+void DetectiveBarbieEngine::openComputer() {
+	_computerWanted = false;
+	_roomPicture.copyFrom(_screen);
+	_sound.pauseMusic(true);
+	_sound.stopSpeech();
+	wipe(false);
+	const Computer::Result result = Computer(this, false).run();
+	_sound.pauseMusic(false);
+	if (result == Computer::kLoaded) {
+		_leaving = true;
+	} else if (result == Computer::kNewGame) {
+		_signInNext = true;
+		_leaving = true;
+	} else if (result == Computer::kQuit) {
+		quitGame();
 	}
-	while (gap != 24) {
-		const int to = gap % 5 < 4 ? gap + 1 : gap + 5;
-		SWAP(_state.pictureTiles[gap], _state.pictureTiles[to]);
-		gap = to;
+	_stillSince = _now;
+}
+
+// ---- Saved games ----
+
+bool DetectiveBarbieEngine::hasFeature(EngineFeature f) const {
+	return f == kSupportsReturnToLauncher || f == kSupportsLoadingDuringRuntime || f == kSupportsSavingDuringRuntime;
+}
+
+bool DetectiveBarbieEngine::canLoadGameStateCurrently(Common::U32String *msg) {
+	return true;
+}
+
+bool DetectiveBarbieEngine::canSaveGameStateCurrently(Common::U32String *msg) {
+	return _place && !_flatScreens && !_dark && !_leaving && !_controlsOff;
+}
+
+Common::Error DetectiveBarbieEngine::sync(Common::Serializer &s) {
+	enum { kVersion = 1 };
+	if (!s.matchBytes("DBV2", 4) || !s.syncVersion(kVersion))
+		return Common::kReadingFailed;
+	Common::String name = _playerName;
+	int place = _place;
+	auto spot = _loadedSpot;
+	GameState state = _state;
+	if (s.isSaving()) {
+		const Actor &barbie = _actors[_barbie];
+		spot.x = barbie.x;
+		spot.y = barbie.y;
+		spot.z = barbie.z;
+		spot.facing = barbie.p[8];
 	}
-	_state.liftUpstairs = false;
-	_state.professorTalks = 0;
+	s.syncString(name);
+	s.syncAsByte(place);
+	s.syncAsSint32LE(spot.x);
+	s.syncAsSint32LE(spot.y);
+	s.syncAsSint32LE(spot.z);
+	s.syncAsByte(spot.facing);
+	state.sync(s);
+	if (s.err())
+		return s.isLoading() ? Common::kReadingFailed : Common::kWritingFailed;
+	if (s.isLoading()) {
+		if (!_names.count())
+			_names.load();
+		_playerName = name;
+		_state = state;
+		_loadedSpot = spot;
+		_loadedSpot.set = true;
+		_signInNext = false;
+		leaveTo(place, 0);
+	}
+	return Common::kNoError;
+}
+
+Common::Error DetectiveBarbieEngine::loadGameStream(Common::SeekableReadStream *stream) {
+	Common::Serializer s(stream, nullptr);
+	return sync(s);
+}
+
+Common::Error DetectiveBarbieEngine::saveGameStream(Common::WriteStream *stream, bool isAutosave) {
+	Common::Serializer s(nullptr, stream);
+	return sync(s);
+}
+
+void DetectiveBarbieEngine::makeThumbnail(Graphics::Surface &thumb) {
+	Graphics::ManagedSurface picture;
+	picture.copyFrom(_flatScreens && _roomPicture.getPixels() ? _roomPicture : _screen);
+	::createThumbnail(&thumb, &picture);
 }
 
 void DetectiveBarbieEngine::leaveTo(int place, int entrance) {
@@ -111,6 +208,8 @@ void DetectiveBarbieEngine::enterRoom(int place, int entrance) {
 	_controlsOff = false;
 	_talkStart = 0;
 	_flash = 0;
+	_toolInHand = -1;
+	_computerWanted = false;
 	_actorCount = 0;
 	_mail.clear();
 	for (auto &actor : _actors)
@@ -168,6 +267,14 @@ void DetectiveBarbieEngine::handleEvents() {
 		case Common::EVENT_LBUTTONDOWN:
 			_mouse = event.mouse;
 			_clicked = !_controlsOff;
+			_buttonDown = true;
+			break;
+		case Common::EVENT_LBUTTONUP:
+			_buttonDown = false;
+			break;
+		case Common::EVENT_KEYDOWN:
+			if (_flatScreens && !event.kbd.hasFlags(Common::KBD_CTRL | Common::KBD_ALT | Common::KBD_META))
+				_keys.push_back(event.kbd.ascii);
 			break;
 		default:
 			break;
@@ -181,6 +288,8 @@ void DetectiveBarbieEngine::roomLoop() {
 	while (!_leaving && !shouldQuit()) {
 		_now = _system->getMillis();
 		handleEvents();
+		if (_leaving)
+			break;                 // A saved game was loaded
 
 		const Actor &barbie = _actors[_barbie];
 		_room.lookAt(barbie.x, barbie.y, barbie.z);
@@ -210,6 +319,12 @@ void DetectiveBarbieEngine::roomLoop() {
 			_script->run();
 		_system->copyRectToScreen(_screen.getPixels(), _screen.pitch, 0, 0, kScreenWidth, kScreenHeight);
 
+		if (_computerWanted) {
+			openComputer();
+			arriving = true;
+			continue;
+		}
+
 		do {
 			_system->updateScreen();
 			const uint32 spent = _system->getMillis() - _now;
@@ -225,6 +340,9 @@ void DetectiveBarbieEngine::roomLoop() {
 // The picture comes and goes in strips over black. Each of the 20 steps is a list
 // of lengths that take turns between the two.
 void DetectiveBarbieEngine::wipe(bool in) {
+	if (_dark != in)
+		return;
+	_dark = !in;
 	enum { kSteps = 20, kStepTime = 33, kWipes = 7 };
 	SpriteFile steps;
 	steps.load(Common::Path(Common::String::format("wipe%d.cmp", _wipe + 1)));

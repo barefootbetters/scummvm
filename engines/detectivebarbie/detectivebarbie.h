@@ -28,9 +28,12 @@
 #include "graphics/surface.h"
 #include "gui/debugger.h"
 #include "detectivebarbie/actors.h"
+#include "detectivebarbie/names.h"
 #include "detectivebarbie/room.h"
 #include "detectivebarbie/script.h"
 #include "detectivebarbie/sound.h"
+#include "detectivebarbie/state.h"
+#include "detectivebarbie/text.h"
 
 namespace DetectiveBarbie {
 
@@ -51,19 +54,12 @@ struct EntranceSpot {
 	int x, y, z, frame;
 };
 
-/** What the player has done. This is what a saved game will hold. */
-struct GameState {
-	enum { kClueSpots = 44 };
-	int clueAt[kClueSpots];        ///< The clue hidden at each spot, or -1
-	bool clueFound[kClueSpots];
-	byte pictureTiles[25];         ///< The sliding picture in the lobby. 2 is the gap
-	int pictureNumber;
-	bool liftUpstairs;
-	int professorTalks;
-};
-
 class DetectiveBarbieEngine : public Engine {
 	friend class Console;
+	friend class FlatScreen;
+	friend class SignIn;
+	friend class Badge;
+	friend class Computer;
 	friend class TestScript;
 
 public:
@@ -71,11 +67,20 @@ public:
 	~DetectiveBarbieEngine() override;
 
 	Common::Error run() override;
-	bool hasFeature(EngineFeature f) const override { return f == kSupportsReturnToLauncher; }
+	bool hasFeature(EngineFeature f) const override;
+	bool canLoadGameStateCurrently(Common::U32String *msg = nullptr) override;
+	bool canSaveGameStateCurrently(Common::U32String *msg = nullptr) override;
+	Common::Error loadGameStream(Common::SeekableReadStream *stream) override;
+	Common::Error saveGameStream(Common::WriteStream *stream, bool isAutosave = false) override;
+	/** The room she's in, even while the Crime Computer is open. */
+	void makeThumbnail(Graphics::Surface &thumb);
 
 private:
 	// Rooms
-	void newGame();
+	void signIn();
+	void openComputer();
+	void sayName(const Common::String &name);
+	Common::Error sync(Common::Serializer &s);
 	void enterRoom(int place, int entrance);
 	void leaveTo(int place, int entrance);
 	void roomLoop();
@@ -159,6 +164,9 @@ private:
 	Sound _sound;
 	SpriteFile _general;           ///< gen.s16: Barbie, the pointer, the clues
 	GameState _state;
+	Names _names;
+	Text _text;
+	Common::String _playerName;    ///< Lower case, as in the list of names
 
 	enum { kMaxActors = 250 };
 	Actor _actors[kMaxActors];
@@ -172,10 +180,26 @@ private:
 	int _place = 0, _entrance = 0;
 	int _nextPlace = kPlaceLobby, _nextEntrance = 0;
 	bool _leaving = false;
+	bool _signInNext = true;       ///< A new game starts at the sign-in screen
+	struct {
+		bool set = false;
+		int x = 0, y = 0, z = 0, facing = 0;
+	} _loadedSpot;                 ///< Where a loaded game puts Barbie
+
+	// The screens that aren't rooms
+	int _flatScreens = 0;
+	bool _dark = true;             ///< Between two wipes
+	bool _computerWanted = false;
+	int _computerOpened = 0;       ///< It has five greetings, one after the other
+	Graphics::Surface _roomPicture; ///< For saved games' pictures
 
 	// Input
 	Common::Point _mouse;
 	bool _clicked = false;
+	bool _buttonDown = false;
+	Common::Array<uint16> _keys;
+	int _toolInHand = -1;          ///< What the pointer is
+	int _wrongTools = 0;
 
 	// Barbie
 	int _barbie = 0;               ///< Her number in _actors

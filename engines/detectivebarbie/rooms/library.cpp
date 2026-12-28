@@ -149,6 +149,8 @@ void DetectiveBarbieEngine::actProfessorTalk(Actor &me) {
 		}
 		ACTOR_WAIT(40);
 	}
+	enum { kProfessorFirst = 6, kProfessorSecond = 7 };
+	_state.addSuspect(first ? kProfessorFirst : kProfessorSecond);
 	_state.professorTalks++;
 	_controlsOff = false;
 	_talkStart = 0;
@@ -173,17 +175,6 @@ void DetectiveBarbieEngine::actBlink(Actor &me) {
 	ACTOR_END
 }
 
-// One of five mouths, or -1 when there's nothing to show
-static int mouthNow(const LipSync &lips, uint32 start, uint32 now) {
-	if (!start || lips.empty())
-		return -1;
-	const uint32 at = (now - start) / lips.msPerStep;
-	if (at < 1 || at >= lips.open.size())
-		return -1;
-	const int mouth = lips.open[at] * 5 / 100;
-	return mouth < 5 ? mouth : 4;
-}
-
 void DetectiveBarbieEngine::actTalkerMouth(Actor &me) {
 	ACTOR_BEGIN
 	me.scale = other(me, -2).scale;
@@ -191,7 +182,7 @@ void DetectiveBarbieEngine::actTalkerMouth(Actor &me) {
 	me.p[1] = me.pos;
 	for (;;) {
 		{
-			const int mouth = mouthNow(_talkerLips, _talkStart, _now);
+			const int mouth = _talkerLips.mouth(_talkStart, _now);
 			me.draw = mouth < 0 ? kHidden : kInRoom;
 			if (mouth >= 0)
 				me.show(me.p[1] + mouth * 2);
@@ -215,7 +206,7 @@ void DetectiveBarbieEngine::actBarbieMouth(Actor &me) {
 	}
 	while (_talkStart) {
 		{
-			const int mouth = mouthNow(_barbieLips, _talkStart, _now);
+			const int mouth = _barbieLips.mouth(_talkStart, _now);
 			me.draw = mouth < 0 ? kHidden : kInRoom;
 			if (mouth >= 0) {
 				me.x = barbie.x;

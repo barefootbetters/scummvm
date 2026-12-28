@@ -1,0 +1,115 @@
+/* ScummVM - Graphic Adventure Engine
+ *
+ * ScummVM is the legal property of its developers, whose names
+ * are too numerous to list here. Please refer to the COPYRIGHT
+ * file distributed with this source distribution.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+#ifndef DETECTIVEBARBIE_STATE_H
+#define DETECTIVEBARBIE_STATE_H
+
+#include "common/array.h"
+#include "common/random.h"
+#include "common/serializer.h"
+#include "common/str.h"
+
+namespace DetectiveBarbie {
+
+/** What the player can carry. The numbers are the game's own. */
+enum Tool {
+	kToolKey = 0,
+	kToolGear = 1,
+	kToolCrystal = 2,
+	kToolFlower = 3,
+	kToolLibraryKey = 4,
+	kToolSecondKey = 5,
+	kToolSpoke = 6,
+	kToolPicture1 = 7,       ///< Torn pictures of where to go next
+	kToolPicture2 = 8,
+	kToolPicture3 = 9,
+	kToolGuideBook = 10,
+	kToolPicture4 = 11
+};
+
+/** What the player has done, and how this game was shuffled. A saved game holds this. */
+class GameState {
+public:
+	enum {
+		kSpots = 50,
+		kClues = 50,
+		kStoryPlaces = 8,
+		kHints = 21,
+		kLastStep = 8
+	};
+
+	/** Shuffles a new game. */
+	void reset(Common::RandomSource &random);
+	/** What the library's opening scene does: the first tools, and on to step 1. */
+	void startCase();
+	/** Moves the story on, and hides the clues for a new step. Call it between places. */
+	void advance(Common::RandomSource &random, int place);
+	void sync(Common::Serializer &s);
+
+	void addClue(int clue);
+	void addSuspect(int recording);
+	void addTool(int tool);
+	bool hasTool(int tool) const;
+	/** For tests: adds a clue, suspect or tool. False if there isn't such a thing. */
+	bool give(const Common::String &what, int number);
+	void setToolUsed(int tool);
+
+	/** The place that a clue, or a clue at an index in the list, points to. */
+	static int cluePlace(int clue);
+	/** Whether a found clue points to where the story is now. A later, colder clue cools it. */
+	bool isHot(uint index) const;
+	int storyPlace() const { return places[step]; }
+
+	int clueAt[kSpots];           ///< The clue hidden at each spot, or a tool at some, or -1
+	bool clueFound[kSpots];
+
+	Common::Array<byte> clues;    ///< Found, in order
+	Common::Array<byte> suspects; ///< Recorded conversations
+	Common::Array<byte> tools;
+	Common::Array<byte> toolUsed; ///< One for each tool
+	bool news;                    ///< The Crime Computer has something the player hasn't seen
+	uint selectedClue, selectedSuspect, selectedTool;
+
+	int step;                     ///< 0 to 8
+	int places[kStoryPlaces + 1]; ///< Where each step sends the player
+	int culprit;                  ///< 0 to 2
+	bool hints[kHints];
+	bool pictureHeard[4];         ///< Which of the torn pictures Barbie has talked about
+
+	byte pictureTiles[25];        ///< The sliding picture in the lobby. 2 is the gap
+	int pictureNumber;
+	bool liftUpstairs;
+	int professorTalks;
+
+private:
+	int pickPlace(Common::RandomSource &random, int first, int count, int before) const;
+	int pickClue(Common::RandomSource &random, int place);
+	void hideClue(Common::RandomSource &random);
+	void clearOldClues();
+	void setHints(int chase, int from);
+	void shufflePicture(Common::RandomSource &random);
+
+	int _hiddenFor;               ///< The step that clues were last hidden for
+	int _uses[kClues];            ///< How often each clue was picked, so the next one differs
+};
+
+} // End of namespace DetectiveBarbie
+
+#endif

@@ -218,4 +218,27 @@ int SpriteFile::next(int pos) const {
 	}
 }
 
+void loadPicture(const Common::Path &name, int width, int height, Bytes &out) {
+	loadUnpacked(name, out);
+	if (out.size() < (uint)width * height * 2)
+		error("%s is too small", name.toString().c_str());
+	const Graphics::PixelFormat disc(2, 5, 6, 5, 0, 11, 5, 0, 0);
+	const Graphics::PixelFormat screen = g_system->getScreenFormat();
+	uint16 *p = (uint16 *)&out[0];
+	for (int i = 0; i < width * height; i++) {
+		byte r, g, b;
+		disc.colorToRGB(READ_LE_UINT16(p + i), r, g, b);
+		p[i] = screen.RGBToColor(r, g, b);
+	}
+}
+
+int LipSync::mouth(uint32 start, uint32 now) const {
+	if (!start || open.empty() || !msPerStep)
+		return -1;
+	const uint32 at = (now - start) / msPerStep;
+	if (at < 1 || at >= open.size())
+		return -1;
+	return MIN(open[at] * 5 / 100, 4);
+}
+
 } // End of namespace DetectiveBarbie

@@ -7,13 +7,19 @@ MODULE_OBJS = \
 	detectivebarbie.o \
 	formats.o \
 	metaengine.o \
+	names.o \
 	pointer.o \
 	room.o \
 	script.o \
 	sound.o \
+	state.o \
+	text.o \
 	rooms/landing.o \
 	rooms/library.o \
-	rooms/lobby.o
+	rooms/lobby.o \
+	screens/computer.o \
+	screens/screen.o \
+	screens/signin.o
 
 # This module can be built as a plugin
 ifeq ($(ENABLE_DETECTIVEBARBIE), DYNAMIC_PLUGIN)

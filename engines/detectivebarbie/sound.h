@@ -23,7 +23,7 @@
 #define DETECTIVEBARBIE_SOUND_H
 
 #include "audio/mixer.h"
-#include "common/path.h"
+#include "detectivebarbie/formats.h"
 
 namespace DetectiveBarbie {
 
@@ -36,12 +36,16 @@ public:
 	void playEffect(const char *name);
 	/** Starts someone talking, and returns how long it lasts in milliseconds. */
 	int playSpeech(const char *name);
+	/** The same for a .wpk that's already loaded. */
+	int playSpeech(const Bytes &wpk);
 	void stopSpeech();
 	bool isTalking() const;
+	void pauseMusic(bool pause);
 	void stopAll();
 
 private:
 	int play(Audio::Mixer::SoundType type, Audio::SoundHandle &handle, const char *name, bool loop);
+	int start(Audio::Mixer::SoundType type, Audio::SoundHandle &handle, Common::SeekableReadStream *file, const char *name, bool loop);
 
 	Audio::SoundHandle _music, _speech;
 	Audio::SoundHandle _effects[4];

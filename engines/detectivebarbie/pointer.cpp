@@ -27,7 +27,7 @@ namespace DetectiveBarbie {
 static const struct ClueSpot {
 	int x, y, z, scale;
 	bool noDepth;
-} kClueSpots[GameState::kClueSpots] = {
+} kClueSpots[GameState::kSpots] = {
 	{ 346, 433, 10, 152, false }, { 282, 235, 365, 184, false }, { 501, 518, 415, 177, false }, { 1081, 698, 15, 103, false },
 	{ 941, 277, 495, 160, true }, { 655, 574, 522, 220, true }, { 1552, 259, 886, 201, false }, { 980, 499, 878, 201, false },
 	{ 1901, 633, -52, 142, false }, { 124, 567, 211, 182, false }, { 262, 280, 19, 96, false }, { 366, 372, 19, 104, false },
@@ -38,13 +38,17 @@ static const struct ClueSpot {
 	{ 195, 327, 680, 97, false }, { 430, 372, 23, 154, false }, { 60, 294, 23, 154, false }, { 541, 315, 23, 154, false },
 	{ 1217, 627, 170, 166, false }, { 291, 712, 153, 142, false }, { 1878, 504, 180, 142, false }, { 331, 426, 10, 182, false },
 	{ 116, 383, 10, 159, false }, { 366, 290, 272, 141, false }, { 398, 445, 6, 203, false }, { 25, 358, 6, 203, false },
-	{ 100, 353, 10, 256, false }, { 561, 324, 6, 84, false }, { 577, 251, 6, 84, false }, { 30, 158, 6, 111, false }
+	{ 100, 353, 10, 256, false }, { 561, 324, 6, 84, false }, { 577, 251, 6, 84, false }, { 30, 158, 6, 111, false },
+	{ 570, 395, 112, 169, false }, { 573, 185, 112, 117, false }, { 119, 228, 111, 199, false }, { 455, 382, 10, 127, false },
+	{ 294, 358, 162, 165, false }, { 1000, 506, 255, 208, false }
 };
 
 // The pointer is an arrow at the edges of the screen, and that's how she's steered
 void DetectiveBarbieEngine::actPointer(Actor &me) {
 	enum { kSide = 30, kFarRight = 610, kBottom = 450 };
+	enum { kToolSprites = 367, kToolWait = 250 };
 	static const int kArrows[8] = { 3, 5, 7, 9, 11, 13, 16, 19 };
+	static const int kWrongToolLines[] = { 267, 268, 269, 270, 271, 272, 273, 274, 275 };
 
 	ACTOR_BEGIN
 	me.order = kLast;
@@ -62,12 +66,22 @@ void DetectiveBarbieEngine::actPointer(Actor &me) {
 				ACTOR_WAIT(50);
 			_clicked = false;
 		}
-		me.draw = _glassHeld ? kHidden : kOnScreen;
+		me.draw = _glassHeld && _toolInHand < 0 ? kHidden : kOnScreen;
 		if (_clicked) {
 			_clicked = false;
 			me.x = _mouse.x;
 			me.y = _mouse.y;
-			sendToActorsAt(me, kClicked);
+			if (_toolInHand < 0) {
+				sendToActorsAt(me, kClicked);
+			} else {
+				// Whatever it works on takes it
+				sendToActorsAt(me, kClickedWithTool);
+				ACTOR_WAIT(kToolWait);
+				if (_toolInHand >= 0) {
+					_sound.playSpeech(Common::String::format("d2x%d.wpk", kWrongToolLines[_wrongTools]).c_str());
+					_wrongTools = (_wrongTools + 1) % ARRAYSIZE(kWrongToolLines);
+				}
+			}
 		}
 
 		me.x = _mouse.x;
@@ -90,6 +104,11 @@ void DetectiveBarbieEngine::actPointer(Actor &me) {
 			me.alpha = 200;
 			me.x = CLIP<int>(me.x, kSide, kFarRight);
 			me.y = CLIP<int>(me.y, kSide, kBottom);
+		}
+		if (_toolInHand >= 0) {
+			me.show(_toolInHand * 2 + kToolSprites);
+			me.x = _mouse.x;
+			me.y = _mouse.y;
 		}
 
 		if (_sideFrames) {
@@ -114,6 +133,10 @@ void DetectiveBarbieEngine::actGlassButton(Actor &me) {
 	me.show(_glassHeld ? kGlassOut : kGlassAway);
 	for (;;) {
 		me.draw = _controlsOff ? kHidden : kOnScreen;
+		if (me.message == kClickedWithTool) {
+			_toolInHand = -1;      // Put away
+			me.message = kClicked;
+		}
 		if (me.message == kClicked && !_controlsOff) {
 			_glassHeld = !_glassHeld;
 			me.show(_glassHeld ? kGlassOut : kGlassAway);
@@ -127,22 +150,30 @@ void DetectiveBarbieEngine::actGlassButton(Actor &me) {
 	ACTOR_END
 }
 
-// The Crime Computer isn't in the engine yet
 void DetectiveBarbieEngine::actComputerButton(Actor &me) {
+	enum { kLaptop = 255 };
 	ACTOR_BEGIN
 	me.order = kLast;
-	me.show(255);
+	me.show(kLaptop);
 	me.x = 580;
 	me.y = 440;
 	me.z = 1;
 	for (;;) {
 		me.draw = _controlsOff ? kHidden : kOnScreen;
-		if (me.message == kClicked && !_controlsOff)
+		if (me.message != kNoMessage && !_controlsOff) {
 			_sound.playEffect("crimec1.wav");
+			if (me.message == kClickedWithTool)
+				_toolInHand = -1;  // Put away
+			else
+				_computerWanted = true;
+		}
 		me.message = kNoMessage;
 		ACTOR_WAIT(100);
 		// Its screen flashes while it has something new to read
-		me.step();
+		if (_state.news)
+			me.step();
+		else
+			me.show(kLaptop);
 	}
 	ACTOR_END
 }
@@ -180,6 +211,7 @@ void DetectiveBarbieEngine::actClue(Actor &me) {
 	kill(_actors[me.p[3]]);
 	_sound.playEffect("gensel2.wav");
 	_state.clueFound[me.p[0]] = true;
+	_state.addClue(_state.clueAt[me.p[0]]);
 	_sound.playSpeech(kFoundLines[_random.getRandomNumber(ARRAYSIZE(kFoundLines) - 1)]);
 	debugC(1, 0, "Clue %d found at spot %d", _state.clueAt[me.p[0]], me.p[0]);
 	_photoX = me.x;

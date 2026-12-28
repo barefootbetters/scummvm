@@ -42,7 +42,12 @@ static int nextFacing(int from, int to) {
 }
 
 void DetectiveBarbieEngine::spawnBarbie(const EntranceSpot &spot) {
-	_barbie = spawn(&DetectiveBarbieEngine::actBarbie, _general, spot.x, spot.y, spot.z, spot.frame);
+	EntranceSpot at = spot;
+	if (_loadedSpot.set) {
+		at = { _loadedSpot.x, _loadedSpot.y, _loadedSpot.z, kStanding[_loadedSpot.facing & 7] };
+		_loadedSpot.set = false;
+	}
+	_barbie = spawn(&DetectiveBarbieEngine::actBarbie, _general, at.x, at.y, at.z, at.frame);
 }
 
 // p0 to p2 are the walk in this frame, p7 is the way she last walked, p8 is the way

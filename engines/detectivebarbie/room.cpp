@@ -31,19 +31,8 @@ void Room::load(const char *name, int near, int far, int depthRange, int fullSiz
 	_depth.load(Common::Path(base + ".gsc"));
 	_shadowMap.load(Common::Path(base + ".gss"));
 	_cells.load(Common::Path(base + ".bbw"));
-	loadUnpacked(Common::Path(base + ".c16"), _pixels);
-	if (_pixels.size() < (uint)width() * height() * 2)
-		error("%s.c16 is too small", name);
-
-	const Graphics::PixelFormat disc(2, 5, 6, 5, 0, 11, 5, 0, 0);
-	const Graphics::PixelFormat screen = g_system->getScreenFormat();
-	uint16 *p = (uint16 *)&_pixels[0];
-	for (int i = 0; i < width() * height(); i++) {
-		byte r, g, b;
-		disc.colorToRGB(READ_LE_UINT16(p + i), r, g, b);
-		p[i] = screen.RGBToColor(r, g, b);
-	}
-	_picture.init(width(), height(), width() * 2, &_pixels[0], screen);
+	loadPicture(Common::Path(base + ".c16"), width(), height(), _pixels);
+	_picture.init(width(), height(), width() * 2, &_pixels[0], g_system->getScreenFormat());
 
 	_boxes.clear();
 	_near = near;
@@ -308,9 +297,9 @@ void Room::drawSprite(Graphics::Surface &screen, const byte *frame, const Blit &
 		}
 
 		uint16 *dst = (uint16 *)screen.getBasePtr(0, y);
-		const int glassY = blit.inGlass ? y + _glassY : 0;
-		const int mapY = blit.inGlass ? CLIP((_startY + _stepY / 2 * glassY) / 65536, 0, height() - 1) : pictureY(y);
-		const byte *depth = _depth.row(mapY);
+		const byte *depth = nullptr;
+		if (blit.useDepth)
+			depth = _depth.row(blit.inGlass ? CLIP((_startY + _stepY / 2 * (y + _glassY)) / 65536, 0, height() - 1) : pictureY(y));
 		const byte *p = row;
 		int along = 0, part = 0;
 		for (int x = 0; x < w;) {

@@ -1,0 +1,380 @@
+/* ScummVM - Graphic Adventure Engine
+ *
+ * ScummVM is the legal property of its developers, whose names
+ * are too numerous to list here. Please refer to the COPYRIGHT
+ * file distributed with this source distribution.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+#include "detectivebarbie/state.h"
+
+namespace DetectiveBarbie {
+
+enum {
+	kPlaceAnyHut = 15,         ///< Its clues are those of three other places
+	kChaseBeach = 12,
+	kChaseBoats = 13,
+	kChaseGliders = 14
+};
+
+/** Where each clue points. These are the story's places, not the rooms' numbers. */
+static const byte kCluePlaces[GameState::kClues] = {
+	9, 9, 9, 12, 2, 2, 2, 2, 2, 11, 11, 11, 11, 11, 8, 8, 8, 8, 1, 13, 10, 10, 10, 10, 10,
+	5, 5, 5, 5, 5, 14, 6, 6, 6, 7, 7, 7, 7, 7, 4, 4, 4, 3, 3, 3, 3, 3, 1, 1, 1
+};
+
+int GameState::cluePlace(int clue) {
+	return clue >= 0 && clue < kClues ? kCluePlaces[clue] : -1;
+}
+
+void GameState::reset(Common::RandomSource &random) {
+	for (int i = 0; i < kSpots; i++) {
+		clueAt[i] = -1;
+		clueFound[i] = false;
+	}
+	clues.clear();
+	suspects.clear();
+	tools.clear();
+	toolUsed.clear();
+	selectedClue = selectedSuspect = selectedTool = 0;
+	memset(_uses, 0, sizeof(_uses));
+	memset(hints, 0, sizeof(hints));
+	memset(pictureHeard, 0, sizeof(pictureHeard));
+	addTool(kToolGuideBook);
+
+	step = 0;
+	_hiddenFor = -1;
+	culprit = random.getRandomNumber(2);
+	memset(places, 0, sizeof(places));
+	places[0] = 1;
+	places[1] = pickPlace(random, 2, 4, 1);
+	places[2] = pickPlace(random, 12, 3, 2);
+	places[3] = pickPlace(random, 2, 4, 3);
+	places[4] = pickPlace(random, 2, 4, 4);
+	places[5] = kPlaceAnyHut;
+	places[6] = pickPlace(random, 6, 6, 6);
+	places[7] = pickPlace(random, 12, 3, 7);
+
+	// Three of the torn pictures are where the story will send her
+	static const struct {
+		int step, picture;
+	} kPictures[] = { { 1, kToolPicture2 }, { 3, kToolPicture3 }, { 4, kToolPicture4 } };
+	static const byte kPictureSpots[4] = { 49, 48, 46, 29 };
+	for (const auto &p : kPictures)
+		clueAt[kPictureSpots[places[p.step] - 2]] = p.picture;
+
+	// And three tools are each in one of three spots
+	static const byte kGearSpots[3] = { 26, 27, 28 };
+	static const byte kCrystalSpots[3] = { 14, 17, 42 };
+	static const byte kSpokeSpots[3] = { 18, 41, 47 };
+	clueAt[kGearSpots[random.getRandomNumber(2)]] = kToolGear;
+	clueAt[kCrystalSpots[random.getRandomNumber(2)]] = kToolCrystal;
+	clueAt[kSpokeSpots[random.getRandomNumber(2)]] = kToolSpoke;
+	clueAt[0] = pickClue(random, places[1]);
+
+	shufflePicture(random);
+	liftUpstairs = false;
+	professorTalks = 0;
+}
+
+void GameState::startCase() {
+	static const byte kFirstTool[4] = { kToolKey, kToolSecondKey, kToolLibraryKey, kToolFlower };
+	addTool(kFirstTool[places[1] - 2]);
+	addTool(kToolPicture1);
+	step = 1;
+}
+
+// One of a row of places that no earlier step uses
+int GameState::pickPlace(Common::RandomSource &random, int first, int count, int before) const {
+	int at = random.getRandomNumber(count - 1);
+	for (int i = before - 1; i >= 0; i--) {
+		if (places[i] == first + at) {
+			at = (at + 1) % count;
+			i = before;
+		}
+	}
+	return first + at;
+}
+
+// One of the clues for a place, among those picked least
+int GameState::pickClue(Common::RandomSource &random, int place) {
+	if (place == kPlaceAnyHut) {
+		static const byte kHuts[3] = { 9, 4, 8 };
+		place = kHuts[random.getRandomNumber(2)];
+	}
+	Common::Array<int> choices;
+	for (int clue = 0; clue < kClues; clue++) {
+		if (kCluePlaces[clue] == place)
+			choices.push_back(clue);
+	}
+	const uint start = random.getRandomNumber(choices.size() - 1);
+	int best = choices[start];
+	for (uint i = 1; i < choices.size(); i++) {
+		const int clue = choices[(start + i) % choices.size()];
+		if (_uses[clue] < _uses[best])
+			best = clue;
+	}
+	_uses[best]++;
+	return best;
+}
+
+// Puts a clue for this step in an empty spot
+void GameState::hideClue(Common::RandomSource &random) {
+	static const byte kSpotList[] = { 5, 6, 7, 8, 9, 20, 21, 30, 31, 44, 45 };
+	static const byte kSpotList2[] = { 20, 21, 30, 31, 44, 45 };
+	static const byte kSpotList5[] = { 5, 6, 7, 8, 9, 20, 21, 44, 45 };
+	const byte *spots = kSpotList;
+	int count = ARRAYSIZE(kSpotList);
+	if (storyPlace() == 2) {
+		spots = kSpotList2;
+		count = ARRAYSIZE(kSpotList2);
+	} else if (storyPlace() == 5) {
+		spots = kSpotList5;
+		count = ARRAYSIZE(kSpotList5);
+	} else if (storyPlace() == 4) {
+		count = 9;
+	}
+	const int start = random.getRandomNumber(count - 1);
+	for (int i = 0; i < count; i++) {
+		int &spot = clueAt[spots[(start + i) % count]];
+		if (spot < 0) {
+			spot = pickClue(random, storyPlace());
+			return;
+		}
+	}
+}
+
+// Takes away clues to earlier steps that weren't found. Some spots keep theirs.
+void GameState::clearOldClues() {
+	static const byte kKeep[] = {
+		10, 11, 12, 14, 17, 18, 22, 23, 26, 27, 28, 29, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 46, 47, 48, 49
+	};
+	if (!step)
+		return;
+	for (int i = 0; i < kSpots; i++) {
+		if (!memchr(kKeep, i, sizeof(kKeep)) && !clueFound[i] && clueAt[i] >= 0 && cluePlace(clueAt[i]) != storyPlace())
+			clueAt[i] = -1;
+	}
+}
+
+// What people say about where to go depends on the coming chase and on where she is
+void GameState::setHints(int chase, int from) {
+	static const struct {
+		int from, chase;
+		int8 hint[4];
+	} kHintList[] = {
+		{ 1, kChaseGliders, { 1, 2, 11, 17 } }, { 1, kChaseBoats, { 1, 3, 15, -1 } }, { 1, kChaseBeach, { 1, 2, 8, -1 } },
+		{ 3, kChaseBoats, { 12, 6, 15, -1 } }, { 3, kChaseBeach, { 10, -1, -1, -1 } },
+		{ 5, kChaseGliders, { 19, -1, -1, -1 } }, { 5, kChaseBoats, { 18, 9, 6, 15 } }, { 5, kChaseBeach, { 18, 8, -1, -1 } },
+		{ 6, kChaseGliders, { 0, 2, 11, 17 } }, { 6, kChaseBoats, { 0, 3, 15, -1 } }, { 6, kChaseBeach, { 0, 2, 8, -1 } },
+		{ 15, kChaseGliders, { 4, 20, 11, 17 } }, { 15, kChaseBoats, { 5, 15, -1, -1 } }, { 15, kChaseBeach, { 4, 20, 8, -1 } },
+		{ 22, kChaseGliders, { 13, 17, -1, -1 } }, { 22, kChaseBoats, { 14, 6, 15, -1 } },
+		{ 23, kChaseGliders, { 16, 7, 11, 17 } }, { 23, kChaseBeach, { 16, 7, 8, -1 } }
+	};
+	for (const auto &h : kHintList) {
+		if (h.from == from && h.chase == chase) {
+			memset(hints, 0, sizeof(hints));
+			for (int8 hint : h.hint) {
+				if (hint >= 0)
+					hints[hint] = true;
+			}
+			return;
+		}
+	}
+}
+
+void GameState::advance(Common::RandomSource &random, int place) {
+	switch (step) {
+	case 1:
+		if (hasTool(kToolPicture2)) {
+			step = 2;
+			clueAt[2 + random.getRandomNumber(1)] = pickClue(random, places[2]);
+			setHints(places[2], 1);
+		}
+		break;
+	case 3:
+		if (hasTool(kToolPicture3))
+			step = 4;
+		break;
+	case 7:
+		if (!clues.empty() && cluePlace(clues.back()) == places[7]) {
+			memset(hints, 0, sizeof(hints));
+			hints[places[7] == kChaseBeach ? 8 : places[7] == kChaseBoats ? 15 : 17] = true;
+		}
+		break;
+	default:
+		break;
+	}
+	clearOldClues();
+	if (_hiddenFor == step)
+		return;
+	_hiddenFor = step;
+
+	static const byte kCluesInStep[kLastStep + 1] = { 2, 2, 0, 1, 1, 1, 4, 0, 0 };
+	for (int i = 0; i < kCluesInStep[step]; i++)
+		hideClue(random);
+	if (step == 6) {
+		// A clue to the last chase, in the place this step sends her to
+		static const int8 kLastSpots[6][3] = {
+			{ 10, 12, 11 }, { 43, 40, 40 }, { 34, 33, 33 }, { 37, 39, 38 }, { 36, 35, 35 }, { 23, 22, 22 }
+		};
+		static const byte kChoices[6] = { 3, 2, 2, 3, 2, 2 };
+		const int clue = pickClue(random, places[7]);
+		const int at = places[6] - 6;
+		const int spot = kLastSpots[at][random.getRandomNumber(kChoices[at] - 1)];
+		clueAt[spot] = clue;
+		clueFound[spot] = false;
+	}
+}
+
+// Finding a clue again moves it to the end of the list. The clues to a chase end step 6.
+void GameState::addClue(int clue) {
+	enum { kBeachKey = 3, kSailboat = 19, kGliderClue = 30 };
+	news = true;
+	for (uint i = 0; i < clues.size(); i++) {
+		if (clues[i] == clue) {
+			clues.remove_at(i);
+			break;
+		}
+	}
+	clues.push_back(clue);
+	selectedClue = clues.size() - 1;
+	if (step == 6 && (clue == kBeachKey || clue == kSailboat || clue == kGliderClue))
+		step = 7;
+}
+
+void GameState::addSuspect(int recording) {
+	suspects.push_back(recording);
+	selectedSuspect = suspects.size() - 1;
+}
+
+void GameState::addTool(int tool) {
+	news = true;
+	tools.push_back(tool);
+	toolUsed.push_back(0);
+	selectedTool = tools.size() - 1;
+}
+
+bool GameState::hasTool(int tool) const {
+	for (byte t : tools) {
+		if (t == tool)
+			return true;
+	}
+	return false;
+}
+
+bool GameState::give(const Common::String &what, int number) {
+	enum { kSuspects = 10 };
+	if (number < 0)
+		return false;
+	if (what == "clue" && number < kClues)
+		addClue(number);
+	else if (what == "suspect" && number < kSuspects)
+		addSuspect(number);
+	else if (what == "tool" && number <= kToolPicture4)
+		addTool(number);
+	else
+		return false;
+	return true;
+}
+
+void GameState::setToolUsed(int tool) {
+	for (uint i = 0; i < tools.size(); i++) {
+		if (tools[i] == tool) {
+			toolUsed[i] = 1;
+			return;
+		}
+	}
+}
+
+bool GameState::isHot(uint index) const {
+	for (uint i = index; i < clues.size(); i++) {
+		if (cluePlace(clues[i]) != storyPlace())
+			return false;
+	}
+	return index < clues.size();
+}
+
+void GameState::shufflePicture(Common::RandomSource &random) {
+	static const byte kLit[] = { 7, 11, 13, 17 };
+	memset(pictureTiles, 0, sizeof(pictureTiles));
+	for (byte lit : kLit)
+		pictureTiles[lit] = 1;
+	pictureNumber = 1;
+	int gap = 24;
+	pictureTiles[gap] = 2;
+	for (int moves = 0; moves < 100; moves++) {
+		static const int8 kNext[] = { -5, 5, -1, 1 };
+		const int way = random.getRandomNumber(3);
+		const int to = gap + kNext[way];
+		if (to < 0 || to > 24 || (way > 1 && to / 5 != gap / 5))
+			continue;
+		SWAP(pictureTiles[gap], pictureTiles[to]);
+		gap = to;
+	}
+	while (gap != 24) {
+		const int to = gap % 5 < 4 ? gap + 1 : gap + 5;
+		SWAP(pictureTiles[gap], pictureTiles[to]);
+		gap = to;
+	}
+}
+
+static void syncList(Common::Serializer &s, Common::Array<byte> &list) {
+	uint16 count = list.size();
+	s.syncAsUint16LE(count);
+	list.resize(count);
+	for (byte &item : list)
+		s.syncAsByte(item);
+}
+
+void GameState::sync(Common::Serializer &s) {
+	for (int i = 0; i < kSpots; i++) {
+		s.syncAsSint16LE(clueAt[i]);
+		s.syncAsByte(clueFound[i]);
+	}
+	for (int &uses : _uses)
+		s.syncAsUint16LE(uses);
+	syncList(s, clues);
+	syncList(s, suspects);
+	syncList(s, tools);
+	syncList(s, toolUsed);
+	s.syncAsByte(news);
+	s.syncAsUint16LE(selectedClue);
+	s.syncAsUint16LE(selectedSuspect);
+	s.syncAsUint16LE(selectedTool);
+	s.syncAsByte(step);
+	s.syncAsSint16LE(_hiddenFor);
+	for (int &place : places)
+		s.syncAsByte(place);
+	s.syncAsByte(culprit);
+	for (bool &hint : hints)
+		s.syncAsByte(hint);
+	for (bool &heard : pictureHeard)
+		s.syncAsByte(heard);
+	s.syncBytes(pictureTiles, sizeof(pictureTiles));
+	s.syncAsByte(pictureNumber);
+	s.syncAsByte(liftUpstairs);
+	s.syncAsByte(professorTalks);
+	if (s.isLoading()) {
+		// A damaged file mustn't point outside the lists
+		step = MIN<int>(step, kLastStep);
+		toolUsed.resize(tools.size());
+		selectedClue = MIN<uint>(selectedClue, MAX<uint>(clues.size(), 1) - 1);
+		selectedSuspect = MIN<uint>(selectedSuspect, MAX<uint>(suspects.size(), 1) - 1);
+		selectedTool = MIN<uint>(selectedTool, MAX<uint>(tools.size(), 1) - 1);
+	}
+}
+
+} // End of namespace DetectiveBarbie

@@ -31,8 +31,6 @@
 namespace DetectiveBarbie {
 
 int Sound::play(Audio::Mixer::SoundType type, Audio::SoundHandle &handle, const char *name, bool loop) {
-	g_system->getMixer()->stopHandle(handle);
-
 	Common::SeekableReadStream *file;
 	if (Common::String(name).hasSuffixIgnoreCase(".wpk")) {
 		Bytes packed;
@@ -44,6 +42,11 @@ int Sound::play(Audio::Mixer::SoundType type, Audio::SoundHandle &handle, const 
 			error("Can't open %s", name);
 		file = f;
 	}
+	return start(type, handle, file, name, loop);
+}
+
+int Sound::start(Audio::Mixer::SoundType type, Audio::SoundHandle &handle, Common::SeekableReadStream *file, const char *name, bool loop) {
+	g_system->getMixer()->stopHandle(handle);
 	Audio::SeekableAudioStream *wav = file ? Audio::makeWAVStream(file, DisposeAfterUse::YES) : nullptr;
 	if (!wav) {
 		warning("%s isn't a sound", name);
@@ -68,6 +71,14 @@ void Sound::playEffect(const char *name) {
 
 int Sound::playSpeech(const char *name) {
 	return play(Audio::Mixer::kSpeechSoundType, _speech, name, false);
+}
+
+int Sound::playSpeech(const Bytes &wpk) {
+	return start(Audio::Mixer::kSpeechSoundType, _speech, unpackWpk(wpk), "A name", false);
+}
+
+void Sound::pauseMusic(bool pause) {
+	g_system->getMixer()->pauseHandle(_music, pause);
 }
 
 void Sound::stopSpeech() {
