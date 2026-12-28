@@ -70,6 +70,10 @@ enum ActorId {
 	kIdHoneymoonDoor = 110,
 	kIdLiftCar = 111,
 	kIdGondola = 112,
+	kIdAtticWindow = 102,
+	kIdLighthouseDoor = 103,
+	kIdLighthouseGondola = 104,
+	kIdBeachDoor = 105,
 	kIdTalker = 150
 };
 
@@ -99,6 +103,7 @@ struct Actor {
 	DrawOrder order = kByDepth;
 	bool noDepth = false;          ///< Nothing in the room hides it
 	int alpha = 255;
+	bool ghost = false;            ///< The magnifying glass sees through it
 	int p[10] = {};                ///< Its own variables
 
 	bool active() const { return routine[0] != nullptr; }

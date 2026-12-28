@@ -67,6 +67,9 @@ public:
 	 * fullSizeDepth is the depth where things are drawn at their own scale.
 	 */
 	void load(const char *name, int near, int far, int depthRange, int fullSizeDepth);
+	/** A room that's one screen. Places in it are places on the screen, and nothing in the picture hides anything. */
+	void loadFlat(const char *name);
+	bool isFlat() const { return _flat; }
 	void setCamera(double zoomDepth, int minWidth, int minHeight);
 	void lookAt(int x, int y, int z);
 	/** Moves the view somewhere else in a number of frames, until release(). */
@@ -109,6 +112,8 @@ public:
 
 	/** Draws the room twice as large inside a circle. Sprites with inGlass set go in it. */
 	void drawGlass(Graphics::Surface &screen, int x, int y, int radius);
+	/** The same with a finished picture of the screen, for rooms that are one screen. */
+	static void magnify(Graphics::Surface &screen, const Graphics::Surface &from, int x, int y, int radius);
 
 private:
 	struct Extent {
@@ -125,6 +130,7 @@ private:
 	SolidCells _cells;
 	Common::List<SolidBox> _boxes;
 
+	bool _flat = false;
 	int _near = 0, _depthRange = 1, _fullSizeDepth = 1, _depthStep = 1;
 	double _slope = 0, _zoomDepth = 1. / 3;
 	int _minWidth = 600, _minHeight = 450;

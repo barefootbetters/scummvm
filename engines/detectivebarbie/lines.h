@@ -41,6 +41,12 @@ enum LineList {
 	kSayPiano,          ///< The piano needs a tune
 	kSayOpened,         ///< One for each thing that opens for good
 	kSayRunaway,        ///< One for each place where someone runs off
+	kSayLook,           ///< She sees something new
+	kSayDesk,           ///< The front desk's puzzle needs its tile
+	kSayDeskPicture,    ///< The same, once she knows where to look
+	kSayDeskPuzzle,     ///< It has its tile
+	kSayGazebo,         ///< The gazebo needs a flower
+	kSayGlobe,          ///< The lighthouse's lock is open
 	kSayBeckyHello,     ///< Becky
 	kSayBeckyReply,     ///< Barbie
 	kSayBeckyTalk,      ///< The two in turn

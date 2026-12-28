@@ -29,6 +29,7 @@ namespace DetectiveBarbie {
 enum {
 	kToolSprites = 367,
 	kToolMarkers = 490,
+	kStudySpot = 0,
 	kLaptopX = 580,
 	kLaptopY = 440
 };
@@ -128,18 +129,40 @@ void DetectiveBarbieEngine::actRoomDoor(Actor &me) {
 
 static const struct Openable {
 	DetectiveBarbieEngine::Spot at; ///< Its frame is the first of it opening
-	int closing;                    ///< The first frame of it closing
+	int closing;                    ///< The first frame of it closing, or -1 if it stays open
 	const char *sound;
 	Common::Rect click;
+	bool closesQuietly;
 } kOpenables[] = {
-	{ { 644, 557, 520, 88, 329, true }, 97, "basfx007.wpk", Common::Rect(592, 529, 727, 622) },
-	{ { 304, 720, 141, 136, 208, true }, 147, "bhsfx006.wpk", Common::Rect(231, 651, 359, 767) },
-	{ { 1066, 604, 160, 51, 195, true }, 61, "bhsfx005.wpk", Common::Rect(1005, 579, 1352, 669) }
+	{ { 644, 557, 520, 88, 329, true }, 97, "basfx007.wpk", Common::Rect(592, 529, 727, 622), false },
+	{ { 304, 720, 141, 136, 208, true }, 147, "bhsfx006.wpk", Common::Rect(231, 651, 359, 767), false },
+	{ { 1066, 604, 160, 51, 195, true }, 61, "bhsfx005.wpk", Common::Rect(1005, 579, 1352, 669), false },
+	{ { 358, 417, 9, 3, 256, true }, -1, "sssfx002.wpk", Common::Rect(258, 411, 466, 475), false },
+	{ { 319, 228, 300, 21, 256, true }, 39, "sssfx001.wpk", Common::Rect(210, 151, 437, 339), false },
+	{ { 103, 398, 5, 20, 256, true }, 30, "hssfx004.wpk", Common::Rect(45, 423, 181, 480), true },
+	{ { 260, 228, 15, 0, 256, true }, 10, "hssfx001.wpk", Common::Rect(229, 171, 298, 323), true },
+	{ { 544, 308, 15, 40, 256, true }, 50, "hssfx003.wpk", Common::Rect(496, 269, 613, 373), false },
+	{ { 262, 361, 15, 60, 256, true }, 70, "hssfx002.wpk", Common::Rect(301, 351, 448, 431), false },
+	{ { 389, 403, 5, 155, 256, true }, 165, "atsfx001.wpk", Common::Rect(285, 404, 477, 465), false },
+	{ { 353, 252, 200, 115, 256, true }, 125, "atsfx002.wpk", Common::Rect(307, 198, 407, 329), false },
+	{ { 111, 247, 100, 20, 256, true }, 30, "hssfx001.wpk", Common::Rect(88, 188, 125, 323), true },
+	{ { 335, 427, 5, 17, 256, true }, 26, "ghsfx004.wpk", Common::Rect(243, 377, 422, 480), false },
+	{ { 575, 245, 5, 10, 256, true }, 18, "kisfx003.wpk", Common::Rect(537, 244, 626, 292), false },
+	{ { 90, 345, 5, 26, 256, true }, 36, "kisfx001.wpk", Common::Rect(0, 283, 182, 431), false },
+	{ { 540, 329, 5, 46, 256, true }, 56, "kisfx002.wpk", Common::Rect(511, 310, 599, 372), false },
+	{ { 535, 354, 100, 15, 256, true }, 25, "lisfx001.wpk", Common::Rect(492, 323, 641, 413), false },
+	{ { 534, 168, 101, 35, 256, true }, 44, "lisfx002.wpk", Common::Rect(522, 61, 641, 313), false },
+	{ { 62, 370, 15, 9, 256, true }, 20, nullptr, Common::Rect(0, 340, 124, 408), false },
+	{ { 62, 370, 15, 20, 256, true }, 9, nullptr, Common::Rect(0, 340, 124, 408), false }
 };
 
-// The clue in it is the next actor
+int DetectiveBarbieEngine::addOpenable(const SpriteFile &sprites, OpenableNumber which) {
+	return &add(&DetectiveBarbieEngine::actOpenable, sprites, kOpenables[which].at, which) - _actors;
+}
+
+// With a clue in it
 void DetectiveBarbieEngine::addOpenable(const SpriteFile &sprites, OpenableNumber which, int clueSpot) {
-	const int thing = &add(&DetectiveBarbieEngine::actOpenable, sprites, kOpenables[which].at, which) - _actors;
+	const int thing = addOpenable(sprites, which);
 	spawn(&DetectiveBarbieEngine::actHiddenClue, _general, 0, 0, 0, -1, clueSpot, thing);
 }
 
@@ -156,9 +179,12 @@ void DetectiveBarbieEngine::actOpenable(Actor &me) {
 			me.p[2] = _clicks;
 			ACTOR_WAIT(1);
 		}
-		_sound.playEffect(thing.sound);
+		if (thing.sound && (me.p[1] || !thing.closesQuietly))
+			_sound.playEffect(thing.sound);
 		while (me.step())
 			ACTOR_WAIT(70);
+		if (thing.closing < 0)
+			ACTOR_WAIT_FOREVER;
 	}
 	ACTOR_END
 }
@@ -169,6 +195,15 @@ void DetectiveBarbieEngine::actHiddenClue(Actor &me) {
 	if (_state.clueAt[me.p[0]] < 0) {
 		kill(me);
 		return;
+	}
+	if (me.p[0] == kStudySpot && !_state.step) {
+		// Shut until the case has started
+		while (!_state.step) {
+			_actors[me.p[1]].wake = _now + 10000;
+			ACTOR_WAIT(50);
+		}
+		_actors[me.p[1]].p[2] = _clicks;
+		_actors[me.p[1]].wake = 0;
 	}
 	putClue(me);
 	if (_state.clueFound[me.p[0]]) {
@@ -186,10 +221,48 @@ void DetectiveBarbieEngine::actHiddenClue(Actor &me) {
 	ACTOR_END
 }
 
+// It moves when it's clicked. p0 is its sound, p1 is 1 when it's gone after that, and p2 is
+// the last click it has seen. It has no place of its own to click but where it is.
+void DetectiveBarbieEngine::actSwitch(Actor &me) {
+	static const struct {
+		const char *sound;
+		Common::Rect click;
+	} kSwitches[] = {
+		{ "gasfx001.wpk", Common::Rect(364, 442, 422, 501) },
+		{ "rocker.wpk", Common::Rect(160, 293, 266, 415) },
+		{ "kisfx004.wpk", Common::Rect(0, 0, 641, 86) }
+	};
+	const auto &thing = kSwitches[me.p[0]];
+	ACTOR_BEGIN
+	me.draw = kInRoom;
+	me.p[3] = me.pos;
+	for (;;) {
+		do {
+			me.p[2] = _clicks;
+			ACTOR_WAIT(1);
+		} while (me.p[2] == _clicks || !thing.click.contains(_clickSpot));
+		_sound.playEffect(thing.sound);
+		while (me.step())
+			ACTOR_WAIT(30);
+		if (me.p[1]) {
+			kill(me);
+			return;
+		}
+		me.show(me.p[3]);
+	}
+	ACTOR_END
+}
+
 // ---- Tools ----
 
+void DetectiveBarbieEngine::addHiddenTool(int spot, int thing) {
+	const int tool = spawn(&DetectiveBarbieEngine::actTool, _general, 0, 0, 0, -1, spot);
+	_actors[tool].p[5] = thing;
+}
+
 // p0 is the spot, p1 is 1 when it's in place already, p2 is the tool, p3 is its marker or
-// the tool behind it, and p4 is 1 after the click
+// the tool behind it, p4 is 1 after the click, p5 is what it's in, if anything, and p6 is
+// how that looks closed
 void DetectiveBarbieEngine::actTool(Actor &me) {
 	ACTOR_BEGIN
 	if (_state.clueAt[me.p[0]] < 0) {
@@ -198,9 +271,28 @@ void DetectiveBarbieEngine::actTool(Actor &me) {
 	}
 	if (!me.p[1])
 		putClue(me);
+	if (me.p[5]) {
+		me.p[6] = _actors[me.p[5]].pos;
+		me.p[3] = spawn(&DetectiveBarbieEngine::actGlassLoop, _general, me.x, me.y, _actors[me.p[5]].z - 1);
+		if (_state.clueAt[me.p[0]] == kToolPicture4)
+			me.draw = kHidden;     // There's only Barbie's word for it
+		else
+			me.show(_state.clueAt[me.p[0]] * 2 + kToolSprites);
+		while (_actors[me.p[5]].pos == me.p[6])
+			ACTOR_WAIT(50);
+		kill(_actors[me.p[3]]);
+		if (_state.clueAt[me.p[0]] == kToolPicture4) {
+			ACTOR_CALL(actLastPicture);
+			kill(me);
+			return;
+		}
+		me.p[4] = 2;
+	}
 	me.show(_state.clueAt[me.p[0]] * 2 + kToolSprites);
 	me.draw = kInRoom;
-	if (!me.p[4]) {
+	if (me.p[4] == 2) {
+		// She has seen it
+	} else if (!me.p[4]) {
 		me.p[3] = spawn(&DetectiveBarbieEngine::actClueMarker, _general, me.x, me.y, me.z - 1, _state.clueAt[me.p[0]] * 2 + kToolMarkers);
 		_actors[me.p[3]].scale = me.scale + 2;
 		do {
@@ -237,6 +329,8 @@ void DetectiveBarbieEngine::actTool(Actor &me) {
 	}
 	if (me.p[0] == kChandelierSpot)
 		_state.pianoSolved = false;
+	if (me.p[5])
+		ACTOR_WAIT(2000);
 
 	me.z -= 10;
 	_room.project(me.x, me.y, me.z, me.scale);

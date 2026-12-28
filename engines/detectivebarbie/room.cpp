@@ -38,6 +38,7 @@ void Room::load(const char *name, int near, int far, int depthRange, int fullSiz
 	_picture.init(width(), height(), width() * 2, &_pixels[0], g_system->getScreenFormat());
 
 	_boxes.clear();
+	_flat = false;
 	_aimed = false;
 	_near = near;
 	_depthRange = depthRange;
@@ -55,6 +56,8 @@ void Room::setCamera(double zoomDepth, int minWidth, int minHeight) {
 
 // The view closes in as the player walks away, and never leaves the picture
 void Room::lookAt(int x, int y, int z) {
+	if (_flat)
+		return;
 	if (_aimed) {
 		if (_aimFrames > 0) {
 			setView(Common::Rect(_view.left + (_aim.left - _view.left) / _aimFrames, _view.top + (_aim.top - _view.top) / _aimFrames,
@@ -127,7 +130,20 @@ void Room::paste(const byte *pixels, int x, int y, int w, int h) {
 	}
 }
 
+void Room::loadFlat(const char *name) {
+	loadPicture(Common::Path(Common::String(name) + ".c16"), kScreenWidth, kScreenHeight, _pixels);
+	_picture.init(kScreenWidth, kScreenHeight, kScreenWidth * 2, &_pixels[0], g_system->getScreenFormat());
+	_boxes.clear();
+	_flat = true;
+	_aimed = false;
+	_view = Common::Rect(0, 0, kScreenWidth, kScreenHeight);
+	_stepX = _stepY = 65536;
+	_startX = _startY = 0;
+}
+
 void Room::project(int &x, int &y, int &z, int &scale) const {
+	if (_flat)
+		return;
 	x = (int)((x * 65536. - _startX) / 65536. * (0xffffffffu / _stepX) / 65536.);
 	y = (int)((y * 65536. - _startY) / 65536. * (0xffffffffu / _stepY) / 65536.);
 	scale = sizeAt(scale, z);
@@ -292,6 +308,17 @@ void Room::drawGlass(Graphics::Surface &screen, int cx, int cy, int radius) {
 
 // The game makes these two maps the size of the screen in a different way than the picture. It
 // starts at the view's own edge, and it's one pixel off to the side.
+void Room::magnify(Graphics::Surface &screen, const Graphics::Surface &from, int cx, int cy, int radius) {
+	const int top = MAX(0, cy - radius), start = top + MIN(cy, radius) / 2;
+	for (int y = top; y < MIN<int>(kScreenHeight, cy + radius); y++) {
+		const int half = (int)sqrt((double)(radius * radius - (y - cy) * (y - cy)));
+		const uint16 *src = (const uint16 *)from.getBasePtr(0, start + (y - top) / 2);
+		uint16 *dst = (uint16 *)screen.getBasePtr(0, y);
+		for (int x = MAX(0, cx - half); x < MIN<int>(kScreenWidth, cx + half); x++)
+			dst[x] = src[(x + cx) / 2];
+	}
+}
+
 int Room::mapX(int x, bool inGlass) const {
 	int start = _view.left, step = _stepX;
 	uint32 perPixel = 0xffffffffu / _stepX;
@@ -318,6 +345,7 @@ void Room::drawSprite(Graphics::Surface &screen, const byte *frame, const Blit &
 	if (scale <= 0)
 		return;
 	const bool wide = frame[0] == 'T';
+	const bool useDepth = blit.useDepth && !_flat;
 	const int w = READ_LE_UINT16(frame + 4), h = READ_LE_UINT16(frame + 6);
 	const int outW = (w * scale) >> 8, outH = (h * scale) >> 8;
 	const int left = blit.x - ((w * scale) >> 9), top = blit.y - ((h * scale) >> 9);
@@ -365,7 +393,7 @@ void Room::drawSprite(Graphics::Surface &screen, const byte *frame, const Blit &
 
 		uint16 *dst = (uint16 *)screen.getBasePtr(0, y);
 		const byte *depth = nullptr;
-		if (blit.useDepth)
+		if (useDepth)
 			depth = _depth.row(mapY(y, blit.inGlass));
 		const byte *p = row;
 		int along = 0, part = 0;
@@ -385,7 +413,7 @@ void Room::drawSprite(Graphics::Surface &screen, const byte *frame, const Blit &
 					continue;
 				if (blit.inGlass && (sx < _glassX - glassHalf || sx >= _glassX + glassHalf))
 					continue;
-				if (blit.useDepth) {
+				if (useDepth) {
 					if (blit.depth > depth[mapX(sx, blit.inGlass)])
 						continue;
 				}

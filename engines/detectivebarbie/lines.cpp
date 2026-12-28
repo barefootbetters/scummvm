@@ -50,6 +50,12 @@ static const char *const kAboutClue[] = {
 static const char *const kPiano[] = { "d2x102", "d2x103" };
 static const char *const kOpened[] = { "d2x786", "d2x787", "d2x788", "d2x789", "d2x790", "d2x791", "d2x792" };
 static const char *const kRunaway[] = { "d2x368", "d2x370", "d2x371" };
+static const char *const kLook[] = { "d2x296", "d2x297", "d2x298", "d2x299", "d2x300" };
+static const char *const kDesk[] = { "d2x33", "d2x38", "d2x35", "d2x39", "d2x36" };
+static const char *const kDeskPicture[] = { "d2x32", "d2x33", "d2x34", "d2x38", "d2x35", "d2x39", "d2x36" };
+static const char *const kDeskPuzzle[] = { "d2x37", "d2x40", "d2x41", "d2x42" };
+static const char *const kGazebo[] = { "d2x58", "d2x59", "d2x60" };
+static const char *const kGlobe[] = { "d2x80", "d2x81", "d2x82" };
 static const char *const kBeckyHello[] = { "bd2x743", "bd2x744", "bd2x745", "bd2x746", "bd2x747" };
 static const char *const kBeckyReply[] = { "d2x753", "d2x754", "d2x755", "d2x756", "d2x757" };
 static const char *const kBeckyTalk[] = {
@@ -69,6 +75,12 @@ static const struct {
 	{ kPiano, ARRAYSIZE(kPiano) },
 	{ kOpened, ARRAYSIZE(kOpened) },
 	{ kRunaway, ARRAYSIZE(kRunaway) },
+	{ kLook, ARRAYSIZE(kLook) },
+	{ kDesk, ARRAYSIZE(kDesk) },
+	{ kDeskPicture, ARRAYSIZE(kDeskPicture) },
+	{ kDeskPuzzle, ARRAYSIZE(kDeskPuzzle) },
+	{ kGazebo, ARRAYSIZE(kGazebo) },
+	{ kGlobe, ARRAYSIZE(kGlobe) },
 	{ kBeckyHello, ARRAYSIZE(kBeckyHello) },
 	{ kBeckyReply, ARRAYSIZE(kBeckyReply) },
 	{ kBeckyTalk, ARRAYSIZE(kBeckyTalk) }

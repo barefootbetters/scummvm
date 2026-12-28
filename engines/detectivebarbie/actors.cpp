@@ -200,7 +200,10 @@ void DetectiveBarbieEngine::drawActorShadow(const Actor &a) {
 	_room.drawShadow(_screen, a.shadow, sx + a.shadowX * scale / 256, sy + a.shadowY * scale / 256, scale, length, angle);
 }
 
-void DetectiveBarbieEngine::drawActors() {
+/** How much the glass leaves of what it sees through. */
+enum { kGhost = 76 };
+
+void DetectiveBarbieEngine::drawActors(bool inGlass) {
 	Common::Array<int> order;
 	drawOrder(order);
 	for (int i : order) {
@@ -217,7 +220,7 @@ void DetectiveBarbieEngine::drawActors() {
 			a.width = READ_LE_UINT16(frame + 4);
 			a.height = READ_LE_UINT16(frame + 6);
 		}
-		if (a.draw == kGlassOnly)
+		if (a.draw == kGlassOnly && !inGlass)
 			continue;
 		blit.x = a.x;
 		blit.y = a.y;
@@ -229,7 +232,7 @@ void DetectiveBarbieEngine::drawActors() {
 			blit.scale = MIN(blit.scale, 256);
 		blit.useDepth = a.draw == kInRoom && !a.noDepth;
 		blit.palette = a.palette;
-		blit.alpha = a.alpha;
+		blit.alpha = inGlass && a.ghost ? kGhost : a.alpha;
 		if (blit.palette)
 			_room.drawSprite(_screen, frame, blit);
 	}
@@ -237,10 +240,20 @@ void DetectiveBarbieEngine::drawActors() {
 
 void DetectiveBarbieEngine::drawGlass() {
 	enum { kRadius = 75, kFrameColors = 250, kFrame = 251 };
-	_room.drawGlass(_screen, _mouse.x, _mouse.y, kRadius);
-
 	Common::Array<int> order;
-	drawOrder(order);
+	if (_room.isFlat()) {
+		// Everything is drawn again, with what only the glass shows
+		Graphics::Surface shown;
+		shown.copyFrom(_screen);
+		_room.drawBackground(_screen);
+		drawActors(true);
+		SWAP(shown, _screen);
+		Room::magnify(_screen, shown, _mouse.x, _mouse.y, kRadius);
+		shown.free();
+	} else {
+		_room.drawGlass(_screen, _mouse.x, _mouse.y, kRadius);
+		drawOrder(order);
+	}
 	for (int i : order) {
 		Actor &a = _actors[i];
 		Blit blit;

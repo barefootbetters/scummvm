@@ -217,6 +217,7 @@ void DetectiveBarbieEngine::enterRoom(int place, int entrance) {
 	_wipeIn = true;
 	_wipeOut = false;
 	_toolInHand = -1;
+	_wayOpen = false;
 	_computerWanted = false;
 	_actorCount = 0;
 	_mail.clear();
@@ -225,64 +226,88 @@ void DetectiveBarbieEngine::enterRoom(int place, int entrance) {
 	_now = _system->getMillis();
 
 	switch (place) {
+	case kPlaceAttic:
+		enterAttic(entrance);
+		break;
 	case kPlaceBallroom:
 		enterBallroom(entrance);
-		break;
-	case kPlaceLobby:
-		enterLobby(entrance);
-		break;
-	case kPlaceLanding:
-		enterLanding(entrance);
-		break;
-	case kPlaceBoathouse:
-		enterBoathouse(entrance);
-		break;
-	case kPlaceLibrary:
-		enterLibrary(entrance);
-		break;
-	case kPlaceFacade:
-		enterFacade(entrance);
 		break;
 	case kPlaceBeach:
 		enterBeach(entrance);
 		break;
+	case kPlaceBoathouse:
+		enterBoathouse(entrance);
+		break;
+	case kPlaceFacade:
+		enterFacade(entrance);
+		break;
+	case kPlaceFrontDesk:
+		enterFrontDesk();
+		break;
+	case kPlaceGameRoom:
+		enterGameRoom(entrance);
+		break;
+	case kPlaceGazebo:
+		enterGazebo();
+		break;
+	case kPlaceGreenhouse:
+		enterGreenhouse();
+		break;
+	case kPlaceHoneymoonSuite:
+		enterHoneymoonSuite();
+		break;
+	case kPlaceKitchen:
+		enterKitchen(entrance);
+		break;
+	case kPlaceLanding:
+		enterLanding(entrance);
+		break;
+	case kPlaceLibrary:
+		enterLibrary(entrance);
+		break;
+	case kPlaceLighthouse:
+		enterLighthouse(entrance);
+		break;
+	case kPlaceLighthouseInside:
+		enterLighthouseInside();
+		break;
+	case kPlaceLobby:
+		enterLobby(entrance);
+		break;
 	case kPlaceMaze:
 		enterMaze(entrance);
 		break;
+	case kPlaceStudy:
+		enterStudy();
+		break;
 	default: {
-		// Not in the engine yet. Come back in by the door she left through.
+		// Not in the engine yet. Go on to where it would have sent her.
 		static const struct {
-			int from, to, entrance;
-		} kBack[] = {
-			{ kPlaceBallroom, kPlaceGameRoom, 4 },
-			{ kPlaceBallroom, kPlaceKitchen, 2 },
-			{ kPlaceBeach, kPlaceBeachRacers, 4 },
-			{ kPlaceBeach, kPlaceGondola, 1 },
-			{ kPlaceBeach, kPlaceKitchen, 2 },
-			{ kPlaceBoathouse, kPlaceBalloon, 2 },
-			{ kPlaceBoathouse, kPlaceBoats, 1 },
-			{ kPlaceFacade, kPlaceGreenhouse, 4 },
-			{ kPlaceLanding, kPlaceHoneymoonSuite, 1 },
-			{ kPlaceLibrary, kPlaceAttic, 1 },
-			{ kPlaceLibrary, kPlaceStudy, 2 },
-			{ kPlaceLobby, kPlaceClosePicture, 1 },
-			{ kPlaceLobby, kPlaceFrontDesk, 1 },
-			{ kPlaceMaze, kPlaceGameRoom, 4 },
-			{ kPlaceMaze, kPlaceGazebo, 2 }
+			int place, to, entrance;
+		} kAfter[] = {
+			{ kPlaceHangGlider, kPlaceBeach, 3 },
+			{ kPlaceGondola, kPlaceLighthouse, 2 },
+			{ kPlaceLauncher, kPlaceGameRoom, 0 },
+			{ kPlaceBeachRacers, kPlaceBeach, 4 },
+			{ kPlaceBoats, kPlaceBoathouse, 1 },
+			{ kPlaceSpyglass, kPlaceLighthouseInside, 0 },
+			{ kPlaceAtticWindow, kPlaceAttic, 0 },
+			{ kPlaceBalloon, kPlaceBoathouse, 2 }
 		};
 		debug("Place %d isn't in the engine yet", place);
 		_nextPlace = kPlaceLobby;
 		_nextEntrance = 0;
-		for (const auto &back : kBack) {
-			if (back.from == from && back.to == place) {
-				_nextPlace = from;
-				_nextEntrance = back.entrance;
+		for (const auto &after : kAfter) {
+			if (after.place == place) {
+				_nextPlace = after.to;
+				_nextEntrance = after.entrance;
 			}
 		}
+		if (place == kPlaceClosePicture) {
+			_nextPlace = from == kPlaceFrontDesk ? kPlaceFrontDesk : kPlaceLobby;
+			_nextEntrance = 1;
+		}
 		_place = _nextPlace;
-		// The front desk will give her the tools and the picture that start the case
-		if (place == kPlaceFrontDesk && !_state.step)
-			_state.startCase();
 		return;
 	}
 	}

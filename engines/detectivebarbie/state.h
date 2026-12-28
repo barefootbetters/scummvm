@@ -74,12 +74,15 @@ public:
 
 	/** Shuffles a new game. */
 	void reset(Common::RandomSource &random);
-	/** What the front desk's bag does: the first tools, and on to step 1. */
+	/** What's behind the study's curtain: the first tools, and on to step 1. */
 	void startCase();
 	/** Moves the story on, and hides the clues for a new step. Call it between places. */
 	void advance(Common::RandomSource &random, int place);
 	void sync(Common::Serializer &s);
 
+	/** Puts another clue at a spot where she hasn't found one. */
+	void moveClue(Common::RandomSource &random, int spot);
+	bool isToolUsed(int tool) const;
 	void addClue(int clue);
 	void addSuspect(int recording);
 	void addTool(int tool);
@@ -110,7 +113,7 @@ public:
 	bool hints[kHints];
 	bool pictureHeard[4];         ///< Which of the torn pictures Barbie has talked about
 
-	byte pictureTiles[25];        ///< The sliding picture in the lobby. 2 is the gap
+	byte pictureTiles[25];        ///< The front desk's sliding picture. 2 is the gap, and 3 too until she has its tile
 	int pictureNumber;
 	bool liftUpstairs;
 	int talks[kSuspects];         ///< How many conversations each suspect has had

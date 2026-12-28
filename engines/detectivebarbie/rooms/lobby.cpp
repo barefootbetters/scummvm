@@ -220,11 +220,18 @@ void DetectiveBarbieEngine::actPictureTile(Actor &me) {
 
 void DetectiveBarbieEngine::actPictureClose(Actor &me) {
 	ACTOR_BEGIN
-	me.x = 543;
-	me.y = 351;
-	me.width = 32;
-	me.height = 46;
-	me.z = 1000;
+	if (_place == kPlaceFrontDesk) {
+		me.x = 170;
+		me.y = 186;
+		me.width = 24;
+		me.height = 69;
+	} else {
+		me.x = 543;
+		me.y = 351;
+		me.width = 32;
+		me.height = 46;
+		me.z = 1000;
+	}
 	do {
 		me.message = kNoMessage;
 		ACTOR_WAIT(50);

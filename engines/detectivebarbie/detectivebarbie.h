@@ -42,7 +42,9 @@ namespace DetectiveBarbie {
 enum Place {
 	kPlaceBallroom = 1,
 	kPlaceLobby = 2,
+	kPlaceHangGlider = 3,
 	kPlaceLighthouse = 4,
+	kPlaceLighthouseInside = 5,
 	kPlaceFrontDesk = 6,
 	kPlaceKitchen = 7,
 	kPlaceHoneymoonSuite = 8,
@@ -58,14 +60,17 @@ enum Place {
 	kPlaceBeach = 18,
 	kPlaceGondola = 19,
 	kPlaceMaze = 20,
+	kPlaceLauncher = 21,
 	kPlaceBeachRacers = 22,
 	kPlaceBoats = 23,
+	kPlaceSpyglass = 24,
+	kPlaceAtticWindow = 25,
 	kPlaceBalloon = 26,
 	kPlaceClosePicture = 27
 };
 
 /** The story numbers its places differently. */
-enum { kStoryBallroom = 2 };
+enum { kStoryBallroom = 2, kStoryFrontDesk = 3, kStoryLighthouse = 4, kStoryGazebo = 5, kStoryKitchen = 7, kStoryHangGlider = 14 };
 
 /** Where tools lie that the story puts there. */
 enum { kChandelierSpot = 49 };
@@ -73,12 +78,32 @@ enum { kChandelierSpot = 49 };
 enum OpenableNumber {
 	kOpenCloche,
 	kOpenBarrel,
-	kOpenBench
+	kOpenBench,
+	kOpenStudyCloth,
+	kOpenStudyCurtain,
+	kOpenHoneymoonFront,
+	kOpenHoneymoonWardrobe,
+	kOpenHoneymoonTable,
+	kOpenHoneymoonBed,
+	kOpenAtticTrunk,
+	kOpenAtticCupboard,
+	kOpenAtticCloset,
+	kOpenGreenhousePot,
+	kOpenKitchenCupboard,
+	kOpenKitchenOven,
+	kOpenKitchenDrawer,
+	kOpenLighthouseChest,
+	kOpenLighthouseLocker,
+	kOpenGameRoomBox,
+	kOpenGameRoomBoxAgain
 };
 
 enum PersonNumber {
 	kPersonProfessor,
-	kPersonZach
+	kPersonZach,
+	kPersonLeBeau,
+	kPersonMolly,
+	kPersonHarry
 };
 
 enum Lips {
@@ -88,6 +113,9 @@ enum Lips {
 	kLipsKen,
 	kLipsCount
 };
+
+struct FlatRoom;
+struct FlatWay;
 
 struct EntranceSpot {
 	int x, y, z, frame;
@@ -135,12 +163,22 @@ private:
 	void handleEvents();
 	void enterBallroom(int entrance);
 	void enterBeach(int entrance);
+	void enterAttic(int entrance);
 	void enterBoathouse(int entrance);
 	void enterFacade(int entrance);
+	void enterFrontDesk();
+	void enterGameRoom(int entrance);
+	void enterGazebo();
+	void enterGreenhouse();
+	void enterHoneymoonSuite();
+	void enterKitchen(int entrance);
 	void enterLanding(int entrance);
 	void enterLibrary(int entrance);
+	void enterLighthouse(int entrance);
+	void enterLighthouseInside();
 	void enterLobby(int entrance);
 	void enterMaze(int entrance);
+	void enterStudy();
 
 	// Actors
 	int spawn(Routine routine, const SpriteFile &sprites, int x = 0, int y = 0, int z = 0, int frame = -1, int p0 = 0, int p1 = 0, int p2 = 0, int p3 = 0);
@@ -155,7 +193,7 @@ private:
 	void updateActors();
 	void sendToActorsAt(const Actor &from, int message);
 	void drawOrder(Common::Array<int> &order) const;
-	void drawActors();
+	void drawActors(bool inGlass = false);
 	void drawActorShadow(const Actor &a);
 	void drawGlass();
 	int walk(Actor &me, int dx, int dz);
@@ -189,6 +227,22 @@ private:
 	void actBoardGondola(Actor &me);
 	void actClimbToAttic(Actor &me);
 
+	// Barbie in the rooms that are one screen
+	static const FlatRoom &flatRoom(int place);
+	static const FlatWay *flatWay(const FlatRoom &room, int direction);
+	void spawnFlatBarbie(int entrance = 0);
+	void pointAcross(Actor &me);
+	void actFlatBarbie(Actor &me);
+	void actFlatTurn(Actor &me);
+	void actFlatWait(Actor &me);
+	Routine flatExit(Actor &me);
+	void actLeaveByBeachDoor(Actor &me);
+	void actLeaveForLibrary(Actor &me);
+	void actLookOutside(Actor &me);
+	void actLeaveLighthouse(Actor &me);
+	void actEnterLighthouse(Actor &me);
+	void actRideDown(Actor &me);
+
 	// On top of every room
 	void actPointer(Actor &me);
 	void actGlassButton(Actor &me);
@@ -201,7 +255,10 @@ private:
 
 	// In more than one room
 	static bool isPictureSpot(int spot) { return spot == 29 || spot == 46 || spot == 48 || spot == kChandelierSpot; }
+	int addOpenable(const SpriteFile &sprites, OpenableNumber which);
 	void addOpenable(const SpriteFile &sprites, OpenableNumber which, int clueSpot);
+	void addHiddenTool(int spot, int thing);
+	void actSwitch(Actor &me);
 	void actLoop(Actor &me);
 	void actStill(Actor &me);
 	void actGlassMarker(Actor &me);
@@ -217,6 +274,7 @@ private:
 
 	// People
 	void addPerson(const SpriteFile &sprites, PersonNumber number, int x, int y, int z);
+	void loadLips(Lips whose, const Common::String &name);
 	void fidget(Actor &me);
 	void actPerson(Actor &me);
 	void actSceneSpeech(Actor &me);
@@ -235,6 +293,36 @@ private:
 	void actPictureTile(Actor &me);
 	void actPictureClose(Actor &me);
 	void actBell(Actor &me);
+
+	// Study
+	void actFirstPicture(Actor &me);
+	void actFirstTool(Actor &me);
+
+	// Front desk
+	void actDeskTile(Actor &me);
+	void actDeskLines(Actor &me);
+
+	// Kitchen and attic
+	void actKitchenHatch(Actor &me);
+	void actAtticDoor(Actor &me);
+	void actAtticWindow(Actor &me);
+
+	// Greenhouse
+	void actCrystalSpot(Actor &me);
+
+	// Gazebo
+	void actGazeboLines(Actor &me);
+
+	// Lighthouse
+	void actLighthouseGondola(Actor &me);
+	void actLighthouseRunaway(Actor &me);
+	void actShip(Actor &me);
+	void actSpyglass(Actor &me);
+
+	// Game room
+	void actGearBox(Actor &me);
+	void actGameRoomDoor(Actor &me);
+	void actGearWheel(Actor &me);
 
 	// Landing
 	void actLandingLiftDoor(Actor &me);
@@ -349,6 +437,7 @@ private:
 	int _wipe = 0;                 ///< The next of the seven wipes between rooms
 
 	int _tuneAt = -1;              ///< How many notes were right, or -1 while the piano is locked
+	bool _wayOpen = false;         ///< The kitchen's hatch, or the attic's or game room's door
 	bool _walkingOut = false;      ///< Too late to talk to her
 
 	// The conversation or scene going on

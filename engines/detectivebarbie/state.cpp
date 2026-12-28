@@ -163,6 +163,8 @@ int GameState::pickClue(Common::RandomSource &random, int place) {
 		if (kCluePlaces[clue] == place)
 			choices.push_back(clue);
 	}
+	if (choices.empty())
+		return -1;
 	const uint start = random.getRandomNumber(choices.size() - 1);
 	int best = choices[start];
 	for (uint i = 1; i < choices.size(); i++) {
@@ -175,6 +177,14 @@ int GameState::pickClue(Common::RandomSource &random, int place) {
 }
 
 // Puts a clue for this step in an empty spot
+void GameState::moveClue(Common::RandomSource &random, int spot) {
+	if (clueFound[spot])
+		return;
+	if (clueAt[spot] >= 0)
+		_uses[clueAt[spot]]--;
+	clueAt[spot] = pickClue(random, storyPlace());
+}
+
 void GameState::hideClue(Common::RandomSource &random) {
 	static const byte kSpotList[] = { 5, 6, 7, 8, 9, 20, 21, 30, 31, 44, 45 };
 	static const byte kSpotList2[] = { 20, 21, 30, 31, 44, 45 };
@@ -344,6 +354,14 @@ bool GameState::give(const Common::String &what, int number) {
 	return true;
 }
 
+bool GameState::isToolUsed(int tool) const {
+	for (uint i = 0; i < tools.size(); i++) {
+		if (tools[i] == tool && toolUsed[i])
+			return true;
+	}
+	return false;
+}
+
 void GameState::setToolUsed(int tool) {
 	for (uint i = 0; i < tools.size(); i++) {
 		if (tools[i] == tool) {
@@ -383,6 +401,7 @@ void GameState::shufflePicture(Common::RandomSource &random) {
 		SWAP(pictureTiles[gap], pictureTiles[to]);
 		gap = to;
 	}
+	pictureTiles[24] = 3;
 }
 
 static void syncList(Common::Serializer &s, Common::Array<byte> &list) {

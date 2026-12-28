@@ -86,7 +86,9 @@ void DetectiveBarbieEngine::actPointer(Actor &me) {
 		me.x = _mouse.x;
 		me.y = _mouse.y;
 		_walkDir = kNowhere;
-		if (me.x <= kSide)
+		if (_room.isFlat())
+			pointAcross(me);
+		else if (me.x <= kSide)
 			_walkDir = me.y < 100 ? kAwayLeft : me.y > 380 ? kFrontLeft : kLeft;
 		else if (me.x >= kFarRight)
 			_walkDir = me.y < 100 ? kAwayRight : me.y > 380 ? kFrontRight : kRight;
@@ -95,7 +97,9 @@ void DetectiveBarbieEngine::actPointer(Actor &me) {
 		else if (me.y >= kBottom)
 			_walkDir = me.x < 100 ? kFrontLeft : me.x > 540 ? kFrontRight : kFront;
 
-		if (_walkDir == kNowhere) {
+		if (_room.isFlat()) {
+			// It has its arrow
+		} else if (_walkDir == kNowhere) {
 			me.show(0);
 			me.alpha = 255;
 		} else {
