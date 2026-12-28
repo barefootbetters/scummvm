@@ -335,6 +335,7 @@ private:
 	uint32 _stillSince = 0;
 	bool _fidgeted = false;
 	int _sideFrames = 0, _sideDir = 0, _blockedDir = 0;
+	bool _goingDown = true;      ///< Whether the ground last changed downwards. It's kept between rooms
 	bool _photoWanted = false;
 	int _photoX = 0, _photoZ = 0;
 	int _stepUp = 30;              ///< The highest stair she can climb here

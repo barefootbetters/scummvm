@@ -271,7 +271,7 @@ int DetectiveBarbieEngine::walk(Actor &me, int dx, int dz) {
 			return 3;
 		}
 		me.fallSpeed = 0;
-		me.y += MAX(0, _room.roomBelow(body, me.x, me.y, me.z, drop));
+		me.y += _room.roomBelow(body, me.x, me.y, me.z, drop); // Up by one if her feet are in the ground
 		return 100;
 	}
 
@@ -285,7 +285,12 @@ int DetectiveBarbieEngine::walk(Actor &me, int dx, int dz) {
 		me.fallSpeed = 1;
 		return 3;
 	}
-	me.y += CLIP(below - stair, -5, 5);
+	// The first change the other way doesn't count, so she doesn't tremble on uneven ground
+	const int change = below - stair;
+	if (change && (change > 0) != _goingDown)
+		_goingDown = !_goingDown;
+	else
+		me.y += CLIP(change, -5, 5);
 	return 0;
 }
 

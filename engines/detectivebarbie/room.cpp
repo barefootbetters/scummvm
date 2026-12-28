@@ -141,8 +141,10 @@ int Room::sizeAt(int scale, int z) const {
 	return d ? (int)(scale * _fullSizeDepth / d) : scale;
 }
 
+// The size she takes up. The game works this one out in whole numbers.
 int Room::perspective(int scale, int z) const {
-	return CLIP(sizeAt(scale, z), 1, 1280);
+	const int d = (int)(z * _slope) + (int)_near;
+	return CLIP(d ? (int)(scale * _fullSizeDepth) / d : scale, 1, 1280);
 }
 
 double Room::walkSpeed(int scale, int z, int pixels) const {
