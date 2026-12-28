@@ -1,0 +1,88 @@
+/* ScummVM - Graphic Adventure Engine
+ *
+ * ScummVM is the legal property of its developers, whose names
+ * are too numerous to list here. Please refer to the COPYRIGHT
+ * file distributed with this source distribution.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+#include "audio/audiostream.h"
+#include "audio/decoders/wave.h"
+#include "common/file.h"
+#include "common/memstream.h"
+#include "common/system.h"
+#include "common/textconsole.h"
+#include "detectivebarbie/formats.h"
+#include "detectivebarbie/sound.h"
+
+namespace DetectiveBarbie {
+
+int Sound::play(Audio::Mixer::SoundType type, Audio::SoundHandle &handle, const char *name, bool loop) {
+	g_system->getMixer()->stopHandle(handle);
+
+	Common::SeekableReadStream *file;
+	if (Common::String(name).hasSuffixIgnoreCase(".wpk")) {
+		Bytes packed;
+		loadFile(name, packed);
+		file = unpackWpk(packed);
+	} else {
+		Common::File *f = new Common::File();
+		if (!f->open(name))
+			error("Can't open %s", name);
+		file = f;
+	}
+	Audio::SeekableAudioStream *wav = file ? Audio::makeWAVStream(file, DisposeAfterUse::YES) : nullptr;
+	if (!wav) {
+		warning("%s isn't a sound", name);
+		return 0;
+	}
+	const int length = wav->getLength().msecs();
+	Audio::AudioStream *stream = wav;
+	if (loop)
+		stream = Audio::makeLoopingAudioStream(wav, 0);
+	g_system->getMixer()->playStream(type, &handle, stream);
+	return length;
+}
+
+void Sound::playMusic(const char *name) {
+	play(Audio::Mixer::kMusicSoundType, _music, name, true);
+}
+
+void Sound::playEffect(const char *name) {
+	play(Audio::Mixer::kSFXSoundType, _effects[_nextEffect], name, false);
+	_nextEffect = (_nextEffect + 1) % ARRAYSIZE(_effects);
+}
+
+int Sound::playSpeech(const char *name) {
+	return play(Audio::Mixer::kSpeechSoundType, _speech, name, false);
+}
+
+void Sound::stopSpeech() {
+	g_system->getMixer()->stopHandle(_speech);
+}
+
+bool Sound::isTalking() const {
+	return g_system->getMixer()->isSoundHandleActive(_speech);
+}
+
+void Sound::stopAll() {
+	g_system->getMixer()->stopHandle(_music);
+	g_system->getMixer()->stopHandle(_speech);
+	for (auto &effect : _effects)
+		g_system->getMixer()->stopHandle(effect);
+}
+
+} // End of namespace DetectiveBarbie

@@ -1,0 +1,53 @@
+/* ScummVM - Graphic Adventure Engine
+ *
+ * ScummVM is the legal property of its developers, whose names
+ * are too numerous to list here. Please refer to the COPYRIGHT
+ * file distributed with this source distribution.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+#ifndef DETECTIVEBARBIE_SOUND_H
+#define DETECTIVEBARBIE_SOUND_H
+
+#include "audio/mixer.h"
+#include "common/path.h"
+
+namespace DetectiveBarbie {
+
+/** Plays the game's .wpk and .wav files. */
+class Sound {
+public:
+	~Sound() { stopAll(); }
+
+	void playMusic(const char *name);
+	void playEffect(const char *name);
+	/** Starts someone talking, and returns how long it lasts in milliseconds. */
+	int playSpeech(const char *name);
+	void stopSpeech();
+	bool isTalking() const;
+	void stopAll();
+
+private:
+	int play(Audio::Mixer::SoundType type, Audio::SoundHandle &handle, const char *name, bool loop);
+
+	Audio::SoundHandle _music, _speech;
+	Audio::SoundHandle _effects[4];
+	uint _nextEffect = 0;
+};
+
+} // End of namespace DetectiveBarbie
+
+#endif

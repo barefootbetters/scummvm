@@ -1,0 +1,64 @@
+/* ScummVM - Graphic Adventure Engine
+ *
+ * ScummVM is the legal property of its developers, whose names
+ * are too numerous to list here. Please refer to the COPYRIGHT
+ * file distributed with this source distribution.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+#ifndef DETECTIVEBARBIE_SCRIPT_H
+#define DETECTIVEBARBIE_SCRIPT_H
+
+#include "common/str-array.h"
+
+namespace DetectiveBarbie {
+
+class DetectiveBarbieEngine;
+
+/**
+ * Plays the game from a text file, to test it without anyone at the screen. Set
+ * test_script to the file in the game's settings. One command a line:
+ *
+ *   mouse x y        move the pointer
+ *   click x y        move it there and click
+ *   wait ms
+ *   until x|z <|> n  wait for Barbie to get there, for 20 seconds at most
+ *   place n e        go to a place, by an entrance
+ *   at x y z         put Barbie there
+ *   arrive n         wait for a place, for 20 seconds at most
+ *   shot name        save the screen as name.bmp
+ *   say text         write text and Barbie's place to the log
+ *   quit
+ */
+class TestScript {
+public:
+	TestScript(DetectiveBarbieEngine *vm);
+
+	bool active() const { return _next < _lines.size(); }
+	void run();
+
+private:
+	void fail(const Common::String &line);
+
+	DetectiveBarbieEngine *_vm;
+	Common::StringArray _lines;
+	uint _next = 0;
+	uint32 _wait = 0, _giveUp = 0;
+};
+
+} // End of namespace DetectiveBarbie
+
+#endif
