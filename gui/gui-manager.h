@@ -166,6 +166,7 @@ public:
 	 * the covers its package store keeps.
 	 */
 	void setExtraIconsDirectory(const Common::Path &dir) { _extraIconsDir = dir; }
+	const Common::Path &getExtraIconsDirectory() const { return _extraIconsDir; }
 
 	/** The GUI's own sounds */
 	enum UiSound {

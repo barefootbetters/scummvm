@@ -2285,13 +2285,13 @@ static Common::String booksFile() {
 // available.json lists; the icons are loaded again when it changes, and the
 // launcher is rebuilt with them (kIconsSetLoadedCmd)
 static void loadPackageCovers(const Common::String &stamp) {
-	static bool dirSet = false;
 	static Common::String loaded;
 	const Common::Path dir(packagesFolder() + ".covers/", '/');
-	if (!dirSet) {
+	if (g_gui.getExtraIconsDirectory() != dir) {
 		// The first listing: the folder can hold covers from an earlier run
-		// even when there's no available.json (a revoked key keeps the games)
-		dirSet = true;
+		// even when there's no available.json (a revoked key keeps the games).
+		// Ask the GUI, not a static: ScummVM restarts inside the same process
+		// (after an install), which makes a new GuiManager but keeps statics
 		loaded = stamp;
 		g_gui.setExtraIconsDirectory(dir);
 		if (Common::FSNode(dir).isDirectory()) {
