@@ -315,8 +315,8 @@ void DetectiveBarbieEngine::actBarbieFirstScene(Actor &me) {
 void DetectiveBarbieEngine::actBarbieLastScene(Actor &me) {
 	enum { kPhotoAwayLeft = 626, kFlashFrame = 12 };
 	ACTOR_BEGIN
-	me.p[5] = _room.viewWidth();
-	me.p[6] = _room.viewHeight();
+	me.p[5] = _room.viewWidth() - 1;
+	me.p[6] = _room.viewHeight() - 1;
 	me.show(standing(kAwayLeft));
 	_room.aim(me.x, me.y, 426, 320, 1);
 	ACTOR_WAIT(1);             // The room comes in when the view is there

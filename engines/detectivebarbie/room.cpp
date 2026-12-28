@@ -104,6 +104,9 @@ void Room::setView(const Common::Rect &view) {
 void Room::aim(int x, int y, int w, int h, int frames) {
 	w = CLIP(w, _minWidth, width());
 	h = CLIP(h, _minHeight, height());
+	// Both edges are in the view, so it's one pixel larger
+	w = MIN(w / 2 * 2 + 1, width());
+	h = MIN(h / 2 * 2 + 1, height());
 	const int left = CLIP(x - w / 2, 0, width() - w), top = CLIP(y - h / 2, 0, height() - h);
 	_aim = Common::Rect(left, top, left + w, top + h);
 	_aimed = true;
