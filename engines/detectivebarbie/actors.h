@@ -65,6 +65,7 @@ enum ActorId {
 	kIdLiftDoor = 100,
 	kIdKitchenDoor = 100,    ///< Not in the same room
 	kIdGameRoomDoor = 101,
+	kIdGazeboDoor = 107,
 	kIdFrontDoor = 108,
 	kIdLibraryDoor = 109,
 	kIdHoneymoonDoor = 110,

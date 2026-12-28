@@ -34,8 +34,8 @@ enum Tool {
 	kToolGear = 1,
 	kToolCrystal = 2,
 	kToolFlower = 3,
-	kToolLibraryKey = 4,
-	kToolSecondKey = 5,
+	kToolLighthouseKey = 4,
+	kToolDeskKey = 5,
 	kToolSpoke = 6,
 	kToolPicture1 = 7,       ///< Torn pictures of where to go next
 	kToolPicture2 = 8,
@@ -114,7 +114,9 @@ public:
 	bool pictureHeard[4];         ///< Which of the torn pictures Barbie has talked about
 
 	byte pictureTiles[25];        ///< The front desk's sliding picture. 2 is the gap, and 3 too until she has its tile
-	int pictureNumber;
+	int pictureNumber;            ///< Which of the ten patterns opens the front desk's drawer
+	byte globeCode[5];            ///< The way each turn of the lighthouse's globe goes. 0 is north, then clockwise
+	bool gazeboOpen;
 	bool liftUpstairs;
 	int talks[kSuspects];         ///< How many conversations each suspect has had
 	int lastSuspect;              ///< Nobody has two conversations in a row
@@ -131,6 +133,9 @@ public:
 	bool wonChase;                ///< Its prize is waiting
 	int gameRoomStage;            ///< How far the game room's story is. 3 is done
 
+	/** The front desk's puzzle. The gap can be anywhere. */
+	bool isPictureSolved() const;
+	bool slideTile(int column, int row);
 	/** Whether the four pieces are all in the library, and which place the whole portrait then has signs of. */
 	void checkPortrait();
 	int portraitPicture() const;
@@ -144,6 +149,7 @@ private:
 	void clearOldClues();
 	void setHints(int chase, int from);
 	void shufflePicture(Common::RandomSource &random);
+	int findGap() const;
 	void closeHedges(Common::RandomSource &random);
 
 	int _hiddenFor;               ///< The step that clues were last hidden for

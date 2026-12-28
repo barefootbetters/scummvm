@@ -145,7 +145,7 @@ bool DetectiveBarbieEngine::canSaveGameStateCurrently(Common::U32String *msg) {
 }
 
 Common::Error DetectiveBarbieEngine::sync(Common::Serializer &s) {
-	enum { kVersion = 2 };       // The first had no places outside
+	enum { kVersion = 3 };       // 1 had no places outside, 2 no puzzles for the globe and the gazebo
 	if (!s.matchBytes("DBV2", 4) || !s.syncVersion(kVersion))
 		return Common::kReadingFailed;
 	Common::String name = _playerName;

@@ -147,7 +147,6 @@ void DetectiveBarbieEngine::actLighthouseRunaway(Actor &me) {
 // ---- Inside ----
 
 void DetectiveBarbieEngine::enterLighthouseInside() {
-	enum { kLock = 73, kGlobe = 53 };
 	SpriteFile sprites;
 	sprites.load("lighthsi.s16");
 	_room.loadFlat("lighthsi");
@@ -158,10 +157,13 @@ void DetectiveBarbieEngine::enterLighthouseInside() {
 	addOpenable(sprites, kOpenLighthouseLocker, 45);
 	spawn(&DetectiveBarbieEngine::actStill, sprites, 528, 415, 7, 12, kInRoom);
 	spawn(&DetectiveBarbieEngine::actShip, sprites, 319, 141, 1000);
-	spawn(&DetectiveBarbieEngine::actStill, sprites, 157, 346, 100, kLock, kInRoom);
-	if (_state.storyPlace() == kStoryLighthouse)
-		spawn(&DetectiveBarbieEngine::actGlassLoop, _general, 157, 356, 99);
-	const int globe = spawn(&DetectiveBarbieEngine::actStill, sprites, 108, 281, 110, kGlobe, kInRoom);
+	spawn(&DetectiveBarbieEngine::actGlobeCase, sprites, 157, 346, 100, 73);
+	const int globe = spawn(&DetectiveBarbieEngine::actGlobe, sprites, 108, 281, 110, 53);
+	// North, east, south and west
+	spawn(&DetectiveBarbieEngine::actGlobeButton, sprites, 115, 150, 105, 6);
+	spawn(&DetectiveBarbieEngine::actGlobeButton, sprites, 195, 224, 105, 0);
+	spawn(&DetectiveBarbieEngine::actGlobeButton, sprites, 118, 299, 105, 9);
+	spawn(&DetectiveBarbieEngine::actGlobeButton, sprites, 35, 227, 105, 3);
 	addHiddenTool(46, globe);
 	spawn(&DetectiveBarbieEngine::actSpyglass, _general, 263, 247);
 	spawn(&DetectiveBarbieEngine::actGlassButton, _general);
@@ -169,6 +171,92 @@ void DetectiveBarbieEngine::enterLighthouseInside() {
 
 	_sound.playMusic("bd2mus04.wav");
 	roomLoop();
+}
+
+// The case on the table has the globe's code in it. The next five actors are the code, p0 is
+// the marker, and p9 counts frames.
+void DetectiveBarbieEngine::actGlobeCase(Actor &me) {
+	enum { kShut = 73, kOpen = 83 };
+	static const int kWays[4] = { 115, 93, 126, 104 };
+	static const Common::Rect kCase(107, 344, 220, 404);
+	ACTOR_BEGIN
+	me.draw = kInRoom;
+	for (int i = 0; i < ARRAYSIZE(_state.globeCode); i++) {
+		me.p[1 + i] = spawn(&DetectiveBarbieEngine::actStill, *me.sprites, 146, 336, 99, kWays[_state.globeCode[i]], kHidden);
+		for (int k = 0; k < i * 2; k++)
+			_actors[me.p[1 + i]].step();
+	}
+	if (_state.storyPlace() == kStoryLighthouse)
+		me.p[0] = spawn(&DetectiveBarbieEngine::actGlassLoop, _general, me.x, me.y + 10, me.z - 1);
+	for (;;) {
+		me.show(kShut);
+		do {
+			me.message = kNoMessage;
+			ACTOR_WAIT(50);
+		} while (me.message != kClickedWithTool || !kCase.contains(_mouse) || _toolInHand != kToolLighthouseKey);
+		if (me.p[0])
+			kill(_actors[me.p[0]]);
+		me.p[0] = 0;
+		_toolInHand = -1;
+		_lines.say(kSayToolWorks);
+		_sound.playEffect("lisfx003.wpk");
+		for (me.p[9] = 0; me.p[9] < 6; me.p[9]++) {
+			me.step();
+			ACTOR_WAIT(50);
+		}
+		for (int i = 0; i < ARRAYSIZE(_state.globeCode); i++)
+			_actors[me.p[1 + i]].draw = kInRoom;
+		if (_state.storyPlace() == kStoryLighthouse)
+			_lines.repeat(kSayGlobe, 15000, 30000);
+		me.show(kOpen);
+		do {
+			me.message = kNoMessage;
+			ACTOR_WAIT(50);
+		} while (me.message != kClicked || !kCase.contains(_mouse));
+		for (int i = 0; i < ARRAYSIZE(_state.globeCode); i++)
+			_actors[me.p[1 + i]].draw = kHidden;
+		for (me.p[9] = 0; me.p[9] < 8; me.p[9]++) {
+			me.step();
+			ACTOR_WAIT(50);
+		}
+		_lines.stopRepeating(kSayGlobe);
+	}
+	ACTOR_END
+}
+
+// It opens after five right turns
+void DetectiveBarbieEngine::actGlobe(Actor &me) {
+	ACTOR_BEGIN
+	me.draw = kInRoom;
+	_globeAt = 0;
+	while (_globeAt < ARRAYSIZE(_state.globeCode))
+		ACTOR_WAIT(50);
+	_sound.playEffect("lisfx006.wpk");
+	if (_state.step != 4)
+		_sound.playEffect("lisfx005.wpk");
+	do {
+		ACTOR_WAIT(50);
+	} while (me.step());
+	ACTOR_WAIT_FOREVER;
+	ACTOR_END
+}
+
+// Its number is its way. It lights up when it's pressed.
+void DetectiveBarbieEngine::actGlobeButton(Actor &me) {
+	ACTOR_BEGIN
+	for (;;) {
+		do {
+			me.message = kNoMessage;
+			ACTOR_WAIT(50);
+		} while (me.message != kClicked || _globeAt >= ARRAYSIZE(_state.globeCode));
+		_sound.playEffect("lisfx004.wpk");
+		me.draw = kInRoom;
+		ACTOR_WAIT(500);
+		me.draw = kHidden;
+		_globeAt = nextInOrder(_state.globeCode, ARRAYSIZE(_state.globeCode), _globeAt, me.number);
+		ACTOR_WAIT(200);
+	}
+	ACTOR_END
 }
 
 // One sails by now and then

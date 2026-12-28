@@ -186,7 +186,7 @@ void DetectiveBarbieEngine::actPianoKey(Actor &me) {
 			me.message = kNoMessage;
 			ACTOR_WAIT(50);
 		} while (me.message != kClicked || _actors[_barbie].x < kNearPiano);
-		playNote(me.number);
+		_tuneAt = nextInOrder(_state.pianoTune, GameState::kTune, _tuneAt, me.number);
 		_sound.playEffect(kSounds[me.number]);
 		me.step();
 		_actors[me.p[0]].show(kHand);
@@ -199,23 +199,6 @@ void DetectiveBarbieEngine::actPianoKey(Actor &me) {
 		ACTOR_WAIT(200);
 	}
 	ACTOR_END
-}
-
-// After a wrong note, as much of the tune counts as the last notes still fit
-void DetectiveBarbieEngine::playNote(int note) {
-	const byte *tune = _state.pianoTune;
-	if (_tuneAt >= GameState::kTune)
-		return;
-	if (tune[_tuneAt] == note) {
-		_tuneAt++;
-		return;
-	}
-	int fits = _tuneAt;
-	for (; fits > 0; fits--) {
-		if (tune[fits - 1] == note && !memcmp(tune, tune + _tuneAt - fits + 1, fits - 1))
-			break;
-	}
-	_tuneAt = fits;
 }
 
 // Barbie has to come down from the piano before she sees what the tune did

@@ -69,6 +69,9 @@ void GameState::reset(Common::RandomSource &random) {
 	gameRoomStage = 0;
 	for (byte &note : pianoTune)
 		note = random.getRandomNumber(2);
+	for (byte &way : globeCode)
+		way = random.getRandomNumber(3);
+	gazeboOpen = false;
 	closeHedges(random);
 
 	step = 0;
@@ -118,7 +121,7 @@ void GameState::closeHedges(Common::RandomSource &random) {
 }
 
 int GameState::firstTool(int place) {
-	static const byte kFirstTool[4] = { kToolKey, kToolSecondKey, kToolLibraryKey, kToolFlower };
+	static const byte kFirstTool[4] = { kToolKey, kToolDeskKey, kToolLighthouseKey, kToolFlower };
 	return kFirstTool[CLIP(place - 2, 0, 3)];
 }
 
@@ -379,29 +382,92 @@ bool GameState::isHot(uint index) const {
 	return index < clues.size();
 }
 
+/** The front desk's ten patterns, row by row. */
+static const char *const kPictures[10] = {
+	"..... ..#.. ..... .#.#. .....",
+	"..... ..#.. .#.#. ..#.. .....",
+	"#...# ..... ..... ..... #...#",
+	"..#.. ..#.. ..#.. ..#.. ..#..",
+	"..... .#.#. ..#.. .#.#. .....",
+	"..... .###. ..#.. ..#.. .....",
+	"..#.. .###. #.#.# ..#.. .....",
+	"..... ..#.. .#.#. ##### .....",
+	"..#.. .#.#. #...# .#.#. ..#..",
+	"..... .###. .#.#. .###. ....."
+};
+
+/** Whether a place in a pattern is lit. */
+static bool isLit(int picture, int place) {
+	return kPictures[picture][place + place / 5] == '#';
+}
+
+int GameState::findGap() const {
+	for (int i = 0; i < ARRAYSIZE(pictureTiles); i++) {
+		if (pictureTiles[i] >= 2)
+			return i;
+	}
+	return ARRAYSIZE(pictureTiles) - 1;
+}
+
+bool GameState::isPictureSolved() const {
+	for (int i = 0; i < ARRAYSIZE(pictureTiles); i++) {
+		if ((pictureTiles[i] == 1) != isLit(pictureNumber, i))
+			return false;
+	}
+	return true;
+}
+
+// Into the gap, if it's next to it. There's none until the last tile has been unlocked.
+bool GameState::slideTile(int column, int row) {
+	const int gap = findGap();
+	if (pictureTiles[gap] != 2 || ABS(column - gap % 5) + ABS(row - gap / 5) != 1)
+		return false;
+	SWAP(pictureTiles[row * 5 + column], pictureTiles[gap]);
+	return true;
+}
+
 void GameState::shufflePicture(Common::RandomSource &random) {
-	static const byte kLit[] = { 7, 11, 13, 17 };
-	memset(pictureTiles, 0, sizeof(pictureTiles));
-	for (byte lit : kLit)
-		pictureTiles[lit] = 1;
-	pictureNumber = 1;
-	int gap = 24;
+	enum { kMoves = 20, kMovesAgain = 5, kCells = 25 };
+	pictureNumber = random.getRandomNumber(ARRAYSIZE(kPictures) - 1);
+	for (int i = 0; i < kCells; i++)
+		pictureTiles[i] = isLit(pictureNumber, i);
+	int gap = random.getRandomNumber(kCells - 1);
+	while (pictureTiles[gap])
+		gap = (gap + 1) % kCells;
 	pictureTiles[gap] = 2;
-	for (int moves = 0; moves < 100; moves++) {
-		static const int8 kNext[] = { -5, 5, -1, 1 };
-		const int way = random.getRandomNumber(3);
-		const int to = gap + kNext[way];
-		if (to < 0 || to > 24 || (way > 1 && to / 5 != gap / 5))
-			continue;
-		SWAP(pictureTiles[gap], pictureTiles[to]);
-		gap = to;
-	}
-	while (gap != 24) {
-		const int to = gap % 5 < 4 ? gap + 1 : gap + 5;
-		SWAP(pictureTiles[gap], pictureTiles[to]);
-		gap = to;
-	}
-	pictureTiles[24] = 3;
+
+	int moves = kMoves;
+	do {
+		// The gap wanders, first to where it has been least
+		int visits[kCells] = {};
+		while (moves > 0 || isPictureSolved()) {
+			const int row = gap / 5, column = gap % 5;
+			int ways[4], count = 0;
+			const int around[4] = { row > 0 ? gap - 5 : -1, row < 4 ? gap + 5 : -1, column > 0 ? gap - 1 : -1, column < 4 ? gap + 1 : -1 };
+			for (int to : around) {
+				if (to < 0 || (count && visits[to] > visits[ways[0]]))
+					continue;
+				if (count && visits[to] < visits[ways[0]])
+					count = 0;
+				ways[count++] = to;
+			}
+			gap = ways[random.getRandomNumber(count - 1)];
+			visits[gap]++;
+			slideTile(gap % 5, gap / 5);
+			if (!isPictureSolved())
+				moves--;
+		}
+		while (gap / 5 < 4) {
+			gap += 5;
+			slideTile(gap % 5, gap / 5);
+		}
+		while (gap % 5 < 4) {
+			gap++;
+			slideTile(gap % 5, gap / 5);
+		}
+		moves = kMovesAgain;
+	} while (isPictureSolved());
+	pictureTiles[gap] = 3;
 }
 
 static void syncList(Common::Serializer &s, Common::Array<byte> &list) {
@@ -466,9 +532,19 @@ void GameState::sync(Common::Serializer &s) {
 		scene = balloon = gameRoomStage = 0;
 		newGame = secretDoor = beckyTalked = pianoSolved = wonChase = false;
 	}
+	if (s.getVersion() >= 3) {
+		s.syncBytes(globeCode, sizeof(globeCode));
+		s.syncAsByte(gazeboOpen);
+	} else {
+		memset(globeCode, 0, sizeof(globeCode));
+		gazeboOpen = false;
+	}
 	if (s.isLoading()) {
 		// A damaged file mustn't point outside the lists
 		step = MIN<int>(step, kLastStep);
+		pictureNumber = CLIP<int>(pictureNumber, 0, ARRAYSIZE(kPictures) - 1);
+		for (byte &way : globeCode)
+			way &= 3;
 		toolUsed.resize(tools.size());
 		selectedClue = MIN<uint>(selectedClue, MAX<uint>(clues.size(), 1) - 1);
 		selectedSuspect = MIN<uint>(selectedSuspect, MAX<uint>(suspects.size(), 1) - 1);

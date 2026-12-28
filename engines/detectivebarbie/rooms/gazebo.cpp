@@ -26,7 +26,6 @@ namespace DetectiveBarbie {
 /** The gazebo in the maze. */
 
 void DetectiveBarbieEngine::enterGazebo() {
-	enum { kDoor = 0, kWeight = 53 };
 	SpriteFile sprites;
 	sprites.load("gazebo.spr");
 	_room.loadFlat("gazebo");
@@ -34,8 +33,8 @@ void DetectiveBarbieEngine::enterGazebo() {
 	spawnFlatBarbie();
 	spawn(&DetectiveBarbieEngine::actPointer, _general);
 	spawn(&DetectiveBarbieEngine::actLoop, sprites, 430, 114, 500, 42, 0, 100);
-	const int door = spawn(&DetectiveBarbieEngine::actStill, sprites, 433, 370, 20, kDoor, kInRoom);
-	spawn(&DetectiveBarbieEngine::actStill, sprites, 438, 171, 200, kWeight, kInRoom);
+	const int door = spawn(&DetectiveBarbieEngine::actGazeboDoor, sprites, 433, 370, 20, 0);
+	spawn(&DetectiveBarbieEngine::actGazeboWeight, sprites, 438, 171, 200, 53);
 	addHiddenTool(29, door);
 	spawnClue(30);
 	spawnClue(31);
@@ -46,6 +45,50 @@ void DetectiveBarbieEngine::enterGazebo() {
 	if (_state.storyPlace() == kStoryGazebo)
 		_lines.repeat(kSayGazebo, 15000, 30000);
 	roomLoop();
+}
+
+// In the floor. p0 is 1 while it waits for the weight.
+void DetectiveBarbieEngine::actGazeboDoor(Actor &me) {
+	ACTOR_BEGIN
+	me.draw = kInRoom;
+	if (_state.gazeboOpen) {
+		while (me.step()) {
+		}
+		ACTOR_WAIT_FOREVER;
+	}
+	me.id = kIdGazeboDoor;
+	me.p[0] = 1;
+	while (me.p[0])
+		ACTOR_WAIT(50);
+	_state.gazeboOpen = true;
+	do {
+		ACTOR_WAIT(80);
+	} while (me.step());
+	ACTOR_WAIT_FOREVER;
+	ACTOR_END
+}
+
+// The flower that hangs here needs the other one to pull it down
+void DetectiveBarbieEngine::actGazeboWeight(Actor &me) {
+	ACTOR_BEGIN
+	me.draw = kInRoom;
+	if (_state.gazeboOpen) {
+		while (me.step()) {
+		}
+		ACTOR_WAIT_FOREVER;
+	}
+	do {
+		me.message = kNoMessage;
+		ACTOR_WAIT(50);
+	} while (me.message != kClickedWithTool || _toolInHand != kToolFlower);
+	_toolInHand = -1;
+	_state.setToolUsed(kToolFlower);
+	openDoor(kIdGazeboDoor);
+	do {
+		ACTOR_WAIT(60);
+	} while (me.step());
+	ACTOR_WAIT_FOREVER;
+	ACTOR_END
 }
 
 } // End of namespace DetectiveBarbie

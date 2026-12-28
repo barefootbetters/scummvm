@@ -258,6 +258,7 @@ private:
 	int addOpenable(const SpriteFile &sprites, OpenableNumber which);
 	void addOpenable(const SpriteFile &sprites, OpenableNumber which, int clueSpot);
 	void addHiddenTool(int spot, int thing);
+	static int nextInOrder(const byte *order, int count, int at, int value);
 	void actSwitch(Actor &me);
 	void actLoop(Actor &me);
 	void actStill(Actor &me);
@@ -299,6 +300,7 @@ private:
 	void actFirstTool(Actor &me);
 
 	// Front desk
+	void actDeskDrawer(Actor &me);
 	void actDeskTile(Actor &me);
 	void actDeskLines(Actor &me);
 
@@ -311,11 +313,15 @@ private:
 	void actCrystalSpot(Actor &me);
 
 	// Gazebo
-	void actGazeboLines(Actor &me);
+	void actGazeboDoor(Actor &me);
+	void actGazeboWeight(Actor &me);
 
 	// Lighthouse
 	void actLighthouseGondola(Actor &me);
 	void actLighthouseRunaway(Actor &me);
+	void actGlobeCase(Actor &me);
+	void actGlobe(Actor &me);
+	void actGlobeButton(Actor &me);
 	void actShip(Actor &me);
 	void actSpyglass(Actor &me);
 
@@ -353,7 +359,6 @@ private:
 	void actChandelierPrize(Actor &me);
 	void actPianoNote(Actor &me);
 	void actPianoKey(Actor &me);
-	void playNote(int note);
 
 	// Maze
 	enum { kNoBranch = 100000 };
@@ -436,6 +441,7 @@ private:
 	int _flash = 0;                ///< Frames of camera flash left
 	int _wipe = 0;                 ///< The next of the seven wipes between rooms
 
+	int _globeAt = 0;              ///< How many turns were right
 	int _tuneAt = -1;              ///< How many notes were right, or -1 while the piano is locked
 	bool _wayOpen = false;         ///< The kitchen's hatch, or the attic's or game room's door
 	bool _walkingOut = false;      ///< Too late to talk to her

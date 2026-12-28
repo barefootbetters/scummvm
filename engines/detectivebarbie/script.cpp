@@ -124,6 +124,10 @@ bool TestScript::set(const Common::String &what, int number, int value) {
 		s.hedges = number;
 	else if (what == "chase")
 		s.wonChase = number;
+	else if (what == "code" && number < ARRAYSIZE(s.globeCode))
+		s.globeCode[number] = value;
+	else if (what == "gazebo")
+		s.gazeboOpen = number;
 	else if (what == "last")
 		s.lastSuspect = number;
 	else if (what == "gameroom")
@@ -188,6 +192,11 @@ void TestScript::run() {
 			const int spot = CLIP<int>(number(1), 0, GameState::kSpots - 1);
 			_vm->_state.clueAt[spot] = number(2);
 			_vm->_state.clueFound[spot] = false;
+		} else if (word[0] == "desk") {
+			// Which picture, and all 25 tiles
+			_vm->_state.pictureNumber = number(1);
+			for (uint i = 0; i < ARRAYSIZE(_vm->_state.pictureTiles); i++)
+				_vm->_state.pictureTiles[i] = word[2][i] - '0';
 		} else if (word[0] == "at") {
 			b.x = number(1);
 			b.y = number(2);

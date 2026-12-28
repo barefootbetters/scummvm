@@ -221,6 +221,20 @@ void DetectiveBarbieEngine::actHiddenClue(Actor &me) {
 	ACTOR_END
 }
 
+// How much of an order is right after one more. After a wrong one, as much counts as the last ones still fit.
+int DetectiveBarbieEngine::nextInOrder(const byte *order, int count, int at, int value) {
+	if (at >= count)
+		return at;
+	if (order[at] == value)
+		return at + 1;
+	int fits = at;
+	for (; fits > 0; fits--) {
+		if (order[fits - 1] == value && !memcmp(order, order + at - fits + 1, fits - 1))
+			break;
+	}
+	return fits;
+}
+
 // It moves when it's clicked. p0 is its sound, p1 is 1 when it's gone after that, and p2 is
 // the last click it has seen. It has no place of its own to click but where it is.
 void DetectiveBarbieEngine::actSwitch(Actor &me) {
