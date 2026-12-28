@@ -344,7 +344,8 @@ void DetectiveBarbieEngine::handleEvents() {
 }
 
 void DetectiveBarbieEngine::roomLoop() {
-	enum { kFrameTime = 62 };
+	// One screen is drawn as fast as it goes, and everything in it keeps its own time
+	const uint32 kFrameTime = _room.isFlat() ? 10 : 62;
 	if (!_controlsOff)
 		_lines.resume(_system->getMillis());
 	while (!_leaving && !shouldQuit()) {

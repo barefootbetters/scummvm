@@ -183,6 +183,10 @@ void DetectiveBarbieEngine::spawnFlatBarbie(int entrance) {
 			}
 		}
 	}
+	if (_place == kPlaceKitchen && !entrance && !_loadedSpot.set) {
+		// She starts out turned to the chef, but moves as if she wasn't
+		barbie.show(standing(kLeft));
+	}
 	_loadedSpot.set = false;
 }
 
@@ -258,7 +262,7 @@ void DetectiveBarbieEngine::actFlatBarbie(Actor &me) {
 			}
 		}
 		me.step();
-		ACTOR_WAIT(40);
+		ACTOR_WAIT(50);
 	}
 	ACTOR_END
 }
@@ -270,7 +274,7 @@ void DetectiveBarbieEngine::actFlatTurn(Actor &me) {
 		me.p[8] = (me.p[8] + me.p[6]) & 7;
 		if (me.p[8] != me.p[9]) {
 			me.show(standing(me.p[8]));
-			ACTOR_WAIT(40);
+			ACTOR_WAIT(50);
 		}
 	}
 	me.show(walking(me.p[8]));
@@ -279,17 +283,18 @@ void DetectiveBarbieEngine::actFlatTurn(Actor &me) {
 
 void DetectiveBarbieEngine::actFlatWait(Actor &me) {
 	ACTOR_BEGIN
+	me.show(standing(me.p[8]));
 	while (me.p[8] != flatRoom(_place).listen) {
 		me.p[8] = nextFacing(me.p[8], flatRoom(_place).listen);
 		me.show(standing(me.p[8]));
-		ACTOR_WAIT(40);
+		ACTOR_WAIT(50);
 	}
 	while (_controlsOff)
 		ACTOR_WAIT(30);
 	while (me.p[8] != flatRoom(_place).face) {
 		me.p[8] = nextFacing(me.p[8], flatRoom(_place).face);
 		me.show(standing(me.p[8]));
-		ACTOR_WAIT(40);
+		ACTOR_WAIT(50);
 	}
 	centerMouse();
 	ACTOR_END
