@@ -69,14 +69,13 @@ void DetectiveBarbieEngine::enterLobby(int entrance) {
 	spawn(&DetectiveBarbieEngine::actComputerButton, _general);
 	for (int spot = 19; spot <= 21; spot++)
 		spawnClue(spot);
-	spawn(&DetectiveBarbieEngine::actGlassMarker, sprites, 413, 617, 645, 188);
-	spawn(&DetectiveBarbieEngine::actGlassMarker, sprites, 400, 595, 645, 190);
+	spawn(&DetectiveBarbieEngine::actGlassMarker, sprites, 413, 617, 645, 188, 0);
+	spawn(&DetectiveBarbieEngine::actGlassMarker, sprites, 400, 595, 645, 190, 1);
 	spawn(&DetectiveBarbieEngine::actPictureClose, _general);
 	spawn(&DetectiveBarbieEngine::actBell, _general, 650, 413);
 
 	_sound.playMusic("bd2mus01.wav");
 	roomLoop();
-	_sound.stopAll();
 }
 
 // p0 is 0 when the door should be open. p7 is when it closes by itself.
@@ -189,23 +188,6 @@ void DetectiveBarbieEngine::actLobbyLiftButton(Actor &me) {
 	ACTOR_END
 }
 
-// p1 is the time between frames, and p2 is a wait before the first
-void DetectiveBarbieEngine::actLoop(Actor &me) {
-	ACTOR_BEGIN
-	me.draw = kInRoom;
-	if (!me.p[0])
-		me.order = kFirst;
-	if (!me.p[1])
-		me.p[1] = 66;
-	if (me.p[2])
-		ACTOR_WAIT(me.p[2]);
-	for (;;) {
-		ACTOR_WAIT(me.p[1]);
-		me.step();
-	}
-	ACTOR_END
-}
-
 void DetectiveBarbieEngine::actPictureHint(Actor &me) {
 	ACTOR_BEGIN
 	me.x = 695;
@@ -248,14 +230,6 @@ void DetectiveBarbieEngine::actPictureClose(Actor &me) {
 		ACTOR_WAIT(50);
 	} while (me.message != kClicked);
 	leaveTo(kPlaceClosePicture, 0);
-	ACTOR_WAIT_FOREVER;
-	ACTOR_END
-}
-
-void DetectiveBarbieEngine::actGlassMarker(Actor &me) {
-	ACTOR_BEGIN
-	me.order = kFirst;
-	me.draw = kGlassOnly;
 	ACTOR_WAIT_FOREVER;
 	ACTOR_END
 }

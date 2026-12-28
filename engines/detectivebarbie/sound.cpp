@@ -64,9 +64,14 @@ void Sound::playMusic(const char *name) {
 	play(Audio::Mixer::kMusicSoundType, _music, name, true);
 }
 
-void Sound::playEffect(const char *name) {
-	play(Audio::Mixer::kSFXSoundType, _effects[_nextEffect], name, false);
+int Sound::playEffect(const char *name) {
+	const int length = play(Audio::Mixer::kSFXSoundType, _effects[_nextEffect], name, false);
 	_nextEffect = (_nextEffect + 1) % ARRAYSIZE(_effects);
+	return length;
+}
+
+void Sound::playAmbience(const char *name) {
+	play(Audio::Mixer::kSFXSoundType, _ambience, name, true);
 }
 
 int Sound::playSpeech(const char *name) {
@@ -79,6 +84,7 @@ int Sound::playSpeech(const Bytes &wpk) {
 
 void Sound::pauseMusic(bool pause) {
 	g_system->getMixer()->pauseHandle(_music, pause);
+	g_system->getMixer()->pauseHandle(_ambience, pause);
 }
 
 void Sound::stopSpeech() {
@@ -91,6 +97,7 @@ bool Sound::isTalking() const {
 
 void Sound::stopAll() {
 	g_system->getMixer()->stopHandle(_music);
+	g_system->getMixer()->stopHandle(_ambience);
 	g_system->getMixer()->stopHandle(_speech);
 	for (auto &effect : _effects)
 		g_system->getMixer()->stopHandle(effect);

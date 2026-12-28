@@ -34,7 +34,7 @@
 namespace DetectiveBarbie {
 
 DetectiveBarbieEngine::DetectiveBarbieEngine(OSystem *syst, const ADGameDescription *desc)
-	: Engine(syst), _desc(desc), _random("detectivebarbie") {
+	: Engine(syst), _desc(desc), _random("detectivebarbie"), _lines(_sound, _random) {
 	const Common::FSNode game(ConfMan.getPath("path"));
 	SearchMan.addSubDirectoryMatching(game, "data");
 	SearchMan.addSubDirectoryMatching(game, "audio");
@@ -66,6 +66,7 @@ Common::Error DetectiveBarbieEngine::run() {
 		_names.load();
 		_playerName = _names.name(0);
 		_state.reset(_random);
+		_state.newGame = false;
 		if (ConfMan.hasKey("boot_param"))
 			_nextPlace = ConfMan.getInt("boot_param");
 	}
@@ -112,6 +113,7 @@ void DetectiveBarbieEngine::openComputer() {
 	_computerWanted = false;
 	_roomPicture.copyFrom(_screen);
 	_sound.pauseMusic(true);
+	_lines.pause();
 	_sound.stopSpeech();
 	wipe(false);
 	const Computer::Result result = Computer(this, false).run();
@@ -125,6 +127,7 @@ void DetectiveBarbieEngine::openComputer() {
 		quitGame();
 	}
 	_stillSince = _now;
+	_lines.resume(_system->getMillis());
 }
 
 // ---- Saved games ----
@@ -142,7 +145,7 @@ bool DetectiveBarbieEngine::canSaveGameStateCurrently(Common::U32String *msg) {
 }
 
 Common::Error DetectiveBarbieEngine::sync(Common::Serializer &s) {
-	enum { kVersion = 1 };
+	enum { kVersion = 2 };       // The first had no places outside
 	if (!s.matchBytes("DBV2", 4) || !s.syncVersion(kVersion))
 		return Common::kReadingFailed;
 	Common::String name = _playerName;
@@ -205,9 +208,14 @@ void DetectiveBarbieEngine::enterRoom(int place, int entrance) {
 	_place = place;
 	_entrance = entrance;
 	_leaving = false;
-	_controlsOff = false;
+	_controlsOff = _conversation = _walkingOut = false;
 	_talkStart = 0;
+	_sceneSpeech.clear();
+	_stepUp = 30;
+	_bodyDown = 0;
 	_flash = 0;
+	_wipeIn = true;
+	_wipeOut = false;
 	_toolInHand = -1;
 	_computerWanted = false;
 	_actorCount = 0;
@@ -217,27 +225,50 @@ void DetectiveBarbieEngine::enterRoom(int place, int entrance) {
 	_now = _system->getMillis();
 
 	switch (place) {
+	case kPlaceBallroom:
+		enterBallroom(entrance);
+		break;
 	case kPlaceLobby:
 		enterLobby(entrance);
 		break;
 	case kPlaceLanding:
 		enterLanding(entrance);
 		break;
+	case kPlaceBoathouse:
+		enterBoathouse(entrance);
+		break;
 	case kPlaceLibrary:
 		enterLibrary(entrance);
+		break;
+	case kPlaceFacade:
+		enterFacade(entrance);
+		break;
+	case kPlaceBeach:
+		enterBeach(entrance);
+		break;
+	case kPlaceMaze:
+		enterMaze(entrance);
 		break;
 	default: {
 		// Not in the engine yet. Come back in by the door she left through.
 		static const struct {
 			int from, to, entrance;
 		} kBack[] = {
-			{ kPlaceLobby, kPlaceBallroom, 0 },
-			{ kPlaceLobby, kPlaceFrontDesk, 1 },
-			{ kPlaceLobby, kPlaceFacade, 4 },
+			{ kPlaceBallroom, kPlaceGameRoom, 4 },
+			{ kPlaceBallroom, kPlaceKitchen, 2 },
+			{ kPlaceBeach, kPlaceBeachRacers, 4 },
+			{ kPlaceBeach, kPlaceGondola, 1 },
+			{ kPlaceBeach, kPlaceKitchen, 2 },
+			{ kPlaceBoathouse, kPlaceBalloon, 2 },
+			{ kPlaceBoathouse, kPlaceBoats, 1 },
+			{ kPlaceFacade, kPlaceGreenhouse, 4 },
+			{ kPlaceLanding, kPlaceHoneymoonSuite, 1 },
+			{ kPlaceLibrary, kPlaceAttic, 1 },
+			{ kPlaceLibrary, kPlaceStudy, 2 },
 			{ kPlaceLobby, kPlaceClosePicture, 1 },
-			{ kPlaceLanding, kPlaceBallroom, 2 },
-			{ kPlaceLanding, kPlaceGameRoom, 1 },
-			{ kPlaceLibrary, kPlaceBalcony, 2 }
+			{ kPlaceLobby, kPlaceFrontDesk, 1 },
+			{ kPlaceMaze, kPlaceGameRoom, 4 },
+			{ kPlaceMaze, kPlaceGazebo, 2 }
 		};
 		debug("Place %d isn't in the engine yet", place);
 		_nextPlace = kPlaceLobby;
@@ -249,9 +280,14 @@ void DetectiveBarbieEngine::enterRoom(int place, int entrance) {
 			}
 		}
 		_place = _nextPlace;
+		// The front desk will give her the tools and the picture that start the case
+		if (place == kPlaceFrontDesk && !_state.step)
+			_state.startCase();
 		return;
 	}
 	}
+	_lines.clear();
+	_sound.stopAll();
 	debug("Left place %d", place);
 }
 
@@ -284,7 +320,8 @@ void DetectiveBarbieEngine::handleEvents() {
 
 void DetectiveBarbieEngine::roomLoop() {
 	enum { kFrameTime = 62 };
-	bool arriving = true;
+	if (!_controlsOff)
+		_lines.resume(_system->getMillis());
 	while (!_leaving && !shouldQuit()) {
 		_now = _system->getMillis();
 		handleEvents();
@@ -309,19 +346,27 @@ void DetectiveBarbieEngine::roomLoop() {
 					p[x] = _screen.format.RGBToColor(MIN(255, r * 2), MIN(255, g * 2), MIN(255, b * 2));
 				}
 			}
+		} else if (_controlsOff) {
+			dimEdges();
 		}
-		if (arriving) {
+		_lines.update(_now);
+		if (_wipeIn) {
 			wipe(true);
-			arriving = false;
+			_wipeIn = false;
 			continue;
+		}
+		if (_wipeOut) {
+			wipe(false);
+			_wipeOut = false;
 		}
 		if (_script->active())
 			_script->run();
-		_system->copyRectToScreen(_screen.getPixels(), _screen.pitch, 0, 0, kScreenWidth, kScreenHeight);
+		if (!_dark)
+			_system->copyRectToScreen(_screen.getPixels(), _screen.pitch, 0, 0, kScreenWidth, kScreenHeight);
 
 		if (_computerWanted) {
 			openComputer();
-			arriving = true;
+			_wipeIn = true;
 			continue;
 		}
 
@@ -335,6 +380,21 @@ void DetectiveBarbieEngine::roomLoop() {
 		} while (true);
 	}
 	wipe(false);
+}
+
+// The top and bottom are half as bright while she can't be moved
+void DetectiveBarbieEngine::dimEdges() {
+	enum { kEdge = 40 };
+	for (int y = 0; y < kScreenHeight; y++) {
+		if (y == kEdge)
+			y = kScreenHeight - kEdge;
+		uint16 *p = (uint16 *)_screen.getBasePtr(0, y);
+		for (int x = 0; x < kScreenWidth; x++) {
+			byte r, g, b;
+			_screen.format.colorToRGB(p[x], r, g, b);
+			p[x] = _screen.format.RGBToColor(r / 2, g / 2, b / 2);
+		}
+	}
 }
 
 // The picture comes and goes in strips over black. Each of the 20 steps is a list

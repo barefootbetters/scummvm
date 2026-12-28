@@ -48,7 +48,6 @@ void DetectiveBarbieEngine::actPointer(Actor &me) {
 	enum { kSide = 30, kFarRight = 610, kBottom = 450 };
 	enum { kToolSprites = 367, kToolWait = 250 };
 	static const int kArrows[8] = { 3, 5, 7, 9, 11, 13, 16, 19 };
-	static const int kWrongToolLines[] = { 267, 268, 269, 270, 271, 272, 273, 274, 275 };
 
 	ACTOR_BEGIN
 	me.order = kLast;
@@ -72,15 +71,15 @@ void DetectiveBarbieEngine::actPointer(Actor &me) {
 			me.x = _mouse.x;
 			me.y = _mouse.y;
 			if (_toolInHand < 0) {
+				_clickSpot = _room.toRoom(me.x, me.y);
+				_clicks++;
 				sendToActorsAt(me, kClicked);
 			} else {
 				// Whatever it works on takes it
 				sendToActorsAt(me, kClickedWithTool);
 				ACTOR_WAIT(kToolWait);
-				if (_toolInHand >= 0) {
-					_sound.playSpeech(Common::String::format("d2x%d.wpk", kWrongToolLines[_wrongTools]).c_str());
-					_wrongTools = (_wrongTools + 1) % ARRAYSIZE(kWrongToolLines);
-				}
+				if (_toolInHand >= 0)
+					_lines.say(kSayWrongTool);
 			}
 		}
 
@@ -182,22 +181,37 @@ void DetectiveBarbieEngine::spawnClue(int spot) {
 	spawn(&DetectiveBarbieEngine::actClue, _general, 0, 0, 0, -1, spot);
 }
 
+// Shows what's at spot p0
+void DetectiveBarbieEngine::putClue(Actor &me) {
+	const ClueSpot &spot = kClueSpots[me.p[0]];
+	me.show(_state.clueAt[me.p[0]] * 2 + 267);
+	me.x = spot.x;
+	me.y = spot.y;
+	me.z = spot.z;
+	me.scale = spot.scale;
+	me.noDepth = spot.noDepth;
+	me.draw = kInRoom;
+}
+
+void DetectiveBarbieEngine::takeClue(Actor &me) {
+	_sound.playEffect("gensel2.wav");
+	_state.clueFound[me.p[0]] = true;
+	_state.addClue(_state.clueAt[me.p[0]]);
+	_lines.say(kSayClueFound);
+	debugC(1, 0, "Clue %d found at spot %d", _state.clueAt[me.p[0]], me.p[0]);
+	_photoX = me.x;
+	_photoZ = me.z;
+	_photoWanted = true;
+}
+
 // p0 is the spot, and p3 is the actor number of its marker
 void DetectiveBarbieEngine::actClue(Actor &me) {
-	static const char *const kFoundLines[] = { "d2x793.wpk", "d2x794.wpk", "d2x795.wpk" };
-
 	ACTOR_BEGIN
 	if (_state.clueAt[me.p[0]] < 0) {
 		kill(me);
 		return;
 	}
-	me.show(_state.clueAt[me.p[0]] * 2 + 267);
-	me.x = kClueSpots[me.p[0]].x;
-	me.y = kClueSpots[me.p[0]].y;
-	me.z = kClueSpots[me.p[0]].z;
-	me.scale = kClueSpots[me.p[0]].scale;
-	me.noDepth = kClueSpots[me.p[0]].noDepth;
-	me.draw = kInRoom;
+	putClue(me);
 	if (_state.clueFound[me.p[0]])
 		ACTOR_CALL(actClueFound);
 
@@ -209,22 +223,20 @@ void DetectiveBarbieEngine::actClue(Actor &me) {
 	} while (me.message != kClicked);
 
 	kill(_actors[me.p[3]]);
-	_sound.playEffect("gensel2.wav");
-	_state.clueFound[me.p[0]] = true;
-	_state.addClue(_state.clueAt[me.p[0]]);
-	_sound.playSpeech(kFoundLines[_random.getRandomNumber(ARRAYSIZE(kFoundLines) - 1)]);
-	debugC(1, 0, "Clue %d found at spot %d", _state.clueAt[me.p[0]], me.p[0]);
-	_photoX = me.x;
-	_photoZ = me.z;
-	_photoWanted = true;
-	ACTOR_WAIT_FOREVER;
+	takeClue(me);
+	ACTOR_CALL(actClueFound);
 	ACTOR_END
 }
 
-// It stays where it was. In the original, clicking it again makes Barbie comment on it.
+// It stays where it was. Once the story has moved on, she says what it was about.
 void DetectiveBarbieEngine::actClueFound(Actor &me) {
 	ACTOR_BEGIN
-	ACTOR_WAIT_FOREVER;
+	for (;;) {
+		me.message = kNoMessage;
+		ACTOR_WAIT(50);
+		if (me.message == kClicked && GameState::cluePlace(_state.clueAt[me.p[0]]) != _state.storyPlace())
+			_lines.say(kSayAboutClue, _state.clueAt[me.p[0]]);
+	}
 	ACTOR_END
 }
 

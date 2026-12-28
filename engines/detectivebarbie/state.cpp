@@ -26,7 +26,9 @@ enum {
 	kPlaceAnyHut = 15,         ///< Its clues are those of three other places
 	kChaseBeach = 12,
 	kChaseBoats = 13,
-	kChaseGliders = 14
+	kChaseGliders = 14,
+	kRoomBoathouse = 13,       ///< These two are the rooms' numbers
+	kRoomBeach = 18
 };
 
 /** Where each clue points. These are the story's places, not the rooms' numbers. */
@@ -53,6 +55,21 @@ void GameState::reset(Common::RandomSource &random) {
 	memset(hints, 0, sizeof(hints));
 	memset(pictureHeard, 0, sizeof(pictureHeard));
 	addTool(kToolGuideBook);
+	memset(talks, 0, sizeof(talks));
+	lastSuspect = -1;
+	newGame = true;
+	scene = 0;
+	memset(portraitPieces, 0, sizeof(portraitPieces));
+	portraitPieces[0] = 1;
+	secretDoor = false;
+	beckyTalked = false;
+	pianoSolved = false;
+	balloon = 0;
+	wonChase = false;
+	gameRoomStage = 0;
+	for (byte &note : pianoTune)
+		note = random.getRandomNumber(2);
+	closeHedges(random);
 
 	step = 0;
 	_hiddenFor = -1;
@@ -86,12 +103,39 @@ void GameState::reset(Common::RandomSource &random) {
 
 	shufflePicture(random);
 	liftUpstairs = false;
-	professorTalks = 0;
+}
+
+// One of the two in the middle is always closed, and up to three of the others
+void GameState::closeHedges(Common::RandomSource &random) {
+	static const byte kOthers[4] = { 1, 2, 5, 6 };
+	hedges = 1 << (random.getRandomNumber(1) ? 3 : 4);
+	for (int n = random.getRandomNumber(3); n > 0; n--) {
+		int at = random.getRandomNumber(3);
+		while (hedges & (1 << kOthers[at]))
+			at = (at + 1) % 4;
+		hedges |= 1 << kOthers[at];
+	}
+}
+
+int GameState::firstTool(int place) {
+	static const byte kFirstTool[4] = { kToolKey, kToolSecondKey, kToolLibraryKey, kToolFlower };
+	return kFirstTool[CLIP(place - 2, 0, 3)];
+}
+
+void GameState::checkPortrait() {
+	if (hasTool(kToolPicture2) || hasTool(kToolPicture3))
+		portraitPieces[1] = 1;
+	if (portraitPieces[0] == 1 && portraitPieces[1] && portraitPieces[2] && portraitPieces[3])
+		portraitPieces[0] = 2;
+}
+
+int GameState::portraitPicture() const {
+	static const byte kPicture[4] = { 1, 3, 0, 2 };
+	return kPicture[CLIP(places[4] - 2, 0, 3)];
 }
 
 void GameState::startCase() {
-	static const byte kFirstTool[4] = { kToolKey, kToolSecondKey, kToolLibraryKey, kToolFlower };
-	addTool(kFirstTool[places[1] - 2]);
+	addTool(firstTool(places[1]));
 	addTool(kToolPicture1);
 	step = 1;
 }
@@ -205,8 +249,18 @@ void GameState::advance(Common::RandomSource &random, int place) {
 		}
 		break;
 	case 3:
-		if (hasTool(kToolPicture3))
+		if (wonChase && place == kRoomBoathouse) {
+			clueAt[32] = pickClue(random, places[3]);
+			clueFound[32] = false;
+		} else if (wonChase && place == kRoomBeach) {
+			const int spot = places[2] == kChaseBeach ? 24 : 25;
+			clueAt[spot] = pickClue(random, places[3]);
+			clueFound[spot] = false;
+		}
+		if (hasTool(kToolPicture3)) {
 			step = 4;
+			scene = MAX<int>(scene, kSceneThief);
+		}
 		break;
 	case 7:
 		if (!clues.empty() && cluePlace(clues.back()) == places[7]) {
@@ -276,12 +330,12 @@ bool GameState::hasTool(int tool) const {
 }
 
 bool GameState::give(const Common::String &what, int number) {
-	enum { kSuspects = 10 };
+	enum { kRecordings = 10 };
 	if (number < 0)
 		return false;
 	if (what == "clue" && number < kClues)
 		addClue(number);
-	else if (what == "suspect" && number < kSuspects)
+	else if (what == "suspect" && number < kRecordings)
 		addSuspect(number);
 	else if (what == "tool" && number <= kToolPicture4)
 		addTool(number);
@@ -366,7 +420,33 @@ void GameState::sync(Common::Serializer &s) {
 	s.syncBytes(pictureTiles, sizeof(pictureTiles));
 	s.syncAsByte(pictureNumber);
 	s.syncAsByte(liftUpstairs);
-	s.syncAsByte(professorTalks);
+	if (s.getVersion() >= 2) {
+		for (int &n : talks)
+			s.syncAsByte(n);
+		s.syncAsSint16LE(lastSuspect);
+		s.syncAsByte(newGame);
+		s.syncAsByte(scene);
+		s.syncBytes(portraitPieces, sizeof(portraitPieces));
+		s.syncAsByte(secretDoor);
+		s.syncAsByte(beckyTalked);
+		s.syncBytes(pianoTune, sizeof(pianoTune));
+		s.syncAsByte(pianoSolved);
+		s.syncAsByte(balloon);
+		s.syncAsByte(hedges);
+		s.syncAsByte(wonChase);
+		s.syncAsByte(gameRoomStage);
+	} else {
+		static const byte kFirstPiece[4] = { 1 };
+		enum { kOneHedge = 1 << 3 };
+		memset(talks, 0, sizeof(talks));
+		s.syncAsByte(talks[kProfessor]);
+		memcpy(portraitPieces, kFirstPiece, sizeof(portraitPieces));
+		memset(pianoTune, 0, sizeof(pianoTune));
+		hedges = kOneHedge;
+		lastSuspect = -1;
+		scene = balloon = gameRoomStage = 0;
+		newGame = secretDoor = beckyTalked = pianoSolved = wonChase = false;
+	}
 	if (s.isLoading()) {
 		// A damaged file mustn't point outside the lists
 		step = MIN<int>(step, kLastStep);

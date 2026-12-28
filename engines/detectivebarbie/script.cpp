@@ -48,6 +48,8 @@ TestScript::TestScript(DetectiveBarbieEngine *vm) : _vm(vm) {
 
 void TestScript::fail(const Common::String &line) {
 	const Actor &b = _vm->_actors[_vm->_barbie];
+	debug("TEST controls off %d, talk %u, Barbie's depth %d, line %d, waits %d, lines %d", _vm->_controlsOff, _vm->_talkStart, b.depth, b.line[b.depth],
+		(int)(b.wake - _vm->_now), _vm->_lines.isTalking());
 	debug("TEST FAILED at '%s': place %d, Barbie at %d %d %d", line.c_str(), _vm->_place, b.x, b.y, b.z);
 	_next = _lines.size();
 	_vm->quitGame();
@@ -99,6 +101,38 @@ bool TestScript::checkShuffles(int count) {
 	return !wrong;
 }
 
+// Puts the story where a test needs it
+bool TestScript::set(const Common::String &what, int number, int value) {
+	GameState &s = _vm->_state;
+	if (what == "tool")
+		_vm->_toolInHand = number;
+	else if (what == "scene")
+		s.scene = number;
+	else if (what == "newgame")
+		s.newGame = number;
+	else if (what == "culprit")
+		s.culprit = number;
+	else if (what == "hint" && number < GameState::kHints)
+		s.hints[number] = value;
+	else if (what == "note" && number < GameState::kTune)
+		s.pianoTune[number] = value;
+	else if (what == "piece" && number < 4)
+		s.portraitPieces[number] = value;
+	else if (what == "story" && number <= GameState::kStoryPlaces)
+		s.places[number] = value;
+	else if (what == "hedges")
+		s.hedges = number;
+	else if (what == "chase")
+		s.wonChase = number;
+	else if (what == "last")
+		s.lastSuspect = number;
+	else if (what == "gameroom")
+		s.gameRoomStage = number;
+	else
+		return false;
+	return true;
+}
+
 void TestScript::run() {
 	Actor &b = _vm->_actors[_vm->_barbie];
 	while (active() && _vm->_now >= _wait) {
@@ -113,14 +147,14 @@ void TestScript::run() {
 			} else if (word[0] == "intro") {
 				done = _vm->_place == kPlaceLibrary && !_vm->_leaving;
 			} else if (word[1] == "free") {
-				done = !_vm->_controlsOff && !_vm->_talkStart && _vm->_mouse.x == 320;
+				done = !_vm->_controlsOff && !_vm->_talkStart && !b.depth && !_vm->_lines.isTalking();
 			} else {
 				const int at = word[1] == "x" ? b.x : b.z;
 				done = word[2] == "<" ? at < number(3) : at > number(3);
 			}
 			if (!done) {
 				if (!_giveUp)
-					_giveUp = _vm->_now + 100000;
+					_giveUp = _vm->_now + 60000;
 				if (_vm->_now > _giveUp)
 					fail(line);
 				return;
@@ -129,6 +163,21 @@ void TestScript::run() {
 		} else if (word[0] == "mouse" || word[0] == "click") {
 			_vm->_mouse = Common::Point(number(1), number(2));
 			_vm->_clicked = word[0] == "click" && !_vm->_controlsOff;
+		} else if (word[0] == "touch" || word[0] == "use") {
+			// At a place in the room, with a tool or without
+			int x = number(1), y = number(2), z = number(3), scale = 256;
+			_vm->_room.project(x, y, z, scale);
+			if (word[0] == "use")
+				_vm->_toolInHand = number(4);
+			_vm->_mouse = Common::Point(CLIP(x, 31, 609), CLIP(y, 31, 449));
+			_vm->_clicked = !_vm->_controlsOff;
+			debug("TEST %s: at %d %d on the screen", line.c_str(), x, y);
+		} else if (word[0] == "skip") {
+			// Goes ahead in what people are saying
+			if (_vm->_talkStart)
+				_vm->_talkStart -= number(1);
+			if (number(1) >= 200000)
+				_vm->_sound.stopSpeech();
 		} else if (word[0] == "wait") {
 			_wait = _vm->_now + number(1);
 		} else if (word[0] == "place") {
@@ -150,7 +199,8 @@ void TestScript::run() {
 			if (out.open(Common::Path(word[1] + ".bmp")))
 				Image::writeBMP(out, _vm->_screen);
 		} else if (word[0] == "say") {
-			debug("TEST %s: place %d, Barbie at %d %d %d, facing %d", line.c_str() + 4, _vm->_place, b.x, b.y, b.z, b.p[8]);
+			debug("TEST %s: place %d, Barbie at %d %d %d, facing %d, view %d %d %d %d", line.c_str() + 4, _vm->_place, b.x, b.y, b.z, b.p[8],
+			      _vm->_room.view().left, _vm->_room.view().top, _vm->_room.view().right - 1, _vm->_room.view().bottom - 1);
 		} else if (word[0] == "start") {
 			// The engine has already looked at it
 		} else if (word[0] == "type") {
@@ -161,6 +211,9 @@ void TestScript::run() {
 				fail(line);
 		} else if (word[0] == "step") {
 			_vm->_state.step = CLIP<int>(number(1), 0, GameState::kLastStep);
+		} else if (word[0] == "set") {
+			if (!set(word[1], number(2), number(3)))
+				fail(line);
 		} else if (word[0] == "save" || word[0] == "load") {
 			const Common::Error result = word[0] == "save" ? _vm->saveGameState(number(1), "Test") : _vm->loadGameState(number(1));
 			debug("TEST %s: %s", line.c_str(), result.getDesc().c_str());
@@ -188,6 +241,9 @@ void TestScript::run() {
 					out += Common::String::format(" %d:%d%s", i, s.clueAt[i], s.clueFound[i] ? "f" : "");
 			}
 			debug("TEST state %s", out.c_str());
+			debug("TEST more: scene %d new %d portrait %d%d%d%d door %d becky %d piano %d balloon %d chase %d talks %d %d %d last %d tune at %d path %d",
+				s.scene, s.newGame, s.portraitPieces[0], s.portraitPieces[1], s.portraitPieces[2], s.portraitPieces[3], s.secretDoor, s.beckyTalked, s.pianoSolved,
+				s.balloon, s.wonChase, s.talks[0], s.talks[1], s.talks[2], s.lastSuspect, _vm->_tuneAt, _vm->_mazePath);
 		} else if (word[0] == "shuffles") {
 			if (!checkShuffles(number(1)))
 				fail(line);

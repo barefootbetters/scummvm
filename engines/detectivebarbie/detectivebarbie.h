@@ -28,6 +28,7 @@
 #include "graphics/surface.h"
 #include "gui/debugger.h"
 #include "detectivebarbie/actors.h"
+#include "detectivebarbie/lines.h"
 #include "detectivebarbie/names.h"
 #include "detectivebarbie/room.h"
 #include "detectivebarbie/script.h"
@@ -41,13 +42,51 @@ namespace DetectiveBarbie {
 enum Place {
 	kPlaceBallroom = 1,
 	kPlaceLobby = 2,
+	kPlaceLighthouse = 4,
 	kPlaceFrontDesk = 6,
-	kPlaceGameRoom = 8,
-	kPlaceBalcony = 11,
+	kPlaceKitchen = 7,
+	kPlaceHoneymoonSuite = 8,
+	kPlaceAttic = 9,
+	kPlaceGreenhouse = 10,
+	kPlaceStudy = 11,
 	kPlaceLanding = 12,
+	kPlaceBoathouse = 13,
 	kPlaceLibrary = 14,
+	kPlaceGazebo = 15,
 	kPlaceFacade = 16,
+	kPlaceGameRoom = 17,
+	kPlaceBeach = 18,
+	kPlaceGondola = 19,
+	kPlaceMaze = 20,
+	kPlaceBeachRacers = 22,
+	kPlaceBoats = 23,
+	kPlaceBalloon = 26,
 	kPlaceClosePicture = 27
+};
+
+/** The story numbers its places differently. */
+enum { kStoryBallroom = 2 };
+
+/** Where tools lie that the story puts there. */
+enum { kChandelierSpot = 49 };
+
+enum OpenableNumber {
+	kOpenCloche,
+	kOpenBarrel,
+	kOpenBench
+};
+
+enum PersonNumber {
+	kPersonProfessor,
+	kPersonZach
+};
+
+enum Lips {
+	kLipsTalker,
+	kLipsBarbie,
+	kLipsBecky,
+	kLipsKen,
+	kLipsCount
 };
 
 struct EntranceSpot {
@@ -63,6 +102,13 @@ class DetectiveBarbieEngine : public Engine {
 	friend class TestScript;
 
 public:
+	/** Where an actor starts. A frame of -1 is for later. */
+	struct Spot {
+		int x, y, z, frame, scale;
+		bool noDepth;
+	};
+	enum { kMazePaths = 37 };
+
 	DetectiveBarbieEngine(OSystem *syst, const ADGameDescription *desc);
 	~DetectiveBarbieEngine() override;
 
@@ -85,13 +131,20 @@ private:
 	void leaveTo(int place, int entrance);
 	void roomLoop();
 	void wipe(bool in);
+	void dimEdges();
 	void handleEvents();
-	void enterLobby(int entrance);
+	void enterBallroom(int entrance);
+	void enterBeach(int entrance);
+	void enterBoathouse(int entrance);
+	void enterFacade(int entrance);
 	void enterLanding(int entrance);
 	void enterLibrary(int entrance);
+	void enterLobby(int entrance);
+	void enterMaze(int entrance);
 
 	// Actors
 	int spawn(Routine routine, const SpriteFile &sprites, int x = 0, int y = 0, int z = 0, int frame = -1, int p0 = 0, int p1 = 0, int p2 = 0, int p3 = 0);
+	Actor &add(Routine routine, const SpriteFile &sprites, const Spot &at, int p0 = 0, int p1 = 0, int p2 = 0, int p3 = 0);
 	void spawnBarbie(const EntranceSpot &spot);
 	void spawnClue(int spot);
 	void kill(Actor &actor);
@@ -107,38 +160,83 @@ private:
 	void drawGlass();
 	int walk(Actor &me, int dx, int dz);
 	void sidestep(Actor &me);
+	void flyTo(Actor &me, int x, int y, int z, int percent);
 
 	// Barbie
+	static int standing(int direction);
+	static int walking(int direction);
+	static int nextFacing(int from, int to);
+	void startBarbie(Actor &me);
+	bool isBarbieBored(const Actor &me);
+	void measureStep(const Actor &me);
+	void centerMouse();
+	Routine barbieWithoutControls(const Actor &me) const;
 	void actBarbie(Actor &me);
+	void actBarbieStand(Actor &me);
+	void actBarbieLeavePiano(Actor &me);
+	void actBarbieFirstScene(Actor &me);
+	void actBarbieLastScene(Actor &me);
+	void actBarbieInMaze(Actor &me);
 	void actBarbieFidget(Actor &me);
 	void actBarbieFaceTalker(Actor &me);
 	void actBarbiePhoto(Actor &me);
-	void checkExits(Actor &me);
+	Routine checkExits(Actor &me);
+	void openDoor(int id);
+	void actWaitForDoor(Actor &me);
 	void actLeaveLobbyByLift(Actor &me);
 	void actLeaveLandingByLift(Actor &me);
+	void actLeaveForMaze(Actor &me);
+	void actBoardGondola(Actor &me);
+	void actClimbToAttic(Actor &me);
 
 	// On top of every room
 	void actPointer(Actor &me);
 	void actGlassButton(Actor &me);
 	void actComputerButton(Actor &me);
+	void putClue(Actor &me);
+	void takeClue(Actor &me);
 	void actClue(Actor &me);
 	void actClueFound(Actor &me);
 	void actClueMarker(Actor &me);
+
+	// In more than one room
+	static bool isPictureSpot(int spot) { return spot == 29 || spot == 46 || spot == 48 || spot == kChandelierSpot; }
+	void addOpenable(const SpriteFile &sprites, OpenableNumber which, int clueSpot);
+	void actLoop(Actor &me);
+	void actStill(Actor &me);
+	void actGlassMarker(Actor &me);
+	void actGlassLoop(Actor &me);
+	void actRoomDoor(Actor &me);
+	void actOpenable(Actor &me);
+	void actHiddenClue(Actor &me);
+	void actTool(Actor &me);
+	void actBarbieAlone(Actor &me);
+	void actLastPicture(Actor &me);
+	void actChasePrize(Actor &me);
+	void actRunaway(Actor &me);
+
+	// People
+	void addPerson(const SpriteFile &sprites, PersonNumber number, int x, int y, int z);
+	void fidget(Actor &me);
+	void actPerson(Actor &me);
+	void actSceneSpeech(Actor &me);
+	void actConversation(Actor &me);
+	void actSmallTalk(Actor &me);
+	void actBlink(Actor &me);
+	void actTalkerMouth(Actor &me);
+	void actBarbieMouth(Actor &me);
 
 	// Lobby
 	void actLobbyLiftDoor(Actor &me);
 	void actLobbyLiftCar(Actor &me);
 	void actLobbyLiftDial(Actor &me);
 	void actLobbyLiftButton(Actor &me);
-	void actLoop(Actor &me);
 	void actPictureHint(Actor &me);
 	void actPictureTile(Actor &me);
 	void actPictureClose(Actor &me);
-	void actGlassMarker(Actor &me);
 	void actBell(Actor &me);
 
 	// Landing
-	void actRoomDoor(Actor &me);
 	void actLandingLiftDoor(Actor &me);
 	void actLandingLiftCar(Actor &me);
 	void actLandingLiftDial(Actor &me);
@@ -147,13 +245,36 @@ private:
 	void pastePicture(const char *name, int x1, int y1, int x2, int y2);
 
 	// Library
-	void actGlassLoop(Actor &me);
 	void actSecretDoor(Actor &me);
-	void actProfessor(Actor &me);
-	void actProfessorTalk(Actor &me);
-	void actBlink(Actor &me);
-	void actTalkerMouth(Actor &me);
-	void actBarbieMouth(Actor &me);
+	void actPortraitPiece(Actor &me);
+	void throwPiece(int piece, int frame, int x, int y, int z, int percent);
+	void actThrownPiece(Actor &me);
+	void actFamily(Actor &me);
+	void actGiveLaptop(Actor &me);
+
+	// Beach and boathouse
+	void actGondola(Actor &me);
+	void actBecky(Actor &me);
+	void actBalloonWheel(Actor &me);
+	void actBalloonDrop(Actor &me);
+	void actBalloonBasket(Actor &me);
+
+	// Ballroom
+	void actPianoLid(Actor &me);
+	void actChandelier(Actor &me);
+	void actChandelierPrize(Actor &me);
+	void actPianoNote(Actor &me);
+	void actPianoKey(Actor &me);
+	void playNote(int note);
+
+	// Maze
+	enum { kNoBranch = 100000 };
+	bool isMazePathAcross(int path) const;
+	int findMazePath(int node, bool across, bool from, int except = -1) const;
+	int mazeBranchDistance(const Actor &me, bool ahead, bool from) const;
+	int mazeDirection(const Actor &me) const;
+	void walkMaze(Actor &me, int direction, int distance);
+	int nearestMazePath(const Actor &me) const;
 
 	bool chance(int oneIn) { return _random.getRandomNumber(oneIn - 1) == 0; }
 
@@ -162,6 +283,7 @@ private:
 	Graphics::Surface _screen;
 	Room _room;
 	Sound _sound;
+	Lines _lines;
 	SpriteFile _general;           ///< gen.s16: Barbie, the pointer, the clues
 	GameState _state;
 	Names _names;
@@ -189,6 +311,7 @@ private:
 	// The screens that aren't rooms
 	int _flatScreens = 0;
 	bool _dark = true;             ///< Between two wipes
+	bool _wipeIn = false, _wipeOut = false; ///< At the end of this frame
 	bool _computerWanted = false;
 	int _computerOpened = 0;       ///< It has five greetings, one after the other
 	Graphics::Surface _roomPicture; ///< For saved games' pictures
@@ -199,7 +322,8 @@ private:
 	bool _buttonDown = false;
 	Common::Array<uint16> _keys;
 	int _toolInHand = -1;          ///< What the pointer is
-	int _wrongTools = 0;
+	int _clicks = 0;               ///< How many there have been without a tool
+	Common::Point _clickSpot;      ///< Where the last one was in the room
 
 	// Barbie
 	int _barbie = 0;               ///< Her number in _actors
@@ -213,15 +337,25 @@ private:
 	int _sideFrames = 0, _sideDir = 0, _blockedDir = 0;
 	bool _photoWanted = false;
 	int _photoX = 0, _photoZ = 0;
+	int _stepUp = 30;              ///< The highest stair she can climb here
+	int _bodyDown = 0;             ///< How far below her middle her body is here
+	int _mazePath = 0;
+	byte _mazePaths[kMazePaths][2] = {};
 
 	bool _glassHeld = false;
 	bool _controlsOff = false;     ///< While people talk
 	int _flash = 0;                ///< Frames of camera flash left
 	int _wipe = 0;                 ///< The next of the seven wipes between rooms
 
-	// The conversation going on
+	int _tuneAt = -1;              ///< How many notes were right, or -1 while the piano is locked
+	bool _walkingOut = false;      ///< Too late to talk to her
+
+	// The conversation or scene going on
 	uint32 _talkStart = 0;
-	LipSync _barbieLips, _talkerLips;
+	bool _conversation = false;    ///< With a person, not a scene
+	LipSync _lips[kLipsCount];
+	Common::String _sceneSpeech;
+	int _sceneLength = 0;
 
 	TestScript *_script = nullptr;
 };

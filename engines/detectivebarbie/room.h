@@ -69,6 +69,14 @@ public:
 	void load(const char *name, int near, int far, int depthRange, int fullSizeDepth);
 	void setCamera(double zoomDepth, int minWidth, int minHeight);
 	void lookAt(int x, int y, int z);
+	/** Moves the view somewhere else in a number of frames, until release(). */
+	void aim(int x, int y, int w, int h, int frames);
+	void release() { _aimed = false; }
+	const Common::Rect &view() const { return _view; }
+	int viewWidth() const { return _view.width(); }
+	int viewHeight() const { return _view.height(); }
+	/** Puts a picture over the middle of a place in the room's own. */
+	void paste(const byte *pixels, int x, int y, int w, int h);
 
 	int width() const { return _depth.width; }
 	int height() const { return _depth.height; }
@@ -120,11 +128,17 @@ private:
 	int _near = 0, _depthRange = 1, _fullSizeDepth = 1, _depthStep = 1;
 	double _slope = 0, _zoomDepth = 1. / 3;
 	int _minWidth = 600, _minHeight = 450;
-	Common::Rect _view;
+	Common::Rect _view, _aim;
+	bool _aimed = false;
+	int _aimFrames = 0;
+	void setView(const Common::Rect &view);
 	int _stepX = 65536, _stepY = 65536; ///< Room distance for a screen pixel, times 65536
 	int _startX = 0, _startY = 0;
 	int pictureX(int x) const { return (_startX + _stepX * x) >> 16; }
 	int pictureY(int y) const { return (_startY + _stepY * y) >> 16; }
+	/** Where a screen pixel is in the depth and shadow maps, or a pixel in the magnifying glass. */
+	int mapX(int x, bool inGlass) const;
+	int mapY(int y, bool inGlass) const;
 	int _glassX = 0, _glassY = 0, _glassRadius = 0;
 };
 

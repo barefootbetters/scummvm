@@ -44,6 +44,21 @@ enum Tool {
 	kToolPicture4 = 11
 };
 
+enum Suspect {
+	kLeBeau = 0,
+	kZach = 1,
+	kProfessor = 2,
+	kMolly = 3,
+	kHarry = 4
+};
+
+/** The library's scenes. Each number is while it plays, and one more is after it. */
+enum Scene {
+	kSceneCase = 1,
+	kScenePortrait = 3,
+	kSceneThief = 5
+};
+
 /** What the player has done, and how this game was shuffled. A saved game holds this. */
 class GameState {
 public:
@@ -52,12 +67,14 @@ public:
 		kClues = 50,
 		kStoryPlaces = 8,
 		kHints = 21,
+		kSuspects = 5,
+		kTune = 6,
 		kLastStep = 8
 	};
 
 	/** Shuffles a new game. */
 	void reset(Common::RandomSource &random);
-	/** What the library's opening scene does: the first tools, and on to step 1. */
+	/** What the front desk's bag does: the first tools, and on to step 1. */
 	void startCase();
 	/** Moves the story on, and hides the clues for a new step. Call it between places. */
 	void advance(Common::RandomSource &random, int place);
@@ -96,7 +113,26 @@ public:
 	byte pictureTiles[25];        ///< The sliding picture in the lobby. 2 is the gap
 	int pictureNumber;
 	bool liftUpstairs;
-	int professorTalks;
+	int talks[kSuspects];         ///< How many conversations each suspect has had
+	int lastSuspect;              ///< Nobody has two conversations in a row
+
+	bool newGame;                 ///< Becky and Ken haven't sent her off yet
+	int scene;                    ///< Of the library's three. Odd while one plays
+	byte portraitPieces[4];            ///< The first is 2 once the portrait is whole
+	bool secretDoor;              ///< In the library
+	bool beckyTalked;
+	byte pianoTune[kTune];
+	bool pianoSolved;             ///< What it opened is still there
+	int balloon;                  ///< 0 hangs, 1 on its way down, 2 ready
+	byte hedges;                  ///< In the maze. Bit n is on when hedge n is closed
+	bool wonChase;                ///< Its prize is waiting
+	int gameRoomStage;            ///< How far the game room's story is. 3 is done
+
+	/** Whether the four pieces are all in the library, and which place the whole portrait then has signs of. */
+	void checkPortrait();
+	int portraitPicture() const;
+	/** The tool for a place in the story, the first one there. */
+	static int firstTool(int place);
 
 private:
 	int pickPlace(Common::RandomSource &random, int first, int count, int before) const;
@@ -105,6 +141,7 @@ private:
 	void clearOldClues();
 	void setHints(int chase, int from);
 	void shufflePicture(Common::RandomSource &random);
+	void closeHedges(Common::RandomSource &random);
 
 	int _hiddenFor;               ///< The step that clues were last hidden for
 	int _uses[kClues];            ///< How often each clue was picked, so the next one differs

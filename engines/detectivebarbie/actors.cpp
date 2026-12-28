@@ -173,7 +173,11 @@ struct Light {
 static const Light kLights[] = {
 	{ kPlaceLobby, 1008, 300, 388, 100 },
 	{ kPlaceLanding, 2400, 277, 440, 100 },
-	{ kPlaceLibrary, 699, 200, 450, 100 }
+	{ kPlaceLibrary, 699, 200, 450, 100 },
+	{ kPlaceBallroom, 928, 200, 700, 100 },
+	{ kPlaceBoathouse, 804, 175, 300, 100 },
+	{ kPlaceFacade, 1114, 550, 417, 100 },
+	{ kPlaceBeach, 1368, 281, 754, 100 }
 };
 
 void DetectiveBarbieEngine::drawActorShadow(const Actor &a) {

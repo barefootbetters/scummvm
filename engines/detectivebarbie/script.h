@@ -34,11 +34,15 @@ class DetectiveBarbieEngine;
  *
  *   mouse x y        move the pointer
  *   click x y        move it there and click
+ *   touch x y z      click on something in the room, where it's seen now
+ *   use x y z tool   the same, with a tool in hand
  *   wait ms
- *   until x|z <|> n  wait for Barbie to get there, for 20 seconds at most
+ *   skip ms          go ahead in what people are saying
+ *   until x|z <|> n  wait for Barbie to get there, for a minute at most
+ *   until free       wait until nobody talks
  *   place n e        go to a place, by an entrance
  *   at x y z         put Barbie there
- *   arrive n         wait for a place, for 20 seconds at most
+ *   arrive n         wait for a place, for a minute at most
  *   shot name        save the screen as name.bmp
  *   say text         write text and Barbie's place to the log
  *   start signin     as the first line: start at the sign-in screen, not in the lobby
@@ -46,6 +50,7 @@ class DetectiveBarbieEngine;
  *   intro            wait for the library after the sign-in
  *   give clue|suspect|tool n
  *   step n           go to a step of the story
+ *   set what n [m]   change something else in it. See set()
  *   save n, load n   a ScummVM slot
  *   state            write the story to the log
  *   shuffles n       shuffle n new games, and check that each can be solved
@@ -62,6 +67,7 @@ public:
 private:
 	void fail(const Common::String &line);
 	bool checkShuffles(int count);
+	bool set(const Common::String &what, int number, int value);
 
 	DetectiveBarbieEngine *_vm;
 	Common::StringArray _lines;

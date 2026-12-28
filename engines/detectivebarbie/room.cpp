@@ -19,6 +19,7 @@
  *
  */
 
+#include "common/file.h"
 #include "common/system.h"
 #include "common/textconsole.h"
 #include "common/util.h"
@@ -29,12 +30,15 @@ namespace DetectiveBarbie {
 void Room::load(const char *name, int near, int far, int depthRange, int fullSizeDepth) {
 	const Common::String base(name);
 	_depth.load(Common::Path(base + ".gsc"));
-	_shadowMap.load(Common::Path(base + ".gss"));
+	_shadowMap = PixelMap();
+	if (Common::File::exists(Common::Path(base + ".gss"))) // The maze has none
+		_shadowMap.load(Common::Path(base + ".gss"));
 	_cells.load(Common::Path(base + ".bbw"));
 	loadPicture(Common::Path(base + ".c16"), width(), height(), _pixels);
 	_picture.init(width(), height(), width() * 2, &_pixels[0], g_system->getScreenFormat());
 
 	_boxes.clear();
+	_aimed = false;
 	_near = near;
 	_depthRange = depthRange;
 	_fullSizeDepth = fullSizeDepth;
@@ -51,6 +55,14 @@ void Room::setCamera(double zoomDepth, int minWidth, int minHeight) {
 
 // The view closes in as the player walks away, and never leaves the picture
 void Room::lookAt(int x, int y, int z) {
+	if (_aimed) {
+		if (_aimFrames > 0) {
+			setView(Common::Rect(_view.left + (_aim.left - _view.left) / _aimFrames, _view.top + (_aim.top - _view.top) / _aimFrames,
+			                     _view.right + (_aim.right - _view.right) / _aimFrames, _view.bottom + (_aim.bottom - _view.bottom) / _aimFrames));
+			_aimFrames--;
+		}
+		return;
+	}
 	const double t = 1 - MIN(1., z / (_depthRange * _zoomDepth));
 	double w = MIN<double>(width(), (width() - _minWidth) * t + _minWidth);
 	double h = MIN<double>(height(), (height() - _minHeight) * t + _minHeight);
@@ -76,12 +88,40 @@ void Room::lookAt(int x, int y, int z) {
 		bottom = height() - 1;
 		top = (int)(height() - h);
 	}
-	_view = Common::Rect(left, top, right + 1, bottom + 1);
+	setView(Common::Rect(left, top, right + 1, bottom + 1));
+}
+
+void Room::setView(const Common::Rect &view) {
+	const int left = view.left, top = view.top;
+	_view = view;
 	_stepX = (_view.width() << 16) / kScreenWidth;
 	_stepY = (_view.height() << 16) / kScreenHeight;
 	// The game starts at a whole number of screen pixels, so the picture doesn't shimmer
 	_startX = ((0xffffffffu / _stepX * (uint32)left) >> 16) * _stepX;
 	_startY = ((0xffffffffu / _stepY * (uint32)top) >> 16) * _stepY;
+}
+
+void Room::aim(int x, int y, int w, int h, int frames) {
+	w = CLIP(w, _minWidth, width());
+	h = CLIP(h, _minHeight, height());
+	const int left = CLIP(x - w / 2, 0, width() - w), top = CLIP(y - h / 2, 0, height() - h);
+	_aim = Common::Rect(left, top, left + w, top + h);
+	_aimed = true;
+	_aimFrames = frames;
+}
+
+void Room::paste(const byte *pixels, int x, int y, int w, int h) {
+	x -= w / 2;
+	y -= h / 2;
+	const Graphics::PixelFormat disc(2, 5, 6, 5, 0, 11, 5, 0, 0);
+	for (int row = 0; row < h; row++) {
+		for (int column = 0; column < w; column++, pixels += 2) {
+			byte r, g, b;
+			disc.colorToRGB(READ_LE_UINT16(pixels), r, g, b);
+			if (x + column < width() && y + row < height())
+				_picture.setPixel(x + column, y + row, _picture.format.RGBToColor(r, g, b));
+		}
+	}
 }
 
 void Room::project(int &x, int &y, int &z, int &scale) const {
@@ -245,6 +285,28 @@ void Room::drawGlass(Graphics::Surface &screen, int cx, int cy, int radius) {
 	}
 }
 
+// The game makes these two maps the size of the screen in a different way than the picture. It
+// starts at the view's own edge, and it's one pixel off to the side.
+int Room::mapX(int x, bool inGlass) const {
+	int start = _view.left, step = _stepX;
+	uint32 perPixel = 0xffffffffu / _stepX;
+	if (inGlass) {
+		step /= 2;
+		perPixel *= 2;
+		start = MAX(0, start + (_view.width() - 1) / 4 - (kScreenWidth / 2 - _glassX) * step / 0xffff);
+	}
+	return MIN<int>(start + 1 + (int)(((uint64)x << 16) / perPixel), width() - 1);
+}
+
+int Room::mapY(int y, bool inGlass) const {
+	int start = _view.top, step = _stepY;
+	if (inGlass) {
+		step /= 2;
+		start = MAX(0, start + (_view.height() - 1) / 4 - (kScreenHeight / 2 - _glassY) * step / 0xffff);
+	}
+	return MIN(start + (step * y >> 16), height() - 1);
+}
+
 // Follows the game's own arithmetic, run by run, so sprites cover the same pixels
 void Room::drawSprite(Graphics::Surface &screen, const byte *frame, const Blit &blit) const {
 	const int scale = MIN(blit.scale, 1280);
@@ -299,7 +361,7 @@ void Room::drawSprite(Graphics::Surface &screen, const byte *frame, const Blit &
 		uint16 *dst = (uint16 *)screen.getBasePtr(0, y);
 		const byte *depth = nullptr;
 		if (blit.useDepth)
-			depth = _depth.row(blit.inGlass ? CLIP((_startY + _stepY / 2 * (y + _glassY)) / 65536, 0, height() - 1) : pictureY(y));
+			depth = _depth.row(mapY(y, blit.inGlass));
 		const byte *p = row;
 		int along = 0, part = 0;
 		for (int x = 0; x < w;) {
@@ -319,8 +381,7 @@ void Room::drawSprite(Graphics::Surface &screen, const byte *frame, const Blit &
 				if (blit.inGlass && (sx < _glassX - glassHalf || sx >= _glassX + glassHalf))
 					continue;
 				if (blit.useDepth) {
-					const int mapX = blit.inGlass ? CLIP((_startX + _stepX / 2 * (sx + _glassX)) / 65536, 0, width() - 1) : pictureX(sx);
-					if (blit.depth > depth[mapX])
+					if (blit.depth > depth[mapX(sx, blit.inGlass)])
 						continue;
 				}
 				uint16 color = blit.palette[p[(k * step) >> 8]];
@@ -374,13 +435,13 @@ void Room::drawShadow(Graphics::Surface &screen, const byte *shape, int cx, int 
 	const int size = (int)(outW + length * 2);
 	for (int y = MAX(0, cy - size); y < MIN<int>(kScreenHeight, cy + size); y++) {
 		uint16 *dst = (uint16 *)screen.getBasePtr(0, y);
-		const byte *map = _shadowMap.row(pictureY(y));
+		const byte *map = _shadowMap.row(mapY(y, false));
 		for (int x = MAX(0, cx - size); x < MIN<int>(kScreenWidth, cx + size); x++) {
 			const double a = ((x - cx) * by - (y - cy) * bx) / det + outW / 2;
 			const double b = ((y - cy) * ax - (x - cx) * ay) / det;
 			if (a < 0 || a >= outW || b < 0 || b >= reach)
 				continue;
-			if (!solid[(int)(b * h / reach) * w + (int)(a * w / outW)] || map[pictureX(x)] >= 128)
+			if (!solid[(int)(b * h / reach) * w + (int)(a * w / outW)] || map[mapX(x, false)] >= 128)
 				continue;
 			byte r, g, bl;
 			format.colorToRGB(dst[x], r, g, bl);

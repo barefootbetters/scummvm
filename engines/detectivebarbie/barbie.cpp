@@ -32,11 +32,18 @@ enum {
 	kShadowShape = 253,
 	kFidgetRight = 513,
 	kFidgetLeft = 531,
-	kStepUp = 30,      ///< The highest stair she can climb
 	kLongWalk = 7000   ///< How long she stands before she fidgets
 };
 
-static int nextFacing(int from, int to) {
+int DetectiveBarbieEngine::standing(int direction) {
+	return kStanding[direction & 7];
+}
+
+int DetectiveBarbieEngine::walking(int direction) {
+	return kWalking[direction & 7];
+}
+
+int DetectiveBarbieEngine::nextFacing(int from, int to) {
 	const int turn = (to - from + 8) % 8;
 	return turn == 0 ? from : (from + (turn <= 4 ? 1 : 7)) % 8;
 }
@@ -47,14 +54,10 @@ void DetectiveBarbieEngine::spawnBarbie(const EntranceSpot &spot) {
 		at = { _loadedSpot.x, _loadedSpot.y, _loadedSpot.z, kStanding[_loadedSpot.facing & 7] };
 		_loadedSpot.set = false;
 	}
-	_barbie = spawn(&DetectiveBarbieEngine::actBarbie, _general, at.x, at.y, at.z, at.frame);
+	_barbie = spawn(_place == kPlaceMaze ? &DetectiveBarbieEngine::actBarbieInMaze : &DetectiveBarbieEngine::actBarbie, _general, at.x, at.y, at.z, at.frame);
 }
 
-// p0 to p2 are the walk in this frame, p7 is the way she last walked, p8 is the way
-// she faces, and p9 is for counting
-void DetectiveBarbieEngine::actBarbie(Actor &me) {
-	ACTOR_BEGIN
-
+void DetectiveBarbieEngine::startBarbie(Actor &me) {
 	me.p[8] = kAwayLeft;
 	for (int i = 0; i < 8; i++) {
 		if (me.pos == _general.next(kStanding[i]) || me.pos == kStanding[i])
@@ -78,6 +81,44 @@ void DetectiveBarbieEngine::actBarbie(Actor &me) {
 	_lastDepth = me.z;
 	_mouse = Common::Point(160, 360);
 	g_system->warpMouse(_mouse.x, _mouse.y);
+}
+
+// Whether she has stood in one place long enough to fidget, once
+bool DetectiveBarbieEngine::isBarbieBored(const Actor &me) {
+	if (_lastSpot != Common::Point(me.x, me.y) || _lastDepth != me.z) {
+		_stillSince = _now;
+		_fidgeted = false;
+	}
+	_lastSpot = Common::Point(me.x, me.y);
+	_lastDepth = me.z;
+	if (_fidgeted || _now - _stillSince <= kLongWalk)
+		return false;
+	_fidgeted = true;
+	return true;
+}
+
+// How far she gets in the next frame. The farther away, the slower.
+void DetectiveBarbieEngine::measureStep(const Actor &me) {
+	const double speed = _room.walkSpeed(me.scale, me.z, 12);
+	_straightLeft += speed;
+	_diagonalLeft += speed * 0.7071;
+	_straightStep = (int)_straightLeft;
+	_diagonalStep = (int)_diagonalLeft;
+	_straightLeft -= _straightStep;
+	_diagonalLeft -= _diagonalStep;
+}
+
+void DetectiveBarbieEngine::centerMouse() {
+	_mouse = Common::Point(kScreenWidth / 2, kScreenHeight / 2);
+	g_system->warpMouse(_mouse.x, _mouse.y);
+}
+
+// p0 to p2 are the walk in this frame, p7 is the way she last walked, p8 is the way
+// she faces, and p9 is for counting
+void DetectiveBarbieEngine::actBarbie(Actor &me) {
+	Routine wayOut;
+	ACTOR_BEGIN
+	startBarbie(me);
 	ACTOR_WAIT(1);
 
 	for (;;) {
@@ -87,18 +128,9 @@ void DetectiveBarbieEngine::actBarbie(Actor &me) {
 			_stillSince = _now;
 		}
 		if (_controlsOff)
-			ACTOR_CALL(actBarbieFaceTalker);
-
-		if (_lastSpot != Common::Point(me.x, me.y) || _lastDepth != me.z) {
-			_stillSince = _now;
-			_fidgeted = false;
-		}
-		_lastSpot = Common::Point(me.x, me.y);
-		_lastDepth = me.z;
-		if (!_fidgeted && _now - _stillSince > kLongWalk) {
-			_fidgeted = true;
+			ACTOR_CALL_ROUTINE(barbieWithoutControls(me));
+		if (isBarbieBored(me))
 			ACTOR_CALL(actBarbieFidget);
-		}
 
 		if (_sideFrames)
 			me.p[8] = _sideDir;
@@ -118,31 +150,15 @@ void DetectiveBarbieEngine::actBarbie(Actor &me) {
 			me.show(_walkDir == kNowhere ? kStanding[me.p[8]] : kWalking[_walkDir]);
 		}
 
-		checkExits(me);
+		wayOut = checkExits(me);
 		if (_leaving)
 			ACTOR_WAIT_FOREVER;
-		if (me.p[9] == kPlaceLobby) {
-			me.p[9] = 0;
-			ACTOR_CALL(actLeaveLobbyByLift);
-		} else if (me.p[9] == kPlaceLanding) {
-			me.p[9] = 0;
-			ACTOR_CALL(actLeaveLandingByLift);
-		} else if (me.p[9] == kPlaceLibrary) {
-			ACTOR_WAIT_FOREVER; // A door is opening
-		}
+		if (wayOut)
+			ACTOR_CALL_ROUTINE(wayOut);
 
 		sidestep(me);
 		me.step();
-
-		{
-			const double speed = _room.walkSpeed(me.scale, me.z, 12);
-			_straightLeft += speed;
-			_diagonalLeft += speed * 0.7071;
-			_straightStep = (int)_straightLeft;
-			_diagonalStep = (int)_diagonalLeft;
-			_straightLeft -= _straightStep;
-			_diagonalLeft -= _diagonalStep;
-		}
+		measureStep(me);
 		ACTOR_WAIT(1);
 	}
 
@@ -195,7 +211,7 @@ void DetectiveBarbieEngine::sidestep(Actor &me) {
 
 // Moves an actor along the ground, up and down stairs, and off edges
 int DetectiveBarbieEngine::walk(Actor &me, int dx, int dz) {
-	const Body body = { me.scale, me.width, me.height, me.solidDepth, 0, 0, 0 };
+	const Body body = { me.scale, me.width, me.height, me.solidDepth, 0, _bodyDown, 0 };
 	if (!dx && !dz && !me.fallSpeed)
 		return 0;
 
@@ -211,7 +227,7 @@ int DetectiveBarbieEngine::walk(Actor &me, int dx, int dz) {
 	int across = _room.across(dx);
 	if (!across)
 		across = dx > 0 ? 1 : dx < 0 ? -1 : 0;
-	const int stair = MAX(1, _room.down(kStepUp));
+	const int stair = MAX(1, _room.down(_stepUp));
 
 	if (me.fallSpeed > 0) {
 		// Caught on an edge, with a drop on the other side of her: slip off it
@@ -301,9 +317,38 @@ void DetectiveBarbieEngine::actBarbieFaceTalker(Actor &me) {
 	while (_controlsOff)
 		ACTOR_WAIT(30);
 	me.p[7] = _walkDir = me.p[8];
-	me.p[9] = 0;
-	g_system->warpMouse(kScreenWidth / 2, kScreenHeight / 2);
-	_mouse = Common::Point(kScreenWidth / 2, kScreenHeight / 2);
+	centerMouse();
+	ACTOR_END
+}
+
+Routine DetectiveBarbieEngine::barbieWithoutControls(const Actor &me) const {
+	enum { kPiano = 1206 };
+	if (_conversation)
+		return &DetectiveBarbieEngine::actBarbieFaceTalker;
+	if (_place == kPlaceLibrary && _state.scene == kSceneCase)
+		return &DetectiveBarbieEngine::actBarbieFirstScene;
+	if (_place == kPlaceLibrary && _state.scene == kSceneThief)
+		return &DetectiveBarbieEngine::actBarbieLastScene;
+	if (_place == kPlaceBallroom && me.x >= kPiano)
+		return &DetectiveBarbieEngine::actBarbieLeavePiano;
+	return &DetectiveBarbieEngine::actBarbieStand;
+}
+
+// While something else goes on. In the library she stays as she came in. p9 is where she turns to.
+void DetectiveBarbieEngine::actBarbieStand(Actor &me) {
+	ACTOR_BEGIN
+	me.p[9] = _place == kPlaceLibrary ? me.p[8] : _place == kPlaceBoathouse ? kFrontLeft : kFrontRight;
+	while (me.p[8] != me.p[9]) {
+		me.p[8] = nextFacing(me.p[8], me.p[9]);
+		me.show(kStanding[me.p[8]]);
+		ACTOR_WAIT(40);
+	}
+	me.show(kStanding[me.p[8]]);
+	while (_controlsOff)
+		ACTOR_WAIT(50);
+	if (_place != kPlaceLibrary && _place != kPlaceBoathouse)
+		ACTOR_WAIT(500);
+	me.p[7] = kNowhere;
 	ACTOR_END
 }
 
@@ -341,12 +386,36 @@ void DetectiveBarbieEngine::actBarbiePhoto(Actor &me) {
 	ACTOR_END
 }
 
-// Leaves p9 as the place number if she has to do something first
-void DetectiveBarbieEngine::checkExits(Actor &me) {
+void DetectiveBarbieEngine::openDoor(int id) {
+	if (Actor *door = findActor(id))
+		door->p[0] = 0;
+}
+
+// The door goes to the next room when it's open
+void DetectiveBarbieEngine::actWaitForDoor(Actor &me) {
+	ACTOR_BEGIN
+	me.show(kStanding[me.p[8]]);
+	ACTOR_WAIT_FOREVER;
+	ACTOR_END
+}
+
+// Leaves the room, or returns what she has to do first
+Routine DetectiveBarbieEngine::checkExits(Actor &me) {
 	const int x = me.x, z = me.z;
 	const bool goingAway = _walkDir == kAway || _walkDir == kAwayLeft || _walkDir == kAwayRight;
-	me.p[9] = 0;
+	int door = 0;
 	switch (_place) {
+	case kPlaceBallroom:
+		if (x >= 2041 && z >= 485)
+			leaveTo(kPlaceLobby, 0);
+		else if (x < 352 && z > 114 && z < 250)
+			leaveTo(kPlaceLanding, 2);
+		else if (x >= 225 && x <= 372 && z >= 780)
+			door = kIdKitchenDoor;
+		else if (x > 1394 && x < 1559 && z > 876)
+			door = kIdGameRoomDoor;
+		break;
+
 	case kPlaceLobby:
 		if (x < 1206 && z > 790)
 			leaveTo(kPlaceBallroom, 1);
@@ -357,7 +426,7 @@ void DetectiveBarbieEngine::checkExits(Actor &me) {
 		else if (x < 195 && z > 273 && z < 508)
 			leaveTo(kPlaceFacade, 3);
 		else if (x > 1399 && x < 1596 && z > 820)
-			me.p[9] = kPlaceLobby;
+			return &DetectiveBarbieEngine::actLeaveLobbyByLift;
 		break;
 
 	case kPlaceLanding:
@@ -365,26 +434,63 @@ void DetectiveBarbieEngine::checkExits(Actor &me) {
 			leaveTo(kPlaceLobby, 3);
 		else if (x < 225 && z < 310)
 			leaveTo(kPlaceBallroom, 3);
-		else if ((x >= 474 && x <= 600 && z >= 450 && goingAway) || (x >= 1269 && x <= 1383 && z >= 448 && goingAway)) {
-			if (Actor *door = findActor(x < 1000 ? kIdGamesDoor : kIdStudyDoor)) {
-				door->p[0] = 0;
-				me.show(kStanding[me.p[8]]);
-				me.p[9] = kPlaceLibrary;
-			}
-		} else if (x > 2556 && z > 189)
-			me.p[9] = kPlaceLanding;
+		else if (x >= 474 && x <= 600 && z >= 450 && goingAway)
+			door = kIdHoneymoonDoor;
+		else if (x >= 1269 && x <= 1383 && z >= 448 && goingAway)
+			door = kIdLibraryDoor;
+		else if (x > 2556 && z > 189)
+			return &DetectiveBarbieEngine::actLeaveLandingByLift;
+		break;
+
+	case kPlaceBoathouse:
+		if (x < 760 && z > 81 && goingAway)
+			leaveTo(kPlaceBoats, 0);
+		else if (x >= 2007)
+			leaveTo(kPlaceFacade, 0);
+		else if (x < 1141 && z > 224)
+			leaveTo(kPlaceBalloon, 0);
 		break;
 
 	case kPlaceLibrary:
 		if (x < 1 && z < 171)
 			leaveTo(kPlaceLanding, 0);
+		else if (x >= 1097 && x <= 1188 && z >= 345)
+			return &DetectiveBarbieEngine::actClimbToAttic;
 		else if (x > 1300 && z > 211)
-			leaveTo(kPlaceBalcony, 0);
+			leaveTo(kPlaceStudy, 0);
+		break;
+
+	case kPlaceFacade:
+		if (x < 178)
+			leaveTo(kPlaceBoathouse, 0);
+		else if (x >= 1045 && x <= 1126 && z >= 426)
+			door = kIdFrontDoor;
+		else if (x >= 1605 && z >= 514)
+			leaveTo(kPlaceGreenhouse, 0);
+		else if (x < 350 && z > 560)
+			leaveTo(kPlaceBeach, 0);
+		else if (x > 2001 && z > 260)
+			return &DetectiveBarbieEngine::actLeaveForMaze;
+		break;
+
+	case kPlaceBeach:
+		if (x >= 2070 && z >= 491)
+			leaveTo(kPlaceBeachRacers, 0);
+		else if (x < 1)
+			leaveTo(kPlaceFacade, 2);
+		else if (x >= 384 && x <= 662 && z <= 114)
+			leaveTo(kPlaceKitchen, 1);
+		else if (x > 190 && x < 352 && z > 267 && z < 303)
+			return &DetectiveBarbieEngine::actBoardGondola;
 		break;
 
 	default:
 		break;
 	}
+	if (!door)
+		return nullptr;
+	openDoor(door);
+	return &DetectiveBarbieEngine::actWaitForDoor;
 }
 
 // p0 is the door's actor number, and p9 counts

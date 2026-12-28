@@ -63,9 +63,13 @@ enum ActorId {
 	kIdPointer = 1,
 	kIdGlass = 10,
 	kIdLiftDoor = 100,
-	kIdStudyDoor = 109,      ///< To the library
-	kIdGamesDoor = 110,
+	kIdKitchenDoor = 100,    ///< Not in the same room
+	kIdGameRoomDoor = 101,
+	kIdFrontDoor = 108,
+	kIdLibraryDoor = 109,
+	kIdHoneymoonDoor = 110,
 	kIdLiftCar = 111,
+	kIdGondola = 112,
 	kIdTalker = 150
 };
 
@@ -115,10 +119,11 @@ struct Actor {
 		return; \
 		case __LINE__:; \
 	} while (0)
-#define ACTOR_CALL(name) \
+#define ACTOR_CALL(name) ACTOR_CALL_ROUTINE(&DetectiveBarbieEngine::name)
+#define ACTOR_CALL_ROUTINE(what) \
 	do { \
 		me.line[me.depth] = __LINE__; \
-		callRoutine(me, &DetectiveBarbieEngine::name); \
+		callRoutine(me, what); \
 		return; \
 		case __LINE__:; \
 	} while (0)

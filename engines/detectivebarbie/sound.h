@@ -33,7 +33,10 @@ public:
 	~Sound() { stopAll(); }
 
 	void playMusic(const char *name);
-	void playEffect(const char *name);
+	/** Returns how long it lasts in milliseconds. */
+	int playEffect(const char *name);
+	/** What's heard in a place all the time, with the music. */
+	void playAmbience(const char *name);
 	/** Starts someone talking, and returns how long it lasts in milliseconds. */
 	int playSpeech(const char *name);
 	/** The same for a .wpk that's already loaded. */
@@ -47,7 +50,7 @@ private:
 	int play(Audio::Mixer::SoundType type, Audio::SoundHandle &handle, const char *name, bool loop);
 	int start(Audio::Mixer::SoundType type, Audio::SoundHandle &handle, Common::SeekableReadStream *file, const char *name, bool loop);
 
-	Audio::SoundHandle _music, _speech;
+	Audio::SoundHandle _music, _ambience, _speech;
 	Audio::SoundHandle _effects[4];
 	uint _nextEffect = 0;
 };

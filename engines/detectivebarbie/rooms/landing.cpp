@@ -29,7 +29,7 @@ static const SolidBox kLiftBox = { 2500, 2705, 230, 600, 0, 293 };
 void DetectiveBarbieEngine::enterLanding(int entrance) {
 	static const EntranceSpot kEntrances[] = {
 		{ 1325, 415, 404, 35 },   // The library
-		{ 529, 413, 418, 35 },    // The game room
+		{ 529, 413, 418, 35 },    // The honeymoon suite
 		{ 135, 416, 393, 26 },    // The ballroom
 		{ 2303, 416, 393, 38 },   // The stairs
 		{ 2574, 448, 169, 38 }    // The lift
@@ -47,9 +47,9 @@ void DetectiveBarbieEngine::enterLanding(int entrance) {
 
 	spawnBarbie(kEntrances[entrance < ARRAYSIZE(kEntrances) ? entrance : 0]);
 	spawn(&DetectiveBarbieEngine::actPointer, _general);
-	int door = spawn(&DetectiveBarbieEngine::actRoomDoor, sprites, 1324, 380, 487, 30, kIdStudyDoor, kPlaceLibrary, 0, 3);
+	int door = spawn(&DetectiveBarbieEngine::actRoomDoor, sprites, 1324, 380, 487, 30, kIdLibraryDoor, kPlaceLibrary, 0, 3);
 	_actors[door].scale = 355;
-	door = spawn(&DetectiveBarbieEngine::actRoomDoor, sprites, 524, 379, 494, 12, kIdGamesDoor, kPlaceGameRoom, 0, 2);
+	door = spawn(&DetectiveBarbieEngine::actRoomDoor, sprites, 524, 379, 494, 12, kIdHoneymoonDoor, kPlaceHoneymoonSuite, 0, 2);
 	_actors[door].scale = 361;
 	spawn(&DetectiveBarbieEngine::actLandingLiftDoor, sprites, 2631, 428, 140);
 	spawn(&DetectiveBarbieEngine::actLandingLiftCar, sprites, 2631, 430, 139);
@@ -61,7 +61,6 @@ void DetectiveBarbieEngine::enterLanding(int entrance) {
 
 	_sound.playMusic("bd2mus01.wav");
 	roomLoop();
-	_sound.stopAll();
 }
 
 // The player's own pictures hang here. Without any, the game brings its own.
@@ -82,24 +81,6 @@ void DetectiveBarbieEngine::pastePicture(const char *name, int x1, int y1, int x
 			picture.setPixel(x, y, picture.format.RGBToColor(c[0], c[1], c[2]));
 		}
 	}
-}
-
-// p1 and p2 are where it goes, and p3 is the number of its creak
-void DetectiveBarbieEngine::actRoomDoor(Actor &me) {
-	ACTOR_BEGIN
-	me.id = me.p[0];
-	me.p[0] = 1;
-	me.draw = kInRoom;
-	me.order = kFirst;
-	while (me.p[0])
-		ACTOR_WAIT(10);
-	_sound.playEffect(me.p[3] == 3 ? "creak3.wpk" : "creak2.wpk");
-	ACTOR_WAIT(100);
-	while (me.step())
-		ACTOR_WAIT(50);
-	leaveTo(me.p[1], me.p[2]);
-	ACTOR_WAIT_FOREVER;
-	ACTOR_END
 }
 
 void DetectiveBarbieEngine::actLandingLiftDoor(Actor &me) {
