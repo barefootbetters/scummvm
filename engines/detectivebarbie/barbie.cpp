@@ -208,6 +208,32 @@ int DetectiveBarbieEngine::walk(Actor &me, int dx, int dz) {
 		across = dx > 0 ? 1 : dx < 0 ? -1 : 0;
 	const int stair = MAX(1, _room.down(kStepUp));
 
+	if (me.fallSpeed > 0) {
+		// Caught on an edge, with a drop on the other side of her: slip off it
+		const int deep = _room.depthStep();
+		const struct {
+			int blockedX, blockedZ, x, z, newZ;
+		} edges[] = {
+			{ 0, deep, 0, -deep, me.z / deep * deep - 1 },
+			{ 0, -deep, 0, deep, (me.z / deep + 2) * deep - 1 },
+			{ 3, 0, -3, 0, me.z },
+			{ -3, 0, 3, 0, me.z }
+		};
+		for (const auto &edge : edges) {
+			if (_room.isFree(body, me.x + edge.blockedX, me.y - stair, me.z + edge.blockedZ))
+				continue;
+			const int below = _room.roomBelow(body, me.x + edge.x, me.y, me.z + edge.z, stair * 2);
+			if (below <= stair)
+				continue;
+			me.x += edge.x;
+			me.z = edge.newZ;
+			me.y += MIN(below, 5);
+			me.fall = MAX(0, below - 5);
+			me.fallSpeed = 1;
+			return 5;
+		}
+	}
+
 	if (me.fallSpeed) {
 		// In the air
 		const int drop = MAX(1, _room.down(falling));

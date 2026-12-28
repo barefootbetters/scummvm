@@ -143,8 +143,9 @@ Room::Extent Room::extent(const Body &b, int scale, int x, int y, int z) {
 	return e;
 }
 
-// Calls hit(top, bottom) for each solid part of the picture that overlaps e across
+// Calls hit(top, bottom, block) for each solid part of the picture that overlaps e across
 // and in depth, between e.y1 and yTo. Stops when it returns true.
+// block is the top of the block it's in, and a solid block is one part.
 template<typename F>
 bool Room::forBoxes(const Extent &e, int yTo, F hit) const {
 	const int cw = width() / _cells.nx, ch = height() / _cells.ny, cd = 256 / _cells.nz;
@@ -154,14 +155,14 @@ bool Room::forBoxes(const Extent &e, int yTo, F hit) const {
 			for (int cx = MAX(0, e.x1 / cw); cx <= MIN(_cells.nx - 1, e.x2 / cw); cx++) {
 				const uint32 v = _cells.cell(cx, cy, cz);
 				if (v == 1) {
-					if (hit(cy * ch, cy * ch + ch))
+					if (hit(cy * ch, cy * ch + ch, cy * ch))
 						return true;
 				} else if (v) {
 					const byte *b = &_cells.data[v + 4];
 					for (uint32 n = READ_LE_UINT32(&_cells.data[v]); n; n--, b += 6) {
 						if (e.x1 <= b[1] + cx * cw && b[0] + cx * cw <= e.x2 &&
 						    d1 <= b[5] + cz * cd && b[4] + cz * cd <= d2 &&
-						    hit(b[2] + cy * ch, b[3] + cy * ch))
+						    hit(b[2] + cy * ch, b[3] + cy * ch, cy * ch))
 							return true;
 					}
 				}
@@ -175,7 +176,7 @@ bool Room::isFree(const Body &body, int x, int y, int z) const {
 	const Extent e = extent(body, perspective(body.scale, z), x, y, z);
 	if (e.z1 >= _depthRange || e.z2 < 0 || e.y2 >= height() || e.y2 < 0 || e.x1 >= width() || e.x2 < 0)
 		return false;
-	if (forBoxes(e, e.y2, [&](int top, int bottom) { return e.y1 <= bottom && top <= e.y2; }))
+	if (forBoxes(e, e.y2, [&](int top, int bottom, int) { return e.y1 <= bottom && top <= e.y2; }))
 		return false;
 
 	const Extent r = extent(body, CLIP(body.scale, 1, 1280), x, y, z);
@@ -192,8 +193,16 @@ int Room::roomBelow(const Body &body, int x, int y, int z, int limit) const {
 		return -1;
 	const int yTo = MIN(height() - 1, limit + e.y2);
 	int free = yTo - e.y2 - 1;
-	if (forBoxes(e, yTo, [&](int top, int bottom) {
-			if (e.y1 > bottom)
+	const int blockHeight = height() / _cells.ny;
+	if (forBoxes(e, yTo, [&](int top, int bottom, int block) {
+			// The game lets her stand in a solid block, and doesn't look far above her feet
+			if (bottom - top == blockHeight) {
+				if (bottom < e.y2)
+					return true;
+				free = MIN(free, bottom - e.y2);
+				return false;
+			}
+			if (e.y2 - blockHeight - block >= free || e.y1 > bottom)
 				return false;
 			if (top <= e.y2)
 				return true;
