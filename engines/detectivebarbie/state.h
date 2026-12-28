@@ -78,6 +78,10 @@ public:
 	void startCase();
 	/** Moves the story on, and hides the clues for a new step. Call it between places. */
 	void advance(Common::RandomSource &random, int place);
+	/** When a chase has been won. The room is the chase's. Only the one the story is about counts. */
+	void winChase(int room);
+	/** When she has looked out from high up. She may see where to go next. */
+	void lookOut(int room);
 	void sync(Common::Serializer &s);
 
 	/** Puts another clue at a spot where she hasn't found one. */
@@ -108,6 +112,7 @@ public:
 	uint selectedClue, selectedSuspect, selectedTool;
 
 	int step;                     ///< 0 to 8
+	int lastLookout = 0;          ///< The room she last looked out in. It isn't saved.
 	int places[kStoryPlaces + 1]; ///< Where each step sends the player
 	int culprit;                  ///< 0 to 2
 	bool hints[kHints];

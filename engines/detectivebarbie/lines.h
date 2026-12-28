@@ -50,6 +50,7 @@ enum LineList {
 	kSayBeckyHello,     ///< Becky
 	kSayBeckyReply,     ///< Barbie
 	kSayBeckyTalk,      ///< The two in turn
+	kSayHarryScores,    ///< Harry, when he hits something
 	kLineLists
 };
 

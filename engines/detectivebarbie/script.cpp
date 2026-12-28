@@ -128,6 +128,8 @@ bool TestScript::set(const Common::String &what, int number, int value) {
 		s.globeCode[number] = value;
 	else if (what == "gazebo")
 		s.gazeboOpen = number;
+	else if (what == "score" && number < 3)
+		_vm->_launcher.points[number] = value;
 	else if (what == "last")
 		s.lastSuspect = number;
 	else if (what == "gameroom")
@@ -153,7 +155,7 @@ void TestScript::run() {
 			} else if (word[1] == "free") {
 				done = !_vm->_controlsOff && !_vm->_talkStart && !b.depth && !_vm->_lines.isTalking();
 			} else {
-				const int at = word[1] == "x" ? b.x : b.z;
+				const int at = word[1] == "winner" ? _vm->_launcher.winner : word[1] == "step" ? _vm->_state.step : word[1] == "x" ? b.x : b.z;
 				done = word[2] == "<" ? at < number(3) : at > number(3);
 			}
 			if (!done) {
@@ -192,6 +194,17 @@ void TestScript::run() {
 			const int spot = CLIP<int>(number(1), 0, GameState::kSpots - 1);
 			_vm->_state.clueAt[spot] = number(2);
 			_vm->_state.clueFound[spot] = false;
+		} else if (word[0] == "key") {
+			// Shift goes "down" or "up". The others are pressed.
+			if (word[1] == "shift")
+				_vm->_shiftHeld = word[2] == "down";
+			else
+				_vm->_launcher.keys[word[1] == "enter" ? 2 : 1] = true;
+		} else if (word[0] == "launcher") {
+			const auto &game = _vm->_launcher;
+			const Actor *a = _vm->_actors;
+			debug("TEST launcher: %d %d %d, winner %d, stage %d, at %u: rows %d %d %d, tube %d %d", game.points[0], game.points[1], game.points[2], game.winner,
+			      _vm->_state.gameRoomStage, _vm->_now, a[game.targets].x, a[game.targets + 4].x, a[game.targets + 8].x, a[game.tubes].p[0], a[game.tubes].p[7]);
 		} else if (word[0] == "desk") {
 			// Which picture, and all 25 tiles
 			_vm->_state.pictureNumber = number(1);

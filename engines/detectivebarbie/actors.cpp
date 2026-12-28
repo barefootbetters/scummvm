@@ -212,6 +212,10 @@ void DetectiveBarbieEngine::drawActors(bool inGlass) {
 	}
 	for (int i : order) {
 		Actor &a = _actors[i];
+		if (!a.text.empty()) {
+			_text.draw(_screen, kFontClue, a.text, a.x, a.y, 189, 89, 42);
+			continue;
+		}
 		Blit blit;
 		const byte *frame = a.frame(blit.mirror);
 		if (!frame)

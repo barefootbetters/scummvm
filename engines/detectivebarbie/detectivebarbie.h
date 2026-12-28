@@ -173,6 +173,7 @@ private:
 	void enterHoneymoonSuite();
 	void enterKitchen(int entrance);
 	void enterLanding(int entrance);
+	void enterLauncher();
 	void enterLibrary(int entrance);
 	void enterLighthouse(int entrance);
 	void enterLighthouseInside();
@@ -330,6 +331,21 @@ private:
 	void actGameRoomDoor(Actor &me);
 	void actGearWheel(Actor &me);
 
+	// Launcher game
+	void actLauncherBarbie(Actor &me);
+	void actLauncher(Actor &me);
+	void actLauncherTube(Actor &me);
+	void actLauncherBall(Actor &me);
+	void actLauncherWave(Actor &me);
+	void actLauncherTarget(Actor &me);
+	void actLauncherBelts(Actor &me);
+	void actLauncherScore(Actor &me);
+	void actLauncherWinner(Actor &me);
+	void actLauncherHelp(Actor &me);
+	void actLauncherHarry(Actor &me);
+	void hitLauncherTarget(Actor &target);
+	bool isLauncherAimed(int launcher, int x, int &y) const;
+
 	// Landing
 	void actLandingLiftDoor(Actor &me);
 	void actLandingLiftCar(Actor &me);
@@ -413,6 +429,7 @@ private:
 	Common::Point _mouse;
 	bool _clicked = false;
 	bool _buttonDown = false;
+	bool _shiftHeld = false;
 	Common::Array<uint16> _keys;
 	int _toolInHand = -1;          ///< What the pointer is
 	int _clicks = 0;               ///< How many there have been without a tool
@@ -440,6 +457,17 @@ private:
 	bool _controlsOff = false;     ///< While people talk
 	int _flash = 0;                ///< Frames of camera flash left
 	int _wipe = 0;                 ///< The next of the seven wipes between rooms
+
+	/** The launcher game. Left to right: Barbie, a second player, and Harry. */
+	struct LauncherGame {
+		int launchers = 0, tubes = 0, balls = 0, targets = 0; ///< The first of each in _actors
+		int points[3] = {};
+		int winner = 0;            ///< From 1
+		bool started = false;      ///< Someone has shot
+		bool keys[3] = {};         ///< Pressed since the last shot
+		Common::Point shots[3];    ///< Where a ball is just now. 0 is nowhere
+	};
+	LauncherGame _launcher;
 
 	int _globeAt = 0;              ///< How many turns were right
 	int _tuneAt = -1;              ///< How many notes were right, or -1 while the piano is locked

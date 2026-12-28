@@ -89,6 +89,9 @@ static const FlatRoom kRooms[] = {
 		{ kRight, 7, kRightEdge, false, kRight, 7, 0, 0, 609, -1 },
 		{ kLeft, 16, kLeftEdge, false, kLeft, -7, 0, 0, 206, -1 }
 	} },
+	{ kPlaceLauncher, 172, 330, 10, 294, kFront, kFront, {
+		{ kLeft, 16, kLeftEdge, false, kLeft, -10, 0, 0, -40, -1 }
+	} },
 	// Its arrows aren't at the edges
 	{ kPlaceLighthouse, 277, 275, 50, 131, kFront, kFront, {
 		{ kLeft, 16, 0, false, kFrontLeft, -5, 1, 1, 51, -1 },

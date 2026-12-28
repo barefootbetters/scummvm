@@ -62,6 +62,8 @@ static const char *const kBeckyTalk[] = {
 	"d2x734", "bd2x735", "d2x736", "bd2x737", "d2x738", "bd2x739", "d2x740", "bd2x741"
 };
 
+static const char *const kHarryScores[] = { "bd2x769", "bd2x770", "bd2x771", "bd2x772", "bd2x773" };
+
 static const struct {
 	const char *const *files;
 	int count;
@@ -83,7 +85,8 @@ static const struct {
 	{ kGlobe, ARRAYSIZE(kGlobe) },
 	{ kBeckyHello, ARRAYSIZE(kBeckyHello) },
 	{ kBeckyReply, ARRAYSIZE(kBeckyReply) },
-	{ kBeckyTalk, ARRAYSIZE(kBeckyTalk) }
+	{ kBeckyTalk, ARRAYSIZE(kBeckyTalk) },
+	{ kHarryScores, ARRAYSIZE(kHarryScores) }
 };
 
 Lines::Lines(Sound &sound, Common::RandomSource &random) : _sound(sound), _random(random) {
@@ -98,7 +101,9 @@ Lines::Line Lines::take(LineList list) {
 }
 
 void Lines::say(LineList list) {
-	_queue.push_back(take(list));
+	enum { kMostWaiting = 20 };
+	if (_queue.size() < kMostWaiting)
+		_queue.push_back(take(list));
 }
 
 void Lines::say(LineList list, int line) {

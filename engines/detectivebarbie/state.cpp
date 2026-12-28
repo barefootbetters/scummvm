@@ -306,6 +306,27 @@ void GameState::advance(Common::RandomSource &random, int place) {
 	}
 }
 
+void GameState::winChase(int room) {
+	const int chase = room == 3 ? kChaseGliders : room == 22 ? kChaseBeach : kChaseBoats;
+	wonChase = (step == 2 || step == 7) && storyPlace() == chase;
+	if (wonChase) {
+		step++;
+		memset(hints, 0, sizeof(hints));
+	}
+}
+
+// Some places can't be seen from everywhere, and the same view twice in a row shows nothing new
+void GameState::lookOut(int room) {
+	enum { kFromSpyglass = 24, kFromAttic = 25, kFromBalloon = 26 };
+	const bool again = room == lastLookout;
+	lastLookout = room;
+	if (step != 5 || again)
+		return;
+	const int place = places[6];
+	if (room == kFromAttic ? place == 8 || place >= 10 : room == kFromBalloon ? place != 8 : room == kFromSpyglass)
+		step = 6;
+}
+
 // Finding a clue again moves it to the end of the list. The clues to a chase end step 6.
 void GameState::addClue(int clue) {
 	enum { kBeachKey = 3, kSailboat = 19, kGliderClue = 30 };

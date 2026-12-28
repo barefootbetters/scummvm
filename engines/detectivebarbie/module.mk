@@ -28,6 +28,7 @@ MODULE_OBJS = \
 	rooms/honeymoon.o \
 	rooms/kitchen.o \
 	rooms/landing.o \
+	rooms/launcher.o \
 	rooms/library.o \
 	rooms/lighthouse.o \
 	rooms/lobby.o \

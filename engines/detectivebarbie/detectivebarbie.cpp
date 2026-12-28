@@ -268,6 +268,9 @@ void DetectiveBarbieEngine::enterRoom(int place, int entrance) {
 	case kPlaceLighthouse:
 		enterLighthouse(entrance);
 		break;
+	case kPlaceLauncher:
+		enterLauncher();
+		break;
 	case kPlaceLighthouseInside:
 		enterLighthouseInside();
 		break;
@@ -287,7 +290,6 @@ void DetectiveBarbieEngine::enterRoom(int place, int entrance) {
 		} kAfter[] = {
 			{ kPlaceHangGlider, kPlaceBeach, 3 },
 			{ kPlaceGondola, kPlaceLighthouse, 2 },
-			{ kPlaceLauncher, kPlaceGameRoom, 0 },
 			{ kPlaceBeachRacers, kPlaceBeach, 4 },
 			{ kPlaceBoats, kPlaceBoathouse, 1 },
 			{ kPlaceSpyglass, kPlaceLighthouseInside, 0 },
@@ -295,6 +297,10 @@ void DetectiveBarbieEngine::enterRoom(int place, int entrance) {
 			{ kPlaceBalloon, kPlaceBoathouse, 2 }
 		};
 		debug("Place %d isn't in the engine yet", place);
+		if (place == kPlaceHangGlider || place == kPlaceBeachRacers || place == kPlaceBoats)
+			_state.winChase(place);
+		else if (place == kPlaceSpyglass || place == kPlaceAtticWindow || place == kPlaceBalloon)
+			_state.lookOut(place);
 		_nextPlace = kPlaceLobby;
 		_nextEntrance = 0;
 		for (const auto &after : kAfter) {
@@ -333,7 +339,17 @@ void DetectiveBarbieEngine::handleEvents() {
 		case Common::EVENT_LBUTTONUP:
 			_buttonDown = false;
 			break;
+		case Common::EVENT_KEYUP:
+			if (event.kbd.keycode == Common::KEYCODE_LSHIFT || event.kbd.keycode == Common::KEYCODE_RSHIFT)
+				_shiftHeld = false;
+			break;
 		case Common::EVENT_KEYDOWN:
+			if (event.kbd.keycode == Common::KEYCODE_LSHIFT || event.kbd.keycode == Common::KEYCODE_RSHIFT)
+				_shiftHeld = true;
+			else if (event.kbd.ascii == ' ')
+				_launcher.keys[1] = true;
+			else if (event.kbd.ascii == '\r')
+				_launcher.keys[2] = true;
 			if (_flatScreens && !event.kbd.hasFlags(Common::KBD_CTRL | Common::KBD_ALT | Common::KBD_META))
 				_keys.push_back(event.kbd.ascii);
 			break;

@@ -22,7 +22,7 @@
 #ifndef DETECTIVEBARBIE_ACTORS_H
 #define DETECTIVEBARBIE_ACTORS_H
 
-#include "common/scummsys.h"
+#include "common/str.h"
 
 namespace DetectiveBarbie {
 
@@ -50,7 +50,8 @@ enum DrawOrder {
 enum Message {
 	kNoMessage = 0,
 	kClicked = 1,
-	kClickedWithTool = 6
+	kClickedWithTool = 6,
+	kShoot = 7                 ///< To a launcher, from whoever plays by themselves
 };
 
 /** The eight ways to face, clockwise from away. */
@@ -105,6 +106,7 @@ struct Actor {
 	bool noDepth = false;          ///< Nothing in the room hides it
 	int alpha = 255;
 	bool ghost = false;            ///< The magnifying glass sees through it
+	Common::String text;           ///< Drawn in place of a picture
 	int p[10] = {};                ///< Its own variables
 
 	bool active() const { return routine[0] != nullptr; }
@@ -121,6 +123,14 @@ struct Actor {
 #define ACTOR_WAIT(ms) \
 	do { \
 		me.wake = _now + (ms); \
+		me.line[me.depth] = __LINE__; \
+		return; \
+		case __LINE__:; \
+	} while (0)
+/** The same from when it should have gone on, so that slow frames don't slow it down. */
+#define ACTOR_WAIT_STEADY(ms) \
+	do { \
+		me.wake = (me.wake + (ms) > _now ? me.wake : _now) + (ms); \
 		me.line[me.depth] = __LINE__; \
 		return; \
 		case __LINE__:; \
