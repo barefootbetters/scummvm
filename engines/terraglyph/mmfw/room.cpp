@@ -1175,10 +1175,21 @@ bool MmfwRoom::load(const MmfwScripts &sc, int room, int scene, Common::String &
 					continue;
 				}
 				pl.name = sc.getObject(anim).name;
-				if (t.tag == 8)
+				if (t.tag == 8) {
 					pl.clicks = u16At(p, 6); // its click labels, from 2 (0x431CF0)
-				else
+					// One its animation lacks still takes its turn, as in the
+					// game, and the click shows nothing (WP-170).
+					const Common::Array<int16> &labels = pl.player->getAnimation().getLabels();
+					for (uint n = 2; n < pl.clicks + 2; n++) {
+						if (Common::find(labels.begin(), labels.end(), (int16)n) == labels.end()) {
+							warning("MMFW: %s, object %d %s, record %u: clickable %d has %u click labels, but its %s has no label %u", _name.c_str(), list,
+							        sc.getObject(list).name.c_str(), k, pl.id, pl.clicks, pl.name.c_str(), n);
+							break;
+						}
+					}
+				} else {
 					pl.cursor = (uint32)s32At(p, 10);
+				}
 				pl.player->setSilent(_silent);
 				// It starts at its first frame, as an avatar at its rest
 				// label (Inferred, WP-158: a clickable's label 1 is its rest).
@@ -1237,6 +1248,7 @@ bool MmfwRoom::load(const MmfwScripts &sc, int room, int scene, Common::String &
 		warning("MMFW: %s has no background it can draw; scene %d can't be built", _name.c_str(), scene);
 		return false;
 	}
+	checkStatementObjects();
 	readApplicationData();
 	// The room's constructor runs the refresh once (0x401CB0).
 	refreshToolbar();
@@ -1252,6 +1264,32 @@ bool MmfwRoom::load(const MmfwScripts &sc, int room, int scene, Common::String &
 	                                 _clickables.size(), _exits.size(), toolbar.c_str(), _wrongSounds.size(),
 	                                 outOfScope.empty() ? "" : "; tags not read: ", outOfScope.c_str());
 	return true;
+}
+
+void MmfwRoom::checkStatementObjects() const {
+	for (const MmfwTagged &t : _records) {
+		const int pool = t.tag == 19 || t.tag == 20 ? _scripts->resolveObject(t.value) : -1;
+		if (pool < 0 || _scripts->getTypeSize(_scripts->getObject(pool).type) != 4)
+			continue;
+		for (uint k = 0; k < _scripts->getObject(pool).records; k++) {
+			const int st = _scripts->resolveObject(s32At(_scripts->getRecord(pool, k), 0));
+			Common::Array<MmfwTagged> conditions;
+			if (st < 0 || !readTagged(*_scripts, st, conditions))
+				continue;
+			for (const MmfwTagged &c : conditions) {
+				if (c.tag != 3)
+					continue;
+				bool placed = false;
+				for (const Still &s : _stills)
+					placed = placed || s.id == c.value;
+				for (const Placed &p : _animations)
+					placed = placed || p.id == c.value;
+				if (!placed)
+					warning("MMFW: %s, logic statement %d %s waits for a click on ID %d, which is neither a picture nor an animation of the room; it can't hold",
+					        _name.c_str(), st, _scripts->getObject(st).name.c_str(), c.value);
+			}
+		}
+	}
 }
 
 Common::String MmfwRoom::chooseEntrance(int previous, int32 &sequence) {

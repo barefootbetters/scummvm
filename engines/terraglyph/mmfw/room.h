@@ -475,6 +475,12 @@ private:
 	Common::String hashScreen() const;
 	void tickMouth(Avatar &a, uint32 place);
 	void buildRegions();
+	/**
+	 * Warn of each logic statement of the pools (tags 19 and 20) whose tag 3
+	 * (0x437550), the picture or animation clicked, is an ID the room doesn't
+	 * place, naming it (WP-170). It never holds, as in the game.
+	 */
+	void checkStatementObjects() const;
 	Common::String chooseEntrance(int previous, int32 &sequence);
 	bool spritesBounds(const MmfwAnimPlayer &player, const Common::Point &origin, Common::Rect &out) const;
 	bool spriteHit(const MmfwAnimPlayer &player, const Common::Point &origin, const Common::Point &p) const;
