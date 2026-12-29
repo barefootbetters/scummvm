@@ -395,8 +395,8 @@ bool TerraglyphEngine::isSceneBuilt(int scene) {
 }
 
 bool TerraglyphEngine::isGenericSceneBuilt(int scene) {
-	return scene == kSceneSouvenirShop || scene == kScenePyramidCenter || scene == kSceneServantsChamber || scene == kSceneTown ||
-	       scene == kScenePizzeria;
+	return scene == kSceneSouvenirShop || scene == kScenePyramidCenter || scene == kScenePyramidEntrance || scene == kSceneServantsChamber ||
+	       scene == kSceneTown || scene == kScenePizzeria;
 }
 
 bool TerraglyphEngine::playResource(uint32 resource, Audio::SoundHandle &handle) {
@@ -1678,6 +1678,10 @@ Common::Error TerraglyphEngine::runGen2() {
 		// WP-169's lines so they stay as they were.
 		if (debugChannelSet(3, kDebugGraphics))
 			runPyramidCenterCheck();
+		// The Pyramid Entrance's pass (WP-171), after WP-170's lines so they
+		// stay as they were.
+		if (debugChannelSet(3, kDebugGraphics))
+			runPyramidEntranceCheck();
 		debugC(3, kDebugScript, "self-test done");
 		// The self-test ends here, before the window's loop. An error return
 		// would open a dialog, which hangs a headless run, so stop cleanly.
@@ -2303,7 +2307,9 @@ int TerraglyphEngine::findGenericRoom(int scene, Common::String &why) const {
 	// startup pool may give the scarab. Scene 13's (0x403A67) reads flag 86,
 	// the flashlight taken: set, 0x0C, the Souvenir shop without Joseph;
 	// clear, 0x08, with. Scene 14's (0x402AD1) reads no flag: 0x10, the
-	// Pyramid Center (WP-170).
+	// Pyramid Center (WP-170). Scene 15's (0x403B5A) reads none either: 0x14,
+	// the Pyramid Entrance, whose own class (0x4557A0) differs only in what a
+	// snack does, MmfwRoom::clickSnack()'s (WP-171).
 	static const struct {
 		int scene;
 		int flag;       // -1: none
@@ -2314,7 +2320,8 @@ int TerraglyphEngine::findGenericRoom(int scene, Common::String &why) const {
 		{ kSceneTown, -1, { -1, -1 }, 0x04, 0x04 },
 		{ kScenePizzeria, -1, { 0, 1 }, 0x48, 0x44 },
 		{ kSceneSouvenirShop, 86, { -1, -1 }, 0x08, 0x0C },
-		{ kScenePyramidCenter, -1, { -1, -1 }, 0x10, 0x10 }
+		{ kScenePyramidCenter, -1, { -1, -1 }, 0x10, 0x10 },
+		{ kScenePyramidEntrance, -1, { -1, -1 }, 0x14, 0x14 }
 	};
 	const int root = _scripts ? _scripts->getRoot() : -1;
 	if (root < 0 || _scripts->getTypeName(_scripts->getObject(root).type) != "MummyApplication") {
@@ -2392,8 +2399,10 @@ void TerraglyphEngine::runRoomScene() {
 	// WP-170: scene 14, the Pyramid Center, the Game Center's exit, and scene
 	// 13, the Souvenir shop, its room by flag 86. The flashlight's sequence
 	// sets the flag and ends with op 9 to 13 from 13, so the shop closes and
-	// opens again, its other room. 14's exit to 15, which isn't built, leaves
-	// the same way.
+	// opens again, its other room.
+	//
+	// WP-171: scene 15, the Pyramid Entrance, 14's exit. Its exit to 16, which
+	// isn't built, leaves the same way once the doorway's snacks are eaten.
 	//
 	// The room's clock stops while the engine is paused, as the mixer does:
 	// a film's picture must keep with its sound.
@@ -5017,13 +5026,12 @@ void TerraglyphEngine::runPyramidCenterCheck() {
 	// first timeout's line. Out and in again. The flashlight with an item in
 	// hand, a wrong item's line; then 317, film 18, and the shop from itself,
 	// without Joseph, 307 giving item 4 once. Out, in and out; the Game
-	// Center's entrance from 14; the exit to 15, then the main menu. The save
+	// Center's entrance from 14; the exit to 15. The save
 	// is read back and every player made is deleted; the save folder must
 	// start empty.
 	const int32 kSeed = 170;
 	const int32 kFlashlight = 4, kCounter = 10, kJoseph = 9, kNapkinItem = 5, kFlashlightItem = 4;
 	const uint kFlagGone = 86, kFlagGive = 40, kFlagJoseph = 76;
-	const int kScenePyramidEntrance = 15;
 	const uint32 kLevel = 2; // Spooktacular, as Jeff's launch
 	uint failed = 0, clicks = 0;
 	const auto expect = [&failed](bool ok, const Common::String &what) {
@@ -5491,8 +5499,8 @@ void TerraglyphEngine::runPyramidCenterCheck() {
 	}
 
 	// 8. The Game Center's entrance from 14, 57 to 59; its exit to 14 again,
-	// 73; 118; the exit to 15, 128 the first time (flag 22), then the main
-	// menu, as 15 isn't built.
+	// 73; 118; the exit to 15, 128 the first time (flag 22), which WP-171
+	// builds.
 	{
 		MmfwRoom center(*this, _gameState);
 		if (open(center, kSceneGameCenter, kScenePyramidCenter, "the Game Center after 14")) {
@@ -5505,10 +5513,10 @@ void TerraglyphEngine::runPyramidCenterCheck() {
 		if (open(room, kScenePyramidCenter, kSceneGameCenter, "the Pyramid Center after 12")) {
 			entrance(room, 118, 118, "the Pyramid Center after 12");
 			leave(room, kScenePyramidEntrance, 128, 128, "the exit to 15");
-			debugC(3, kDebugGraphics, "pyramid center pass: scene %d isn't built, so the main menu would come back, %s signed in; the mark for %d is %u",
+			debugC(3, kDebugGraphics, "pyramid center pass: scene %d is built (WP-171), so the Pyramid Entrance would open, %s signed in; the mark for %d is %u",
 			       kScenePyramidEntrance, _playerName.c_str(), kScenePyramidCenter, _gameState.marks[kScenePyramidCenter]);
-			expect(_gameState.flags[22] == 1 && !isSceneBuilt(kScenePyramidEntrance) && _playerSlot >= 0 && !_playerName.empty(),
-			       "flag 22 isn't set, scene 15 is built, or nobody is signed in");
+			expect(_gameState.flags[22] == 1 && isSceneBuilt(kScenePyramidEntrance) && _playerSlot >= 0 && !_playerName.empty(),
+			       "flag 22 isn't set, scene 15 isn't built, or nobody is signed in");
 		}
 	}
 	expect(mouthsRight, "a line didn't show the rule's mouths");
@@ -5526,6 +5534,491 @@ void TerraglyphEngine::runPyramidCenterCheck() {
 	       Common::find(back.set.begin(), back.set.end(), (uint32)kFlashlightItem) != back.set.end() && flag(5) == 1 && flag(6) == 1 && flag(22) == 1 &&
 	       flag(23) == 1 && flag(39) == 1 && flag(kFlagGive) == 0 && flag(kFlagJoseph) == 1 && flag(kFlagGone) == 1,
 	       "the save doesn't keep the rooms' marks, items and flags");
+	finish();
+}
+
+void TerraglyphEngine::runPyramidEntranceCheck() {
+	// The Pyramid Entrance with no window (WP-171), after WP-170's pass, on a
+	// clock of its own, 10 ms a tick. A new player at Spooktacular gives
+	// Scooby the snack in the Game Center and goes through 14 to 15: 134. The
+	// gang, the sky and the bush with the draw forced over the chance, an idle
+	// line and an idle sequence; out to 14 and in again. The doorway: 169 and
+	// its two films, then 170. Four snacks, given as the console's snack_give
+	// gives them: one on Fred, a wrong item's line; one on Scooby while he
+	// eats, not taken; then Scooby and Shaggy in turn, the toolbar open until
+	// the fourth, and 171, 172 and 173 between. The doorway open: 174, the
+	// main menu; in from 16, and one of 175 to 179. A snack with none wanted.
+	// The ghost, and the Game Center at rest. Then a player at Spooky, and two
+	// at Spookier, the second with a snack eaten first, who gets Spooky's
+	// film. The save is read back and every player made is deleted; the save
+	// folder must start empty.
+	const int32 kSeed = 171;
+	const int32 kScooby = 1, kFred = 2, kShaggy = 4, kGhost = 34, kGhostLabel = 20, kScaredLabel = 244;
+	const uint kSky = 0, kBush = 1, kFlagFilm = 24, kFlagWentIn = 25;
+	const uint kWanted = MmfwRoom::kSlotPyramidSnacks;
+	uint failed = 0, clicks = 0;
+	const auto expect = [&failed](bool ok, const Common::String &what) {
+		if (!ok) {
+			debugC(3, kDebugGraphics, "pyramid entrance pass: FAIL, %s", what.c_str());
+			failed++;
+		}
+	};
+	if (!_scripts) {
+		debugC(3, kDebugGraphics, "pyramid entrance pass: FAIL, no scripts");
+		return;
+	}
+	Common::Array<Gen2Player> players;
+	listGen2Players(players);
+	if (!players.empty()) {
+		debugC(3, kDebugGraphics, "pyramid entrance pass: FAIL, the save folder already holds %u players; the pass needs an empty one", players.size());
+		return;
+	}
+	const bool wasFirst = _firstSignIn;
+	const auto finish = [&]() {
+		listGen2Players(players);
+		for (const Gen2Player &p : players) {
+			debugC(3, kDebugGraphics, "pyramid entrance pass: delete %s, slot %d", p.name.c_str(), p.slot);
+			deletePlayer(p.slot);
+		}
+		_firstSignIn = wasFirst;
+		_gameState.reset();
+		debugC(3, kDebugGraphics, "pyramid entrance pass: closed, %u clicks, %u failed", clicks, failed);
+	};
+
+	uint32 now = 0;
+	Graphics::ManagedSurface frame;
+	const auto screen = [&](const MmfwRoom &room) {
+		room.compose(frame);
+		return hashRgba(frame.rawSurface());
+	};
+	// What the room has done since the last call, logged.
+	bool mouthsRight = true;
+	Common::Array<MmfwRoom::ShownFilm> films;
+	Common::Array<Common::String> ticks, steps;
+	const auto drain = [&](MmfwRoom &room, const char *what) {
+		for (const Common::String &s : room.takeStarted())
+			debugC(3, kDebugGraphics, "pyramid entrance pass: %s: sequence %s started at %u ms", what, s.c_str(), now);
+		for (const Common::String &l : room.getSequence().takeLog()) {
+			steps.push_back(l);
+			debugC(3, kDebugGraphics, "pyramid entrance pass: %s: %s", what, l.c_str());
+		}
+		for (const MmfwRoom::SaidLine &l : room.takeSaidLines()) {
+			const bool same = !l.shown.empty() && l.probe.hasSuffix(" " + l.shown);
+			mouthsRight = mouthsRight && same;
+			debugC(3, kDebugGraphics, "pyramid entrance pass: %s: %s; shown %s, %s", what, l.probe.c_str(), l.shown.c_str(), same ? "the same" : "different");
+		}
+		for (const Common::String &t : room.takeIdleTicks()) {
+			ticks.push_back(t);
+			debugC(3, kDebugGraphics, "pyramid entrance pass: %s: %s at %u ms, screen md5 %s", what, t.c_str(), now, screen(room).c_str());
+		}
+		for (const MmfwRoom::ShownFilm &f : room.takeFilms()) {
+			films.push_back(f);
+			debugC(3, kDebugGraphics, "pyramid entrance pass: %s: %s", what, describeFilm(f).c_str());
+		}
+	};
+	// Run the clock until the room is quiet, or leaves, or its sequence
+	// reaches step @p stop (0: none): each wait with the screen's MD5.
+	const auto run = [&](MmfwRoom &room, const char *what, uint stop) {
+		const uint32 kLimit = now + 300 * 1000;
+		uint lastStep = 0xFFFFFFFF;
+		Common::String lastWait;
+		drain(room, what);
+		while ((!room.isQuiet() || room.isToolbarMoving()) && room.getMode() != MmfwRoom::kModeLeave && now < kLimit &&
+		       !(stop && room.getSequence().isRunning() && room.getSequence().getStep() >= stop)) {
+			now += 10;
+			room.update(now);
+			const MmfwSequencePlayer &s = room.getSequence();
+			const Common::String wait = s.isRunning() ? s.getWait() : Common::String();
+			if (!wait.empty() && (s.getStep() != lastStep || wait != lastWait))
+				debugC(3, kDebugGraphics, "pyramid entrance pass: %s: %s, step %u of %u waits for the %s at %u ms, screen md5 %s", what, s.getName().c_str(),
+				       s.getStep(), s.getStepCount(), wait.c_str(), now, screen(room).c_str());
+			lastStep = s.getStep();
+			lastWait = wait;
+			drain(room, what);
+		}
+	};
+	const auto settle = [&](MmfwRoom &room, const char *what) {
+		run(room, what, 0);
+		debugC(3, kDebugGraphics, "pyramid entrance pass: %s: %s at %u ms; music %s; toolbar %s; screen md5 %s", what,
+		       room.getMode() == MmfwRoom::kModeLeave ? Common::String::format("leaving for scene %d", room.getLeaveScene()).c_str() :
+		       room.isQuiet() ? "at rest" : ("FAIL, still playing: " + room.describeUnquiet()).c_str(),
+		       now, room.isMusicOn() ? "on" : "off", room.isToolbarOpen() ? "open" : "shut", screen(room).c_str());
+		expect(room.isQuiet() || room.getMode() == MmfwRoom::kModeLeave, Common::String(what) + ": the room didn't come to rest");
+	};
+	// The room of @p scene, 12, 14 or 15, after @p previous, silent.
+	const auto open = [&](MmfwRoom &room, int scene, int previous, const char *what) {
+		room.setSilent(true);
+		Common::String why = "the Game Center", summary;
+		const int object = scene == kSceneGameCenter ? findGameCenterRoom() : findGenericRoom(scene, why);
+		debugC(3, kDebugGraphics, "pyramid entrance pass: %s: scene %d, %s", what, scene, why.c_str());
+		if (object < 0 || !room.load(*_scripts, object, scene, summary)) {
+			expect(false, Common::String(what) + ": the room isn't built");
+			return false;
+		}
+		_scene = scene;
+		_previousScene = previous;
+		films.clear();
+		const Common::String chose = room.arrive(previous, now);
+		room.seedRandom(kSeed);
+		debugC(3, kDebugGraphics, "pyramid entrance pass: %s at %u ms: %s; after scene %d, %s; music %s; screen md5 %s", what, now, summary.c_str(), previous,
+		       chose.c_str(), room.isMusicOn() ? "on" : "off", screen(room).c_str());
+		if (scene == kScenePyramidEntrance)
+			expect(room.getObject() == 616 && room.getAvatarCount() == 5 && room.getClickableCount() == 2 && room.getMusic().value == 1144 && room.isMusicOn(),
+			       Common::String(what) + ": the room isn't object 616, with 5 avatars, 2 clickables and Mummy.MMA 1144");
+		return true;
+	};
+	// Click a point of the region of @p kind whose avatar ID, clickable or
+	// toolbar index, or exit scene is @p which.
+	const auto clickOn = [&](MmfwRoom &room, MmfwRoom::Region::Kind kind, int32 which, const char *what) {
+		const Common::Array<MmfwRoom::Region> &regions = room.getRegions();
+		for (uint k = 0; k < regions.size(); k++) {
+			const MmfwRoom::Region &r = regions[k];
+			if (r.kind != kind)
+				continue;
+			const int32 target = kind == MmfwRoom::Region::kAvatar ? room.getAvatar(r.index).id :
+			                     kind == MmfwRoom::Region::kClickable || kind == MmfwRoom::Region::kToolbar ? r.index : room.getRegionTarget(r);
+			Common::Point p;
+			if (target != which || !room.findPoint(k, p))
+				continue;
+			clicks++;
+			const uint32 cursor = room.getCursorAt(p);
+			const Common::String did = room.click(p, now);
+			debugC(3, kDebugGraphics, "pyramid entrance pass: click %u, %s, at (%d, %d), cursor %u, %u ms: %s", clicks, what, p.x, p.y, cursor, now, did.c_str());
+			return did;
+		}
+		expect(false, Common::String(what) + ": no region to click");
+		return Common::String();
+	};
+	// The films since the last call: Mummy_01.MMF 7, then @p second, each to
+	// its end; or none (-1).
+	const auto filmsAre = [&](int second, const char *what) {
+		if (second < 0)
+			expect(films.empty(), Common::String(what) + " played a film");
+		else
+			expect(films.size() == 2 && films[0].name.hasPrefix("Mummy_01.MMF 7 ") && filmRight(films[0]) &&
+			       films[1].name.hasPrefix(Common::String::format("Mummy_01.MMF %d ", second)) && filmRight(films[1]),
+			       Common::String::format("%s: Mummy_01.MMF 7 and %d didn't play to their ends, alone", what, second));
+		films.clear();
+	};
+	// The entrance: one of @p first to @p last, run to its end; -1 for none.
+	const auto entrance = [&](MmfwRoom &room, int32 first, int32 last, const char *what) {
+		const int32 s = room.getArrivalSequence();
+		expect(s >= first && s <= last, Common::String::format("%s: the entrance %d isn't one of %d to %d", what, s, first, last));
+		settle(room, what);
+		filmsAre(-1, what);
+	};
+	const auto playedOneOf = [](const Common::String &did, int32 first, int32 last) {
+		for (int32 s = first; s <= last; s++)
+			if (did.contains(Common::String::format("sequence %d", s)))
+				return true;
+		return false;
+	};
+	// The exit to @p scene: one of @p first to @p last, then the leave state.
+	const auto leave = [&](MmfwRoom &room, int scene, int32 first, int32 last, const char *what) {
+		expect(playedOneOf(clickOn(room, MmfwRoom::Region::kExit, scene, what), first, last),
+		       Common::String::format("%s didn't play one of %d to %d", what, first, last));
+		settle(room, what);
+		filmsAre(-1, what);
+		expect(room.getLeaveScene() == scene, Common::String::format("%s didn't leave for %d", what, scene));
+		room.close();
+		saveGen2Player();
+		if (!isSceneBuilt(scene))
+			debugC(3, kDebugGraphics, "pyramid entrance pass: scene %d isn't built, so the main menu would come back, %s signed in", scene, _playerName.c_str());
+	};
+	// The doorway while snacks are wanted: @p sequence, the films, and the
+	// room stays, op 10's snack box in the open toolbar.
+	const auto asks = [&](MmfwRoom &room, int32 sequence, int film, const char *what) {
+		expect(playedOneOf(clickOn(room, MmfwRoom::Region::kExit, kScenePyramidInterior, what), sequence, sequence),
+		       Common::String::format("%s didn't play %d", what, sequence));
+		settle(room, what);
+		filmsAre(film, what);
+		expect(room.getLeaveScene() < 0 && room.isMusicOn() && room.isToolbarOpen() && !room.isSnackCountShown(),
+		       Common::String(what) + ": the room didn't stay, with the music on and the snack box in the open toolbar");
+	};
+	const auto openToolbar = [&](MmfwRoom &room) {
+		if (room.isToolbarOpen())
+			return;
+		clickOn(room, MmfwRoom::Region::kToolbar, MmfwRoom::kIdMysteryMachine, "the Mystery Machine");
+		settle(room, "the toolbar opening");
+	};
+	const auto give = [&](MmfwRoom &room, uint count) {
+		debugC(3, kDebugGraphics, "pyramid entrance pass: snack_give %u: %s", count, room.giveSnacks(count).c_str());
+		settle(room, "the snacks given");
+	};
+	// A snack to avatar @p id: slot 0 and slot @p wanted after it, and
+	// whether the toolbar stays open.
+	const auto feed = [&](MmfwRoom &room, int32 id, uint32 snacks, uint32 wanted, bool stays, const char *what) {
+		const uint8 flag5 = _gameState.flags[5];
+		clickOn(room, MmfwRoom::Region::kToolbar, MmfwRoom::kIdSnackBox, "the snack box");
+		expect(room.getMode() == MmfwRoom::kModeSnack, Common::String(what) + ": the snack box gave no snack");
+		clickOn(room, MmfwRoom::Region::kAvatar, id, what);
+		settle(room, what);
+		debugC(3, kDebugGraphics, "pyramid entrance pass: %s: slot 0 is %u, slot %u is %u, flag 5 is %u", what, _gameState.slots[0], kWanted,
+		       _gameState.slots[kWanted], _gameState.flags[5]);
+		expect(_gameState.slots[0] == snacks && _gameState.slots[kWanted] == wanted && _gameState.flags[5] == flag5,
+		       Common::String::format("%s: slot 0 isn't %u, slot %u isn't %u, or flag 5 changed", what, snacks, kWanted, wanted));
+		expect(room.isToolbarOpen() == stays && (!stays || room.isSnackCountShown()),
+		       Common::String::format("%s: the toolbar isn't %s", what, stays ? "open, its count shown" : "shut"));
+	};
+	// Clickable @p index, the draw at the chance or above: its @p count click
+	// labels in turn, then the first.
+	const auto clickable = [&](MmfwRoom &room, uint index, int count, const char *what) {
+		for (int n = 0; n <= count; n++) {
+			const int label = 2 + n % count;
+			room.forceNextDraw(MIN<int32>(100, room.getChance() + n * 20));
+			expect(clickOn(room, MmfwRoom::Region::kClickable, index, what).hasSuffix(Common::String::format("; label %d", label)),
+			       Common::String::format("%s didn't play label %d", what, label));
+			settle(room, what);
+		}
+	};
+	// The idle timer, run until a tick's text has @p want.
+	const auto idleUntil = [&](MmfwRoom &room, const char *what, const char *want) {
+		ticks.clear();
+		const uint32 kLimit = now + 61 * 60 * 1000;
+		bool found = false;
+		while (!found && ticks.size() < 60 && now < kLimit) {
+			now += 10;
+			room.update(now);
+			drain(room, what);
+			for (const Common::String &t : ticks)
+				found = found || t.contains(want);
+		}
+		expect(found, Common::String::format("%s: no idle tick in 60 has \"%s\"", what, want));
+		settle(room, what);
+	};
+	// A new player at @p level, by Sign In's Play and the Level scene.
+	const auto newPlayer = [&](const char *name, uint32 level) {
+		_scene = _previousScene = 0;
+		changeScene(kSceneMainMenu);
+		changeScene(kSceneSignIn);
+		MmfwSignInScene signIn;
+		MmfwLevelScene levelScene;
+		Common::String sum;
+		listGen2Players(players);
+		bool made = signIn.load(*_scripts, *this, sum);
+		if (made) {
+			signIn.setPlayers(playerNames(players));
+			_firstSignIn = false;
+			for (const char *c = name; *c; c++) {
+				uint32 id;
+				if (signIn.mapCharacter(*c, id))
+					signIn.edit(id);
+			}
+			const SignInPlay r = playSignIn(signIn, players, false);
+			if (r.next >= 0)
+				changeScene(r.next);
+			made = r.created && _scene == kSceneLevel && levelScene.load(*_scripts, *this, sum);
+		}
+		if (made) {
+			made = chooseLevel(levelScene, level).fault.empty();
+			changeScene(MmfwLevelScene::kNextScene);
+		}
+		debugC(3, kDebugGraphics, "pyramid entrance pass: %s clicks level %u: scene %d, previous %d, slot %d, level %u, slot 0 is %u, slot %u is %u", _playerName.c_str(),
+		       level, _scene, _previousScene, _playerSlot, _gameState.slots[MmfwMystery::kSlotLevel], _gameState.slots[0], kWanted, _gameState.slots[kWanted]);
+		made = made && _scene == kSceneGameCenter && _playerSlot >= 0;
+		expect(made && _gameState.slots[0] == 1 && _gameState.slots[kWanted] == level + 2,
+		       Common::String::format("%s isn't a new player with 1 snack, the doorway wanting %u", name, level + 2));
+		// Its arrival, which WP-157's pass plays, is taken as done.
+		_gameState.marks[kSceneGameCenter] = 1;
+		return made;
+	};
+
+	// 1. Spooktacular. The Game Center: the snack to Scooby, which the
+	// doorway doesn't count; the exits to 14, then 15: 128 (flag 22).
+	if (!newPlayer("entrance", 2)) {
+		finish();
+		return;
+	}
+	const int slot = _playerSlot;
+	{
+		MmfwRoom center(*this, _gameState);
+		if (!open(center, kSceneGameCenter, kSceneLevel, "the Game Center")) {
+			finish();
+			return;
+		}
+		settle(center, "the Game Center");
+		openToolbar(center);
+		clickOn(center, MmfwRoom::Region::kToolbar, MmfwRoom::kIdSnackBox, "the snack box");
+		clickOn(center, MmfwRoom::Region::kAvatar, kScooby, "a snack on Scooby in the Game Center");
+		settle(center, "a snack on Scooby in the Game Center");
+		expect(_gameState.slots[0] == 0 && _gameState.slots[kWanted] == 4 && _gameState.flags[5] == 1 && !center.isToolbarOpen(),
+		       "the Game Center's snack isn't slot 0 less one and flag 5, the doorway's 4 as they were");
+		leave(center, kScenePyramidCenter, 72, 72, "the Game Center's exit to 14");
+	}
+	{
+		MmfwRoom room(*this, _gameState);
+		if (open(room, kScenePyramidCenter, kSceneGameCenter, "the Pyramid Center")) {
+			entrance(room, 117, 117, "the Pyramid Center");
+			leave(room, kScenePyramidEntrance, 128, 128, "the Pyramid Center's exit to 15");
+			expect(_gameState.flags[22] == 1 && isSceneBuilt(kScenePyramidEntrance), "flag 22 isn't set, or scene 15 isn't built");
+		}
+	}
+
+	// 2. 15 after 14: 134, the first arrival; the gang, the sky and the bush;
+	// the idle timer; the exit to 14.
+	{
+		MmfwRoom room(*this, _gameState);
+		if (!open(room, kScenePyramidEntrance, kScenePyramidCenter, "the Pyramid Entrance")) {
+			finish();
+			return;
+		}
+		entrance(room, 134, 134, "the first arrival");
+		for (uint a = 0; a < room.getAvatarCount(); a++) {
+			const Common::String who = room.getAvatar(a).name;
+			const Common::String answer = clickOn(room, MmfwRoom::Region::kAvatar, room.getAvatar(a).id, who.c_str());
+			expect((answer.contains(" says ") || answer.contains("fidgets")) && !answer.contains("sequence"), who + " didn't answer");
+			settle(room, who.c_str());
+		}
+		clickable(room, kSky, 2, "the sky");
+		clickable(room, kBush, 3, "the bush");
+		idleUntil(room, "the idle timer, a line", " says ");
+		idleUntil(room, "the idle timer, a sequence", ": sequence ");
+		leave(room, kScenePyramidCenter, 181, 182, "the exit to 14");
+	}
+	{
+		MmfwRoom room(*this, _gameState);
+		if (open(room, kScenePyramidCenter, kScenePyramidEntrance, "the Pyramid Center after 15")) {
+			entrance(room, 122, 122, "the Pyramid Center after 15");
+			leave(room, kScenePyramidEntrance, 129, 133, "the Pyramid Center's exit to 15 again");
+		}
+	}
+
+	// 3. The doorway, 4 snacks wanted: 169, then 170. No snack; then 4 given.
+	{
+		MmfwRoom room(*this, _gameState);
+		if (open(room, kScenePyramidEntrance, kScenePyramidCenter, "the Pyramid Entrance again")) {
+			entrance(room, 135, 135, "the Pyramid Entrance again");
+			asks(room, 169, 9, "the doorway, 4 wanted");
+			expect(_gameState.flags[kFlagFilm] == 1, "169 didn't set flag 24");
+			asks(room, 170, -1, "the doorway again, 4 wanted");
+			expect(clickOn(room, MmfwRoom::Region::kToolbar, MmfwRoom::kIdSnackBox, "the snack box, empty").contains("slot 0 is 0: line"),
+			       "the snack box with no snack isn't Scrappy's line");
+			settle(room, "the snack box, empty");
+			give(room, 4);
+			expect(_gameState.slots[0] == 4 && room.isToolbarOpen() && room.isSnackCountShown() && room.getSnackCount() == 4, "snack_give didn't show 4 snacks");
+			clickOn(room, MmfwRoom::Region::kToolbar, MmfwRoom::kIdSnackBox, "the snack box");
+			expect(clickOn(room, MmfwRoom::Region::kAvatar, kFred, "a snack on Fred").contains("slot 17"), "a snack on Fred isn't a wrong item's line");
+			settle(room, "a snack on Fred");
+			expect(_gameState.slots[0] == 4 && _gameState.slots[kWanted] == 4, "Fred took a snack");
+
+			// Scooby, and at once another, while he eats: not taken.
+			clickOn(room, MmfwRoom::Region::kToolbar, MmfwRoom::kIdSnackBox, "the snack box");
+			clickOn(room, MmfwRoom::Region::kAvatar, kScooby, "the first snack, on Scooby");
+			clickOn(room, MmfwRoom::Region::kToolbar, MmfwRoom::kIdSnackBox, "the snack box at once");
+			expect(clickOn(room, MmfwRoom::Region::kAvatar, kScooby, "a snack on Scooby, eating").contains("busy"), "Scooby isn't busy as he eats");
+			settle(room, "the first snack, on Scooby");
+			debugC(3, kDebugGraphics, "pyramid entrance pass: the first snack: slot 0 is %u, slot %u is %u", _gameState.slots[0], kWanted, _gameState.slots[kWanted]);
+			expect(_gameState.slots[0] == 3 && _gameState.slots[kWanted] == 3 && room.isToolbarOpen() && room.isSnackCountShown(),
+			       "the first snack isn't one less of each, the toolbar open");
+			asks(room, 171, -1, "the doorway, 3 wanted");
+			feed(room, kShaggy, 2, 2, true, "the second snack, on Shaggy");
+			asks(room, 172, -1, "the doorway, 2 wanted");
+			feed(room, kScooby, 1, 1, true, "the third snack, on Scooby");
+			asks(room, 173, -1, "the doorway, 1 wanted");
+			feed(room, kShaggy, 0, 0, false, "the fourth snack, on Shaggy");
+
+			// 4. None wanted: 174 the first time (flag 25), for 16.
+			leave(room, kScenePyramidInterior, 174, 174, "the doorway, open");
+			expect(_gameState.flags[kFlagWentIn] == 1, "174 didn't set flag 25");
+		}
+	}
+	{
+		MmfwRoom room(*this, _gameState);
+		if (open(room, kScenePyramidEntrance, kScenePyramidInterior, "the Pyramid Entrance after 16")) {
+			entrance(room, 180, 180, "the Pyramid Entrance after 16");
+			leave(room, kScenePyramidInterior, 175, 179, "the doorway again, open");
+		}
+	}
+
+	// 5. A snack with none wanted: slot 18 stays 0 and the toolbar shuts. The
+	// bush, the draw under the chance: the ghost at label 20, the gang at 244,
+	// GSpyramidEntrance, and op 9 leaves for 12.
+	{
+		MmfwRoom room(*this, _gameState);
+		if (open(room, kScenePyramidEntrance, kScenePyramidInterior, "the Pyramid Entrance, for the ghost")) {
+			entrance(room, 180, 180, "the Pyramid Entrance, for the ghost");
+			give(room, 1);
+			feed(room, kScooby, 0, 0, false, "a snack with none wanted, on Scooby");
+			steps.clear();
+			debugC(3, kDebugGraphics, "pyramid entrance pass: the next draw forced to %d, under the chance %d", room.getChance() - 1, room.getChance());
+			room.forceNextDraw(room.getChance() - 1);
+			const Common::String did = clickOn(room, MmfwRoom::Region::kClickable, kBush, "the bush, the ghost");
+			expect(did.contains("tag 7: sequence 0") && room.getSequence().getName() == "thePyramidEntranceGhostScareSequence",
+			       "the bush under the chance didn't play sequence 0");
+			// A label shows once its frame runs: one tick.
+			now += 10;
+			room.update(now);
+			drain(room, "the ghost");
+			debugC(3, kDebugGraphics, "pyramid entrance pass: the ghost: animation %d %s, label %d; screen md5 %s", kGhost,
+			       room.isObjectShown(kGhost) ? "shown" : "hidden", room.getAnimationLabel(kGhost), screen(room).c_str());
+			expect(room.isObjectShown(kGhost) && room.getAnimationLabel(kGhost) == kGhostLabel, "the ghost isn't shown at label 20");
+			// Up to the second wait (step 15, 1,300 ms), the gang's op 2s run.
+			run(room, "the ghost", 16);
+			now += 10;
+			room.update(now);
+			drain(room, "the ghost");
+			bool allScared = room.getAvatarCount() == 5;
+			for (uint a = 0; a < room.getAvatarCount(); a++)
+				allScared = allScared && room.getAvatar(a).player->getLabel() == kScaredLabel;
+			debugC(3, kDebugGraphics, "pyramid entrance pass: the ghost at step %u: the gang %s at label %d; screen md5 %s", room.getSequence().getStep(),
+			       allScared ? "all" : "not all", kScaredLabel, screen(room).c_str());
+			expect(allScared, "the gang aren't at label 244");
+			settle(room, "the ghost");
+			bool animation = false;
+			for (const Common::String &l : steps)
+				animation = animation || l.contains("op 5, animation 392 GSpyramidEntrance");
+			expect(animation, "the ghost's sequence didn't play GSpyramidEntrance");
+			expect(room.getLeaveScene() == kSceneGameCenter && room.isMusicOn(), "the ghost's sequence didn't leave for scene 12 with the music on");
+			room.close();
+			saveGen2Player();
+		}
+	}
+	{
+		MmfwRoom center(*this, _gameState);
+		if (open(center, kSceneGameCenter, kScenePyramidEntrance, "the Game Center after the ghost")) {
+			entrance(center, -1, -1, "the Game Center after the ghost");
+			center.close();
+			saveGen2Player();
+		}
+	}
+
+	// 6. The save read back.
+	{
+		MmfwGameState back;
+		const Common::String err = readGen2Save(slot, back);
+		debugC(3, kDebugGraphics, "pyramid entrance pass: the save read back from slot %d: %s; mark 15 %u, level %u, slot 0 %u, slot %u %u, flags 5 %u, 22 %u, 24 %u, 25 %u",
+		       slot, err.empty() ? "read" : err.c_str(), back.marks[kScenePyramidEntrance], back.slots[MmfwMystery::kSlotLevel], back.slots[0], kWanted,
+		       back.slots[kWanted], back.flags[5], back.flags[22], back.flags[kFlagFilm], back.flags[kFlagWentIn]);
+		expect(err.empty() && back.marks[kScenePyramidEntrance] == 1 && back.slots[0] == 0 && back.slots[kWanted] == 0 && back.flags[5] == 1 &&
+		       back.flags[22] == 1 && back.flags[kFlagFilm] == 1 && back.flags[kFlagWentIn] == 1, "the save doesn't keep the room's mark, slots and flags");
+	}
+
+	// 7. The first click at the other levels: the film is by the snacks still
+	// wanted, so one eaten first at Spookier plays Spooky's.
+	static const struct {
+		const char *name;
+		uint32 level;
+		bool eats;
+		int32 sequence;
+		int film;
+	} kDoors[] = { { "spooky", 0, false, 167, 10 }, { "spookier", 1, false, 168, 8 }, { "eatsfirst", 1, true, 167, 10 } };
+	for (uint d = 0; d < ARRAYSIZE(kDoors); d++) {
+		if (!newPlayer(kDoors[d].name, kDoors[d].level))
+			break;
+		MmfwRoom room(*this, _gameState);
+		if (!open(room, kScenePyramidEntrance, kScenePyramidCenter, kDoors[d].name))
+			break;
+		entrance(room, 134, 134, kDoors[d].name);
+		if (kDoors[d].eats) {
+			openToolbar(room);
+			feed(room, kScooby, 0, kDoors[d].level + 1, true, "a snack before the first click, on Scooby");
+		}
+		asks(room, kDoors[d].sequence, kDoors[d].film, "the doorway's first click");
+		expect(_gameState.flags[kFlagFilm] == 1, "the first click didn't set flag 24");
+		room.close();
+		saveGen2Player();
+	}
+	expect(mouthsRight, "a line didn't show the rule's mouths");
 	finish();
 }
 
