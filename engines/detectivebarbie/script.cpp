@@ -27,6 +27,7 @@
 #include "image/bmp.h"
 #include "detectivebarbie/detectivebarbie.h"
 #include "detectivebarbie/script.h"
+#include "detectivebarbie/screens/chase.h"
 
 namespace DetectiveBarbie {
 
@@ -124,6 +125,10 @@ bool TestScript::set(const Common::String &what, int number, int value) {
 		s.hedges = number;
 	else if (what == "chase")
 		s.wonChase = number;
+	else if (what == "level")
+		s.chaseLevel = number;
+	else if (what == "winchases")
+		_winChases = number;
 	else if (what == "code" && number < ARRAYSIZE(s.globeCode))
 		s.globeCode[number] = value;
 	else if (what == "gazebo")
@@ -141,6 +146,8 @@ bool TestScript::set(const Common::String &what, int number, int value) {
 
 void TestScript::run() {
 	Actor &b = _vm->_actors[_vm->_barbie];
+	if (_vm->_chase && _winChases)
+		_vm->_chase->finish(Chase::kWon);
 	while (active() && _vm->_now >= _wait) {
 		const Common::String line = _lines[_next];
 		const Common::StringArray word = Common::StringTokenizer(line).split();
@@ -200,6 +207,25 @@ void TestScript::run() {
 				_vm->_shiftHeld = word[2] == "down";
 			else
 				_vm->_launcher.keys[word[1] == "enter" ? 2 : 1] = true;
+		} else if (word[0] == "button") {
+			_vm->_buttonDown = word[1] == "down";
+		} else if (word[0] == "rightclick") {
+			_vm->_rightClicked = true;
+		} else if (word[0] == "chase") {
+			// "follow" keeps the mouse on them, "skip" goes ahead without drawing, "won" and "lost" end it
+			Chase *chase = _vm->_chase;
+			if (!chase)
+				fail(line);
+			else if (word[1] == "follow")
+				chase->follow(number(2));
+			else if (word[1] == "skip")
+				chase->skip(number(2));
+			else if (word[1] == "won" || word[1] == "lost")
+				chase->finish(word[1] == "won" ? Chase::kWon : Chase::kLost);
+			else
+				debug("TEST chase: %s", chase->describe().c_str());
+			_next++;
+			return;
 		} else if (word[0] == "launcher") {
 			const auto &game = _vm->_launcher;
 			const Actor *a = _vm->_actors;
@@ -263,9 +289,9 @@ void TestScript::run() {
 					out += Common::String::format(" %d:%d%s", i, s.clueAt[i], s.clueFound[i] ? "f" : "");
 			}
 			debug("TEST state %s", out.c_str());
-			debug("TEST more: scene %d new %d portrait %d%d%d%d door %d becky %d piano %d balloon %d chase %d talks %d %d %d last %d tune at %d path %d",
+			debug("TEST more: scene %d new %d portrait %d%d%d%d door %d becky %d piano %d balloon %d chase %d level %d talks %d %d %d last %d tune at %d path %d",
 				s.scene, s.newGame, s.portraitPieces[0], s.portraitPieces[1], s.portraitPieces[2], s.portraitPieces[3], s.secretDoor, s.beckyTalked, s.pianoSolved,
-				s.balloon, s.wonChase, s.talks[0], s.talks[1], s.talks[2], s.lastSuspect, _vm->_tuneAt, _vm->_mazePath);
+				s.balloon, s.wonChase, s.chaseLevel, s.talks[0], s.talks[1], s.talks[2], s.lastSuspect, _vm->_tuneAt, _vm->_mazePath);
 		} else if (word[0] == "shuffles") {
 			if (!checkShuffles(number(1)))
 				fail(line);

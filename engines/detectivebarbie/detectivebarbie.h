@@ -121,7 +121,12 @@ struct EntranceSpot {
 	int x, y, z, frame;
 };
 
+class Chase;
+
 class DetectiveBarbieEngine : public Engine {
+	friend class Chase;
+	friend class Race;
+	friend class Glider;
 	friend class Console;
 	friend class FlatScreen;
 	friend class SignIn;
@@ -157,6 +162,7 @@ private:
 	Common::Error sync(Common::Serializer &s);
 	void enterRoom(int place, int entrance);
 	void leaveTo(int place, int entrance);
+	void enterChase(int place);
 	void roomLoop();
 	void wipe(bool in);
 	void dimEdges();
@@ -428,6 +434,7 @@ private:
 	// Input
 	Common::Point _mouse;
 	bool _clicked = false;
+	bool _rightClicked = false;    ///< Ends practice
 	bool _buttonDown = false;
 	bool _shiftHeld = false;
 	Common::Array<uint16> _keys;
@@ -481,6 +488,7 @@ private:
 	Common::String _sceneSpeech;
 	int _sceneLength = 0;
 
+	Chase *_chase = nullptr;       ///< The one going on
 	TestScript *_script = nullptr;
 };
 

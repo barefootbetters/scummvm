@@ -30,7 +30,7 @@
 
 namespace DetectiveBarbie {
 
-int Sound::play(Audio::Mixer::SoundType type, Audio::SoundHandle &handle, const char *name, bool loop) {
+int Sound::play(Audio::Mixer::SoundType type, Audio::SoundHandle &handle, const char *name, bool loop, int volume) {
 	Common::SeekableReadStream *file;
 	if (Common::String(name).hasSuffixIgnoreCase(".wpk")) {
 		Bytes packed;
@@ -42,10 +42,10 @@ int Sound::play(Audio::Mixer::SoundType type, Audio::SoundHandle &handle, const 
 			error("Can't open %s", name);
 		file = f;
 	}
-	return start(type, handle, file, name, loop);
+	return start(type, handle, file, name, loop, volume);
 }
 
-int Sound::start(Audio::Mixer::SoundType type, Audio::SoundHandle &handle, Common::SeekableReadStream *file, const char *name, bool loop) {
+int Sound::start(Audio::Mixer::SoundType type, Audio::SoundHandle &handle, Common::SeekableReadStream *file, const char *name, bool loop, int volume) {
 	g_system->getMixer()->stopHandle(handle);
 	Audio::SeekableAudioStream *wav = file ? Audio::makeWAVStream(file, DisposeAfterUse::YES) : nullptr;
 	if (!wav) {
@@ -56,7 +56,7 @@ int Sound::start(Audio::Mixer::SoundType type, Audio::SoundHandle &handle, Commo
 	Audio::AudioStream *stream = wav;
 	if (loop)
 		stream = Audio::makeLoopingAudioStream(wav, 0);
-	g_system->getMixer()->playStream(type, &handle, stream);
+	g_system->getMixer()->playStream(type, &handle, stream, -1, (byte)(Audio::Mixer::kMaxChannelVolume * pow(10.0, volume / 2000.0)));
 	return length;
 }
 
@@ -64,10 +64,18 @@ void Sound::playMusic(const char *name) {
 	play(Audio::Mixer::kMusicSoundType, _music, name, true);
 }
 
-int Sound::playEffect(const char *name) {
-	const int length = play(Audio::Mixer::kSFXSoundType, _effects[_nextEffect], name, false);
+int Sound::playEffect(const char *name, int volume) {
+	const int length = play(Audio::Mixer::kSFXSoundType, _effects[_nextEffect], name, false, volume);
 	_nextEffect = (_nextEffect + 1) % ARRAYSIZE(_effects);
 	return length;
+}
+
+void Sound::playLoop(int slot, const char *name, int volume) {
+	play(Audio::Mixer::kSFXSoundType, _loops[slot], name, true, volume);
+}
+
+void Sound::stopLoop(int slot) {
+	g_system->getMixer()->stopHandle(_loops[slot]);
 }
 
 void Sound::playAmbience(const char *name) {
@@ -101,6 +109,8 @@ void Sound::stopAll() {
 	g_system->getMixer()->stopHandle(_speech);
 	for (auto &effect : _effects)
 		g_system->getMixer()->stopHandle(effect);
+	for (auto &loop : _loops)
+		g_system->getMixer()->stopHandle(loop);
 }
 
 } // End of namespace DetectiveBarbie

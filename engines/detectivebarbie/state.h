@@ -79,7 +79,9 @@ public:
 	/** Moves the story on, and hides the clues for a new step. Call it between places. */
 	void advance(Common::RandomSource &random, int place);
 	/** When a chase has been won. The room is the chase's. Only the one the story is about counts. */
-	void winChase(int room);
+	/** Whether the room is where someone runs away just now. */
+	bool isChaseOn(int room) const;
+	void endChase(Common::RandomSource &random, int room, bool won);
 	/** When she has looked out from high up. She may see where to go next. */
 	void lookOut(int room);
 	void sync(Common::Serializer &s);
@@ -136,6 +138,8 @@ public:
 	int balloon;                  ///< 0 hangs, 1 on its way down, 2 ready
 	byte hedges;                  ///< In the maze. Bit n is on when hedge n is closed
 	bool wonChase;                ///< Its prize is waiting
+	enum { kHardestChase = 3, kPracticeChase = 2 };
+	int chaseLevel;               ///< One less each time she loses, down to 0
 	int gameRoomStage;            ///< How far the game room's story is. 3 is done
 
 	/** The front desk's puzzle. The gap can be anywhere. */

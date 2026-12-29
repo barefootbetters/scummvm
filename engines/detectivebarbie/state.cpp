@@ -66,6 +66,7 @@ void GameState::reset(Common::RandomSource &random) {
 	pianoSolved = false;
 	balloon = 0;
 	wonChase = false;
+	chaseLevel = kHardestChase;
 	gameRoomStage = 0;
 	for (byte &note : pianoTune)
 		note = random.getRandomNumber(2);
@@ -306,13 +307,25 @@ void GameState::advance(Common::RandomSource &random, int place) {
 	}
 }
 
-void GameState::winChase(int room) {
+bool GameState::isChaseOn(int room) const {
 	const int chase = room == 3 ? kChaseGliders : room == 22 ? kChaseBeach : kChaseBoats;
-	wonChase = (step == 2 || step == 7) && storyPlace() == chase;
-	if (wonChase) {
+	return (step == 2 || step == 7) && storyPlace() == chase;
+}
+
+// Whoever got away is at one of the other two next, and goes a little slower
+void GameState::endChase(Common::RandomSource &random, int room, bool won) {
+	wonChase = won;
+	if (won) {
+		chaseLevel = kHardestChase;
 		step++;
 		memset(hints, 0, sizeof(hints));
+		return;
 	}
+	if (chaseLevel)
+		chaseLevel--;
+	const int was = places[step];
+	places[step] = kChaseBeach + (was - kChaseBeach + 1 + random.getRandomNumber(1)) % 3;
+	setHints(places[step], room);
 }
 
 // Some places can't be seen from everywhere, and the same view twice in a row shows nothing new
@@ -560,9 +573,14 @@ void GameState::sync(Common::Serializer &s) {
 		memset(globeCode, 0, sizeof(globeCode));
 		gazeboOpen = false;
 	}
+	if (s.getVersion() >= 4)
+		s.syncAsByte(chaseLevel);
+	else
+		chaseLevel = kHardestChase;
 	if (s.isLoading()) {
 		// A damaged file mustn't point outside the lists
 		step = MIN<int>(step, kLastStep);
+		chaseLevel = MIN<int>(chaseLevel, kHardestChase);
 		pictureNumber = CLIP<int>(pictureNumber, 0, ARRAYSIZE(kPictures) - 1);
 		for (byte &way : globeCode)
 			way &= 3;

@@ -22,6 +22,7 @@
 #include "common/config-manager.h"
 #include "common/events.h"
 #include "common/file.h"
+#include "common/ptr.h"
 #include "common/system.h"
 #include "engines/util.h"
 #include "graphics/managed_surface.h"
@@ -29,6 +30,7 @@
 #include "graphics/scaler.h"
 #include "detectivebarbie/console.h"
 #include "detectivebarbie/detectivebarbie.h"
+#include "detectivebarbie/screens/chase.h"
 #include "detectivebarbie/screens/screen.h"
 
 namespace DetectiveBarbie {
@@ -145,7 +147,7 @@ bool DetectiveBarbieEngine::canSaveGameStateCurrently(Common::U32String *msg) {
 }
 
 Common::Error DetectiveBarbieEngine::sync(Common::Serializer &s) {
-	enum { kVersion = 3 };       // 1 had no places outside, 2 no puzzles for the globe and the gazebo
+	enum { kVersion = 4 };       // 1 had no places outside, 2 no puzzles for the globe and the gazebo, 3 no chases
 	if (!s.matchBytes("DBV2", 4) || !s.syncVersion(kVersion))
 		return Common::kReadingFailed;
 	Common::String name = _playerName;
@@ -283,23 +285,23 @@ void DetectiveBarbieEngine::enterRoom(int place, int entrance) {
 	case kPlaceStudy:
 		enterStudy();
 		break;
+	case kPlaceHangGlider:
+	case kPlaceBeachRacers:
+	case kPlaceBoats:
+		enterChase(place);
+		break;
 	default: {
 		// Not in the engine yet. Go on to where it would have sent her.
 		static const struct {
 			int place, to, entrance;
 		} kAfter[] = {
-			{ kPlaceHangGlider, kPlaceBeach, 3 },
 			{ kPlaceGondola, kPlaceLighthouse, 2 },
-			{ kPlaceBeachRacers, kPlaceBeach, 4 },
-			{ kPlaceBoats, kPlaceBoathouse, 1 },
 			{ kPlaceSpyglass, kPlaceLighthouseInside, 0 },
 			{ kPlaceAtticWindow, kPlaceAttic, 0 },
 			{ kPlaceBalloon, kPlaceBoathouse, 2 }
 		};
 		debug("Place %d isn't in the engine yet", place);
-		if (place == kPlaceHangGlider || place == kPlaceBeachRacers || place == kPlaceBoats)
-			_state.winChase(place);
-		else if (place == kPlaceSpyglass || place == kPlaceAtticWindow || place == kPlaceBalloon)
+		if (place == kPlaceSpyglass || place == kPlaceAtticWindow || place == kPlaceBalloon)
 			_state.lookOut(place);
 		_nextPlace = kPlaceLobby;
 		_nextEntrance = 0;
@@ -322,6 +324,33 @@ void DetectiveBarbieEngine::enterRoom(int place, int entrance) {
 	debug("Left place %d", place);
 }
 
+// When nobody runs away here, she practices until she's had enough. The movies after a
+// chase aren't in the engine yet.
+void DetectiveBarbieEngine::enterChase(int place) {
+	const bool practice = !_state.isChaseOn(place);
+	const int level = practice ? (int)GameState::kPracticeChase : _state.chaseLevel;
+	Chase::Result result;
+	_loadedSpot.set = false;
+	_rightClicked = false;
+	_state.wonChase = false;
+	{
+		Common::ScopedPtr<Chase> chase;
+		if (place == kPlaceHangGlider)
+			chase.reset(new Glider(*this, practice, level));
+		else
+			chase.reset(new Race(*this, place == kPlaceBoats, practice, level));
+		result = chase->run();
+	}
+	if (_leaving || shouldQuit())
+		return;
+	if (!practice)
+		_state.endChase(_random, place, result == Chase::kWon);
+	if (place == kPlaceBoats)
+		leaveTo(kPlaceBoathouse, 1);
+	else
+		leaveTo(kPlaceBeach, place == kPlaceHangGlider ? 3 : 4);
+}
+
 void DetectiveBarbieEngine::handleEvents() {
 	Common::Event event;
 	while (_eventMan->pollEvent(event)) {
@@ -335,6 +364,9 @@ void DetectiveBarbieEngine::handleEvents() {
 			_mouse = event.mouse;
 			_clicked = !_controlsOff;
 			_buttonDown = true;
+			break;
+		case Common::EVENT_RBUTTONDOWN:
+			_rightClicked = true;
 			break;
 		case Common::EVENT_LBUTTONUP:
 			_buttonDown = false;

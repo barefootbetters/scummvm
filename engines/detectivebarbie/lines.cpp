@@ -64,6 +64,21 @@ static const char *const kBeckyTalk[] = {
 
 static const char *const kHarryScores[] = { "bd2x769", "bd2x770", "bd2x771", "bd2x772", "bd2x773" };
 
+static const char *const kRacersStart[] = { "d2x417", "d2x417b" };
+static const char *const kBoatsStart[] = { "d2x416" };
+static const char *const kGlidersStart[] = { "d2x415a", "d2x415", "d2x415b" };
+static const char *const kRacersJump[] = {
+	"bd2x958", "d2x975", "bd2x950", "bd2x954", "d2x976", "bd2x951", "bd2x955", "d2x977", "bd2x952", "d2x978", "bd2x956", "bd2x957",
+	"bd2x953", "d2x979", "bd2x959", "bd2x960"
+};
+static const char *const kBoatsJump[] = {
+	"d2x980", "bd2x964", "d2x981", "bd2x965", "d2x982", "bd2x966", "d2x983", "bd2x967", "d2x984", "bd2x963"
+};
+static const char *const kGliderFriend[] = {
+	"bd2x958", "d2x980", "bd2x950", "bd2x954", "d2x982", "bd2x951", "bd2x955", "d2x977", "bd2x952", "d2x978", "bd2x956", "bd2x957",
+	"bd2x953", "d2x979", "bd2x959", "bd2x960"
+};
+
 static const struct {
 	const char *const *files;
 	int count;
@@ -86,7 +101,13 @@ static const struct {
 	{ kBeckyHello, ARRAYSIZE(kBeckyHello) },
 	{ kBeckyReply, ARRAYSIZE(kBeckyReply) },
 	{ kBeckyTalk, ARRAYSIZE(kBeckyTalk) },
-	{ kHarryScores, ARRAYSIZE(kHarryScores) }
+	{ kHarryScores, ARRAYSIZE(kHarryScores) },
+	{ kRacersStart, ARRAYSIZE(kRacersStart) },
+	{ kBoatsStart, ARRAYSIZE(kBoatsStart) },
+	{ kGlidersStart, ARRAYSIZE(kGlidersStart) },
+	{ kRacersJump, ARRAYSIZE(kRacersJump) },
+	{ kBoatsJump, ARRAYSIZE(kBoatsJump) },
+	{ kGliderFriend, ARRAYSIZE(kGliderFriend) }
 };
 
 Lines::Lines(Sound &sound, Common::RandomSource &random) : _sound(sound), _random(random) {

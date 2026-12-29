@@ -36,7 +36,10 @@ MODULE_OBJS = \
 	rooms/people.o \
 	rooms/study.o \
 	rooms/things.o \
+	screens/chase.o \
 	screens/computer.o \
+	screens/glider.o \
+	screens/race.o \
 	screens/screen.o \
 	screens/signin.o
 

@@ -51,6 +51,12 @@ enum LineList {
 	kSayBeckyReply,     ///< Barbie
 	kSayBeckyTalk,      ///< The two in turn
 	kSayHarryScores,    ///< Harry, when he hits something
+	kSayRacersStart,    ///< Before the beach racers go. The second one is only for a real chase
+	kSayBoatsStart,
+	kSayGlidersStart,   ///< Practice has only the second one
+	kSayRacersJump,     ///< In practice
+	kSayBoatsJump,
+	kSayGliderFriend,   ///< The one she practices with
 	kLineLists
 };
 

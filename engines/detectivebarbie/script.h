@@ -73,6 +73,7 @@ private:
 	Common::StringArray _lines;
 	uint _next = 0;
 	uint32 _wait = 0, _giveUp = 0;
+	bool _winChases = false;       ///< Every chase, as soon as it starts
 };
 
 } // End of namespace DetectiveBarbie

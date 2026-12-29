@@ -34,7 +34,10 @@ public:
 
 	void playMusic(const char *name);
 	/** Returns how long it lasts in milliseconds. */
-	int playEffect(const char *name);
+	int playEffect(const char *name, int volume = 0);
+	/** Goes on until it's stopped. Volumes are in hundredths of a decibel, from 0 down. */
+	void playLoop(int slot, const char *name, int volume);
+	void stopLoop(int slot);
 	/** What's heard in a place all the time, with the music. */
 	void playAmbience(const char *name);
 	/** Starts someone talking, and returns how long it lasts in milliseconds. */
@@ -47,11 +50,11 @@ public:
 	void stopAll();
 
 private:
-	int play(Audio::Mixer::SoundType type, Audio::SoundHandle &handle, const char *name, bool loop);
-	int start(Audio::Mixer::SoundType type, Audio::SoundHandle &handle, Common::SeekableReadStream *file, const char *name, bool loop);
+	int play(Audio::Mixer::SoundType type, Audio::SoundHandle &handle, const char *name, bool loop, int volume = 0);
+	int start(Audio::Mixer::SoundType type, Audio::SoundHandle &handle, Common::SeekableReadStream *file, const char *name, bool loop, int volume = 0);
 
 	Audio::SoundHandle _music, _ambience, _speech;
-	Audio::SoundHandle _effects[4];
+	Audio::SoundHandle _effects[4], _loops[3];
 	uint _nextEffect = 0;
 };
 
