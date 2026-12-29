@@ -109,6 +109,23 @@ jobs:
           path: base
           persist-credentials: false
 
+      - name: Drop the old bases' git data
+        if: steps.base.outputs.sha != ''
+        # Every new base is a shallow fetch: a full pack of about 280 MB that
+        # shares nothing with the last one. The checkout action turns git's
+        # own cleanup off (gc.auto 0), so without this step they pile up on
+        # the runner's disk. The reflog has to go first: it keeps every
+        # earlier base reachable. A failure here only costs disk space, so it
+        # warns and lets the self-test run.
+        run: |
+          $packs = @(Get-ChildItem base\.git\objects\pack -Filter *.pack -Force)
+          if ($packs.Count -le 1) { Write-Host "One pack; nothing to drop."; exit 0 }
+          git -C base reflog expire --expire=now --all
+          if ($LASTEXITCODE -eq 0) { git -C base gc --prune=now --quiet }
+          if ($LASTEXITCODE -ne 0) { Write-Host "::warning::Couldn't clean up base\.git; it holds $($packs.Count) packs." ; exit 0 }
+          $after = @(Get-ChildItem base\.git\objects\pack -Filter *.pack -Force)
+          Write-Host ("base: {0} packs, {1:N0} MB -> {2}, {3:N0} MB" -f $packs.Count, (($packs | Measure-Object Length -Sum).Sum / 1MB), $after.Count, (($after | Measure-Object Length -Sum).Sum / 1MB))
+
       - name: Build and test
         env:
           HEAD_SHA: ${{ github.sha }}
