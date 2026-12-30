@@ -177,8 +177,7 @@ void Final::draw() {
 bool Final::run() {
 	static const Common::Rect kAnswers(197, 238, 446, 311);
 	enum { kLastYes = 321 };
-	_vm->_mouse = Common::Point(320, 240);
-	g_system->warpMouse(320, 240);
+	_vm->placeMouse(320, 240);
 	_sound.playMusic("bd2mus04.wav");
 	show();
 	_sound.playSpeech("fquit.wpk");

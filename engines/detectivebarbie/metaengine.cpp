@@ -19,6 +19,10 @@
  *
  */
 
+#include "backends/keymapper/action.h"
+#include "backends/keymapper/keymap.h"
+#include "backends/keymapper/standard-actions.h"
+#include "common/translation.h"
 #include "engines/advancedDetector.h"
 #include "detectivebarbie/detectivebarbie.h"
 
@@ -35,6 +39,23 @@ public:
 
 	bool hasFeature(MetaEngineFeature f) const override {
 		return checkExtendedSaves(f) || f == kSupportsLoadingDuringStartup;
+	}
+
+	Common::KeymapArray initKeymaps(const char *target) const override {
+		Common::Keymap *keymap = new Common::Keymap(Common::Keymap::kKeymapTypeGame, "detectivebarbie", "Detective Barbie");
+		Common::Action *act = new Common::Action(Common::kStandardActionLeftClick, _("Left click"));
+		act->setLeftClickEvent();
+		act->addDefaultInputMapping("MOUSE_LEFT");
+		act->addDefaultInputMapping("JOY_A");
+		act->addDefaultInputMapping("JOY_CENTER"); // A TV remote's OK
+		keymap->addAction(act);
+
+		act = new Common::Action(Common::kStandardActionRightClick, _("Leave practice"));
+		act->setRightClickEvent();
+		act->addDefaultInputMapping("MOUSE_RIGHT");
+		act->addDefaultInputMapping("JOY_B");
+		keymap->addAction(act);
+		return Common::Keymap::arrayOf(keymap);
 	}
 
 	void getSavegameThumbnail(Graphics::Surface &thumb) override {

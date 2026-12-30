@@ -83,8 +83,7 @@ int PostcardRack::run() {
 	};
 	int &side = _vm->_postcardSide;
 	int card = -1;
-	_vm->_mouse = Common::Point(320, 240);
-	g_system->warpMouse(320, 240);
+	_vm->placeMouse(320, 240);
 	show();
 	while (card < 0 && frame()) {
 		Common::Point at;
@@ -173,8 +172,7 @@ void PostcardPrinter::run() {
 	enum { kPrevious = 6, kNext = 9 };
 	static const Common::Rect kTurnLeft(33, 389, 123, 464), kTurnRight(531, 374, 630, 465);
 	static const Common::Rect kPrint(533, 101, 636, 168), kOwnPicture(13, 251, 140, 300);
-	_vm->_mouse = Common::Point(320, 240);
-	g_system->warpMouse(320, 240);
+	_vm->placeMouse(320, 240);
 	show();
 	while (frame()) {
 		Common::Point at;

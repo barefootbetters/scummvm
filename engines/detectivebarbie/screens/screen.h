@@ -85,10 +85,12 @@ private:
 	enum { kRows = 10 };
 	int top() const;
 	Common::String picked() const;
+	void showKeyboard(bool show);
 	void type(uint16 key);
 	void move(int by);
 
 	Common::String _typed;
+	bool _untouched = true;      ///< Still the name it starts with
 	int _row = 0, _scroll = 0;
 	bool _done = false;
 };

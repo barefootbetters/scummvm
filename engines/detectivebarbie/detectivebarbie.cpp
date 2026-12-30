@@ -25,6 +25,7 @@
 #include "common/ptr.h"
 #include "common/system.h"
 #include "engines/util.h"
+#include "graphics/cursorman.h"
 #include "graphics/managed_surface.h"
 #include "graphics/pixelformat.h"
 #include "graphics/scaler.h"
@@ -55,6 +56,10 @@ DetectiveBarbieEngine::~DetectiveBarbieEngine() {
 Common::Error DetectiveBarbieEngine::run() {
 	const Graphics::PixelFormat format(2, 5, 6, 5, 0, 11, 5, 0, 0);
 	initGraphics(kScreenWidth, kScreenHeight, &format);
+	// The game draws its own pointer. The system gets a clear one, as a TV shows a busy sign for a hidden one.
+	const byte clear = 0;
+	CursorMan.replaceCursor(&clear, 1, 1, 0, 0, 0);
+	CursorMan.showMouse(true);
 	if (_system->getScreenFormat().bytesPerPixel != 2)
 		return Common::kUnsupportedColorMode;
 	_screen.create(kScreenWidth, kScreenHeight, _system->getScreenFormat());

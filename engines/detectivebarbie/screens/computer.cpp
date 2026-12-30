@@ -517,8 +517,7 @@ void Computer::playSuspect() {
 	_sound.stopSpeech();
 	_playingWave = false;
 	_pointer = true;
-	_vm->_mouse = Common::Point(320, 240);
-	g_system->warpMouse(320, 240);
+	_vm->placeMouse(320, 240);
 }
 
 void Computer::playTool() {
@@ -565,8 +564,7 @@ void Computer::playHotClue() {
 		_friendShown = false;
 	}
 	_pointer = true;
-	_vm->_mouse = Common::Point(320, 240);
-	g_system->warpMouse(320, 240);
+	_vm->placeMouse(320, 240);
 	_vm->_clicked = false;
 }
 

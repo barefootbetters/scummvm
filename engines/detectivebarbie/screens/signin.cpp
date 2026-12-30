@@ -25,6 +25,7 @@
 namespace DetectiveBarbie {
 
 static const Common::Rect kList(195, 194, 344, 390);
+static const Common::Rect kName(248, 161, 398, 183);
 static const Common::Rect kUp(346, 194, 366, 221);
 static const Common::Rect kDown(346, 363, 366, 390);
 static const Common::Rect kAccept(225, 421, 271, 471);
@@ -51,14 +52,26 @@ void SignIn::type(uint16 key) {
 		if (_typed.empty())
 			return;
 		_typed.deleteLastChar();
+	} else if (key == '\r') {
+		showKeyboard(false);
+		return;
 	} else {
+		// Without this, the name it starts with has to be erased first
+		if (_untouched && Common::isAlpha(key))
+			_typed.clear();
 		// Only what a name in the list can go on with
 		const Common::String longer = _typed + (char)tolower(key);
 		if (key < 32 || key > 255 || _typed.size() >= Names::kLongest || _vm->_names.find(longer) < 0)
 			return;
 		_typed = longer;
 	}
+	_untouched = false;
 	_row = _scroll = 0;
+}
+
+// On a TV or a phone. It covers the buttons, so Enter puts it away and a click on the name brings it back.
+void SignIn::showKeyboard(bool show) {
+	g_system->setFeatureState(OSystem::kFeatureVirtualKeyboard, show);
 }
 
 void SignIn::move(int by) {
@@ -87,6 +100,9 @@ SignIn::Result SignIn::run() {
 	Result result = kClosed;
 	show();
 	_sound.playMusic("bd2mus04.wav");
+	showKeyboard(true);
+	if (g_system->hasFeature(OSystem::kFeatureVirtualKeyboard))
+		_vm->placeMouse(320, 240);
 	const uint32 prompt = g_system->getMillis() + kPromptDelay;
 	bool prompted = false;
 	uint32 repeat = 0;
@@ -113,8 +129,11 @@ SignIn::Result SignIn::run() {
 			const int row = MAX(0, at.y - kList.top - 5) / kRowHeight;
 			if (row < kRows && top() + row < _vm->_names.count()) {
 				_typed = _vm->_names.name(top() + row);
+				_untouched = false;
 				_row = _scroll = 0;
 			}
+		} else if (kName.contains(at)) {
+			showKeyboard(true);
 		} else if (kSayName.contains(at)) {
 			if (!_typed.empty())
 				_vm->sayName(picked());
@@ -129,6 +148,7 @@ SignIn::Result SignIn::run() {
 				result = kAccepted;
 		}
 	}
+	showKeyboard(false);
 	hide();
 	_sound.stopAll();
 	return result;
@@ -171,8 +191,7 @@ void Badge::print() {
 void Badge::run() {
 	enum { kArrow = 3, kPrinter = 6 };
 	static const Common::Rect kGoOn(497, 394, 619, 464), kPrint(12, 394, 135, 464), kPhoto(214, 394, 423, 464);
-	_vm->_mouse = Common::Point(320, 240);
-	g_system->warpMouse(320, 240);
+	_vm->placeMouse(320, 240);
 	show();
 	_sound.playEffect("printer.wpk");
 	while (frame()) {

@@ -241,6 +241,7 @@ private:
 	void startBarbie(Actor &me);
 	bool isBarbieBored(const Actor &me);
 	void measureStep(const Actor &me);
+	void placeMouse(int x, int y);
 	void centerMouse();
 	Routine barbieWithoutControls(const Actor &me) const;
 	void actBarbie(Actor &me);

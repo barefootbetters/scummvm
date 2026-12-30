@@ -19,6 +19,7 @@
  *
  */
 
+#include "common/events.h"
 #include "common/system.h"
 #include "detectivebarbie/detectivebarbie.h"
 
@@ -79,8 +80,7 @@ void DetectiveBarbieEngine::startBarbie(Actor &me) {
 	_fidgeted = false;
 	_lastSpot = Common::Point(me.x, me.y);
 	_lastDepth = me.z;
-	_mouse = Common::Point(160, 360);
-	g_system->warpMouse(_mouse.x, _mouse.y);
+	placeMouse(160, 360);
 }
 
 // Whether she has stood in one place long enough to fidget, once
@@ -108,9 +108,18 @@ void DetectiveBarbieEngine::measureStep(const Actor &me) {
 	_diagonalLeft -= _diagonalStep;
 }
 
+// A TV's remote moves the pointer from where the last event had it, and a warp doesn't make one there
+void DetectiveBarbieEngine::placeMouse(int x, int y) {
+	_mouse = Common::Point(x, y);
+	_system->warpMouse(x, y);
+	Common::Event event;
+	event.type = Common::EVENT_MOUSEMOVE;
+	event.mouse = _mouse;
+	_eventMan->pushEvent(event);
+}
+
 void DetectiveBarbieEngine::centerMouse() {
-	_mouse = Common::Point(kScreenWidth / 2, kScreenHeight / 2);
-	g_system->warpMouse(_mouse.x, _mouse.y);
+	placeMouse(kScreenWidth / 2, kScreenHeight / 2);
 }
 
 // p0 to p2 are the walk in this frame, p7 is the way she last walked, p8 is the way
