@@ -202,6 +202,10 @@ bool SpriteFile::isPalette(int pos) const {
 	return !memcmp(block(pos), "DIS", 3);
 }
 
+bool SpriteFile::isMask(int pos) const {
+	return command(pos) != 4 && !isPalette(pos) && block(pos)[3] == 'A';
+}
+
 int SpriteFile::next(int pos) const {
 	int p = pos;
 	if (command(p) == 4)

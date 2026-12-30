@@ -45,14 +45,15 @@ static const struct {
 	int picture, frames;
 } kDives[9] = { { 92, 25 }, { 100, 30 }, { 116, 25 }, { 68, 20 }, { 124, 25 }, { 108, 30 }, { 145, 25 }, { 22, 20 }, { 132, 25 } };
 
-/** What each way does every 20 milliseconds. */
+/** What each way does every 22 milliseconds. */
 static const struct {
 	int x, y, along;
 } kMoves[9] = { { 0, 0, 2 }, { 0, -4, 0 }, { 4, -2, 0 }, { 6, 0, 1 }, { 4, 4, 2 }, { 0, 6, 3 }, { -4, 4, 2 }, { -6, 0, 1 }, { -4, -2, 0 } };
 
-enum { kMoveTime = 20, kFrameTime = 33 };
+/** The original waits 20, and then for its next picture. That makes 22 on average. */
+enum { kMoveTime = 21, kFrameTime = 33 };
 
-Glider::Glider(DetectiveBarbieEngine &vm, bool practice, int level) : Chase(vm, practice, level), _view(320, 0, 1600, 960) {
+Glider::Glider(DetectiveBarbieEngine &vm, bool practice, int level) : Chase(vm, practice, level, 1), _view(320, 0, 1600, 960) {
 	loadPicture("glider.c16", kWidth, kHeight, _picture);
 	_sprites.load("glider.s16");
 	_pointer.sprites = &_sprites;

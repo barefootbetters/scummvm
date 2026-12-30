@@ -29,7 +29,7 @@
 namespace DetectiveBarbie {
 
 void Chase::step() {
-	_time += kTick;
+	_time += _step;
 	_mouseX = CLIP<int>(_vm._mouse.x, 0, 639);
 	_mouseY = CLIP<int>(_vm._mouse.y, 0, 479);
 	_button = _vm._buttonDown;
@@ -61,9 +61,9 @@ Chase::Result Chase::run() {
 
 		if (_vm._now - last > kMostBehind)
 			last = _vm._now - kMostBehind;
-		for (; _skip > 0 && _result == kRunning; _skip -= kTick)
+		for (; _skip > 0 && _result == kRunning; _skip -= _step)
 			step();
-		for (; _vm._now - last >= kTick && _result == kRunning; last += kTick)
+		for (; (int)(_vm._now - last) >= _step && _result == kRunning; last += _step)
 			step();
 		draw();
 		_vm._lines.update(_vm._now);
@@ -104,6 +104,7 @@ void Chase::drawSprites(Common::Array<Actor *> &sprites) {
 		blit.scale = a->scale;
 		blit.palette = a->palette;
 		blit.alpha = a->alpha;
+		blit.mask = a->mask;
 		_vm._room.drawSprite(_vm._screen, frame, blit);
 	}
 }

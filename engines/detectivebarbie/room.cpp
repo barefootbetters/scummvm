@@ -417,13 +417,15 @@ void Room::drawSprite(Graphics::Surface &screen, const byte *frame, const Blit &
 					if (blit.depth > depth[mapX(sx, blit.inGlass)])
 						continue;
 				}
-				uint16 color = blit.palette[p[(k * step) >> 8]];
-				if (blit.alpha != 255) {
+				const byte *from = p + ((k * step) >> 8);
+				uint16 color = blit.palette[*from];
+				const int alpha = blit.mask ? blit.mask[from - frame] : blit.alpha;
+				if (alpha != 255) {
 					byte r, g, b, r2, g2, b2;
 					format.colorToRGB(color, r, g, b);
 					format.colorToRGB(dst[sx], r2, g2, b2);
-					color = format.RGBToColor(r2 + (r - r2) * blit.alpha / 255, g2 + (g - g2) * blit.alpha / 255,
-					                          b2 + (b - b2) * blit.alpha / 255);
+					color = format.RGBToColor(r2 + (r - r2) * alpha / 255, g2 + (g - g2) * alpha / 255,
+					                          b2 + (b - b2) * alpha / 255);
 				}
 				dst[sx] = color;
 			}

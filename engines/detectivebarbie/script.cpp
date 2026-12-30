@@ -218,7 +218,12 @@ void TestScript::run() {
 				fail(line);
 			else if (word[1] == "follow")
 				chase->follow(number(2));
-			else if (word[1] == "skip")
+			else if (number(1)) {
+				// As the original's recorder does: so long, with a name, and "follow" or not
+				debug("TEST chase %s: %s", word[2].c_str(), chase->describe().c_str());
+				chase->follow(word.size() > 3);
+				_wait = _vm->_now + number(1);
+			} else if (word[1] == "skip")
 				chase->skip(number(2));
 			else if (word[1] == "won" || word[1] == "lost")
 				chase->finish(word[1] == "won" ? Chase::kWon : Chase::kLost);

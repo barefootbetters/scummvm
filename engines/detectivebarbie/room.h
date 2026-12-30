@@ -56,6 +56,7 @@ struct Blit {
 	bool mirror = false;
 	int alpha = 255;
 	const uint16 *palette = nullptr;
+	const byte *mask = nullptr;   ///< How solid each pixel is. It's laid out like the frame
 	bool inGlass = false;         ///< Only inside the magnifying glass
 };
 

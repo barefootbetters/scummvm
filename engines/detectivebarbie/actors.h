@@ -90,6 +90,7 @@ struct Actor {
 	const SpriteFile *sprites = nullptr;
 	int pos = 0;                   ///< Position in the sprite file's table
 	const uint16 *palette = nullptr;
+	const byte *mask = nullptr;    ///< How solid each pixel of this frame is, if it has that
 	const byte *shadow = nullptr;
 
 	int x = 0, y = 0, z = 0;

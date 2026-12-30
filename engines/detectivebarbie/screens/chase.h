@@ -35,14 +35,15 @@ class DetectiveBarbieEngine;
 /**
  * What the three chases share. They have their own pictures and rules, and no room.
  * The original moved everything once for each picture it drew. Here that's every
- * kTick milliseconds, however fast the computer is.
+ * kTick milliseconds, or _step, however fast the computer is.
  */
 class Chase {
 public:
 	enum Result { kRunning, kWon, kLost, kLeft };
+	enum { kTick = 18 };           ///< Between two pictures in the original, on average
 
 	/** Practice is for when nobody is running away. It goes on until she's had enough. */
-	Chase(DetectiveBarbieEngine &vm, bool practice, int level) : _vm(vm), _practice(practice), _level(level) {}
+	Chase(DetectiveBarbieEngine &vm, bool practice, int level, int step = kTick) : _vm(vm), _practice(practice), _level(level), _step(step) {}
 	virtual ~Chase() {}
 
 	Result run();
@@ -54,8 +55,6 @@ public:
 	virtual Common::String describe() const = 0;
 
 protected:
-	enum { kTick = 17 };
-
 	virtual void start() = 0;
 	virtual void tick() = 0;
 	virtual void draw() = 0;
@@ -69,6 +68,7 @@ protected:
 	DetectiveBarbieEngine &_vm;
 	const bool _practice;
 	const int _level;              ///< From 3, the hardest, down to 0
+	const int _step;               ///< Milliseconds at a time
 	Result _result = kRunning;
 	int _time = 0;                 ///< Since the start
 	int _mouseX = 0, _mouseY = 0;
@@ -102,7 +102,7 @@ private:
 
 	/** Where she looks from, and which way. */
 	struct Camera {
-		double x = 0, y = 0, heading = 0, focal = 300;
+		double x = 0, y = 0, heading = 0, focal = 250;
 		void project(double px, double py, double &sx, double &sy) const;
 		void unproject(double sx, double sy, double &px, double &py) const;
 	};
@@ -157,7 +157,7 @@ private:
 	double _rivalHeading, _oldRivalHeading;
 	double _rivalBase = 0, _rivalSpeed = 0, _distance = 0;
 	double _rivalSx = 0, _rivalSy = 0;
-	int _turn = 0, _lean = 320, _oldLean = 0;
+	int _turn = 0, _lean = 0, _oldLean = 0;
 	bool _rivalStraight = false;
 	Jump _rivalJump;
 	Common::Array<SignPlace> _trail; ///< Where they've been, for tests

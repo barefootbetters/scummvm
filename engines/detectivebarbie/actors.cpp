@@ -27,6 +27,7 @@ namespace DetectiveBarbie {
 
 void Actor::show(int table) {
 	pos = table;
+	mask = nullptr;
 	if (sprites->isPalette(pos)) {
 		palette = sprites->palette(pos);
 		pos = sprites->next(pos);
@@ -35,6 +36,7 @@ void Actor::show(int table) {
 
 bool Actor::step() {
 	const int was = pos;
+	mask = nullptr;
 	pos = sprites->next(pos);
 	return pos != was;
 }
@@ -45,6 +47,11 @@ const byte *Actor::frame(bool &mirror) {
 		palette = sprites->palette(sprites->command(pos) == 4 ? pos + 1 : pos);
 		if (!step())
 			return nullptr;
+	}
+	if (sprites->isMask(pos)) {
+		const byte *of = sprites->block(pos);
+		step();
+		mask = of;
 	}
 	mirror = sprites->command(pos) == 4;
 	return sprites->block(mirror ? pos + 1 : pos);

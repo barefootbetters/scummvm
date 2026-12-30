@@ -91,6 +91,8 @@ public:
 	uint32 command(int pos) const { return READ_LE_UINT32(&_data[0x10c + 4 * pos]); }
 	const byte *block(int pos) const { return &_data[_base + command(pos)]; }
 	bool isPalette(int pos) const;
+	/** A picture laid out like the frame after it, with how solid each pixel is. */
+	bool isMask(int pos) const;
 	/** The colors of the palette at a table position, in the screen's format. */
 	const uint16 *palette(int pos) const { return _palettes.getValOrDefault(_base + command(pos), nullptr); }
 	/** The table position after this one. The same position means the animation has ended. */

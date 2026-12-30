@@ -28,8 +28,9 @@ namespace DetectiveBarbie {
 
 /**
  * The beach racers and the boats. Both drive over a map of 640 by 480 cells, with 0, 0 in
- * its middle. A heading of 0 is along y, and it grows to the right. Whoever runs away follows a trail of cells with the value 255. She wins if
- * she's close behind after two minutes, and loses at once if they get too far away.
+ * its middle. A heading of 0 is along y, and it grows to the right. Whoever runs away
+ * follows a trail of cells with the value 255. She wins if she's close behind after two
+ * minutes, and loses at once if they get too far away.
  */
 
 enum { kHorizon = 160, kCell = 32, kTrail = 255, kEndTime = 120000, kLostDistance = 6000, kWaitDistance = 4000, kNearDistance = 350 };
@@ -49,9 +50,10 @@ struct Race::Kind {
 	int rampTiles[4], jumpLength, rivalJumpLength, rivalJumpHeight;
 };
 
+// The racers' focal length went up to 300 on a slow computer. On a fast one it's this
 const Race::Kind Race::kRacers = {
 	"track2.raw", "xbbmbak3.raw", "xatpbak1.raw", "bd2mus09.wav", "atv1.s16", { "bouy_no.spr", "flagr.spr", "flagl.spr", "hazard.spr" },
-	-8545, -285, 2.569, 300, -8424, -426, 2.325, 10300, 6600, 9300, 18, 2.5, 1000, { 52, 129, 246, 159 }, 500, 500, 70
+	-8545, -285, 2.569, 250, -8424, -426, 2.325, 10300, 6600, 9300, 18, 2.5, 1000, { 52, 129, 246, 159 }, 500, 500, 70
 };
 
 const Race::Kind Race::kBoats = {
@@ -303,7 +305,7 @@ void Race::placeSigns() {
 			sign.y = (int)y;
 			sign.z = (int)(500 - y);
 			if (list != kHazards) {
-				sign.scale = (int)(_boats ? (y - kHorizon) * 3 + 5 : (y - kHorizon) * (list == kBuoys ? 2 : 1) + 15);
+				sign.scale = (int)((y - kHorizon) * (list != kBuoys ? 1 : _boats ? 3 : 2) + (_boats ? 5 : 15));
 				if (_vm.chance(100 / kTick))
 					sign.step();
 			} else if (_boats) {
@@ -394,11 +396,17 @@ void Race::movePlayer() {
 		_throttle = MAX(0.0, _throttle - kTick / 2000.0);
 	else if (_time > (_practice ? _kind.practiceTime : _kind.startTime))
 		_throttle = MIN(1.0, _throttle + kTick / 2000.0);
-	if (onGround)
-		_throttle = MAX(0.2, _throttle - kTick * 0.002);
+	auto slowDown = [&]() {
+		if (onGround)
+			_throttle = MAX(0.2, _throttle - kTick * 0.002);
+	};
+	if (!_boats)
+		slowDown();
 	_speed = kTick * _boost * _throttle / 1000;
 	if (_speed >= kTick / 2.0 + _kind.slack)
 		_speed = kTick / 2.0 + _kind.slack - 1;
+	if (_boats)
+		slowDown();
 
 	auto turn = [&]() {
 		_camera.heading = turnedTo(_camera.heading + (_mouseX - kStraight) / (1000.0 / kTick * 120) * _throttle);
