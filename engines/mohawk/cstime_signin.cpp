@@ -488,6 +488,7 @@ void CSTimeSignIn::setPalette(uint16 id) {
 void CSTimeSignIn::install() {
 	CSTimeView *view = _vm->getView();
 	_background = view->installViewFeature(kSignInBackground, kSignInFeatureFlags, nullptr);
+	_background->_drawProc = (Module::FeatureProc)&CSTimeModule::signInBackgroundDrawProc;
 
 	// The message line, the name being typed and the list of players. The
 	// original draws each in a feature of its own.
