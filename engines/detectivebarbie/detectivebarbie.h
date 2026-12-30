@@ -25,16 +25,22 @@
 #include "common/random.h"
 #include "engines/advancedDetector.h"
 #include "engines/engine.h"
+#include "graphics/managed_surface.h"
 #include "graphics/surface.h"
 #include "gui/debugger.h"
 #include "detectivebarbie/actors.h"
 #include "detectivebarbie/lines.h"
 #include "detectivebarbie/names.h"
+#include "detectivebarbie/photos.h"
 #include "detectivebarbie/room.h"
 #include "detectivebarbie/script.h"
 #include "detectivebarbie/sound.h"
 #include "detectivebarbie/state.h"
 #include "detectivebarbie/text.h"
+
+namespace Video {
+class VideoDecoder;
+}
 
 namespace DetectiveBarbie {
 
@@ -66,7 +72,8 @@ enum Place {
 	kPlaceSpyglass = 24,
 	kPlaceAtticWindow = 25,
 	kPlaceBalloon = 26,
-	kPlaceClosePicture = 27
+	kPlacePostcards = 27,
+	kPlaceEnding = 254
 };
 
 /** The story numbers its places differently. */
@@ -131,6 +138,10 @@ class DetectiveBarbieEngine : public Engine {
 	friend class FlatScreen;
 	friend class SignIn;
 	friend class Badge;
+	friend class PostcardRack;
+	friend class PostcardPrinter;
+	friend class Final;
+	friend class Scrapbook;
 	friend class Computer;
 	friend class TestScript;
 
@@ -154,6 +165,9 @@ public:
 	/** The room she's in, even while the Crime Computer is open. */
 	void makeThumbnail(Graphics::Surface &thumb);
 
+protected:
+	void pauseEngineIntern(bool pause) override;
+
 private:
 	// Rooms
 	void signIn();
@@ -163,6 +177,19 @@ private:
 	void enterRoom(int place, int entrance);
 	void leaveTo(int place, int entrance);
 	void enterChase(int place);
+	void showLogos();
+	void playMovie(const char *name);
+	void playMovie(const char *name, const char *sound);
+	void lookOut(int place);
+	void playEnding();
+	void showPostcards();
+	/** Loads a page to print. */
+	bool loadPage(const Common::Path &name, Graphics::ManagedSurface &page);
+	/** On paper, or as a picture. ScummVM asks which. */
+	void print(const Graphics::ManagedSurface &page);
+	/** Opens the scrapbook. True if there's a new picture for the frame. */
+	bool choosePhoto(PhotoFrame frame);
+	void openScrapbook();
 	void roomLoop();
 	void wipe(bool in);
 	void dimEdges();
@@ -299,7 +326,7 @@ private:
 	void actLobbyLiftButton(Actor &me);
 	void actPictureHint(Actor &me);
 	void actPictureTile(Actor &me);
-	void actPictureClose(Actor &me);
+	void actPostcardRack(Actor &me);
 	void actBell(Actor &me);
 
 	// Study
@@ -358,7 +385,8 @@ private:
 	void actLandingLiftDial(Actor &me);
 	void actLandingLiftButton(Actor &me);
 	void actLandingLiftFront(Actor &me);
-	void pastePicture(const char *name, int x1, int y1, int x2, int y2);
+	void pastePhotos();
+	void actPhotoButton(Actor &me);
 
 	// Library
 	void actSecretDoor(Actor &me);
@@ -428,6 +456,7 @@ private:
 	bool _dark = true;             ///< Between two wipes
 	bool _wipeIn = false, _wipeOut = false; ///< At the end of this frame
 	bool _computerWanted = false;
+	int _photoFrameWanted = -1;    ///< The scrapbook opens for it at the end of this frame
 	int _computerOpened = 0;       ///< It has five greetings, one after the other
 	Graphics::Surface _roomPicture; ///< For saved games' pictures
 
@@ -461,6 +490,7 @@ private:
 	byte _mazePaths[kMazePaths][2] = {};
 
 	bool _glassHeld = false;
+	int _glassRadius = 75;         ///< F1 and F2 change it
 	bool _controlsOff = false;     ///< While people talk
 	int _flash = 0;                ///< Frames of camera flash left
 	int _wipe = 0;                 ///< The next of the seven wipes between rooms
@@ -488,6 +518,9 @@ private:
 	Common::String _sceneSpeech;
 	int _sceneLength = 0;
 
+	int _postcardSide = 1;         ///< The way the rack is turned
+	Video::VideoDecoder *_movie = nullptr; ///< The one playing
+	bool _anyInput = false;        ///< A key or a button, for ending a movie
 	Chase *_chase = nullptr;       ///< The one going on
 	TestScript *_script = nullptr;
 };

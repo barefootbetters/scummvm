@@ -185,8 +185,16 @@ void Computer::draw() {
 	} else if (_mode == kTools && tool) {
 		drawSprite(_state.tools[_state.selectedTool] * 2 + kToolSprites, 172, 233);
 	}
-	if ((_mode == kClues && clue) || _mode == kTools)
-		drawSprite(kPrinterSprite, 112, 356);
+	if ((_mode == kClues && clue) || _mode == kTools) {
+		Actor printer;
+		printer.sprites = &_sprites;
+		printer.x = 112;
+		printer.y = 356;
+		printer.show(kPrinterSprite);
+		if (_printing)
+			printer.step();
+		drawActor(printer);
+	}
 	if (_mode == kTools && tool && !_state.toolUsed[_state.selectedTool])
 		drawSprite(kUseItSprite, 230, 356);
 
@@ -373,6 +381,16 @@ void Computer::clickSignInLoad(const Common::Point &at) {
 	}
 }
 
+void Computer::print() {
+	Graphics::ManagedSurface page;
+	const int number = _mode == kClues ? _state.clues[_state.selectedClue] : _state.tools[_state.selectedTool];
+	_printing = true;
+	wait(100);
+	if (_vm->loadPage(Common::Path(Common::String::format("%s%03d.bmp", _mode == kClues ? "cluep" : "toolp", number + 1)), page))
+		_vm->print(page);
+	_printing = false;
+}
+
 void Computer::click(const Common::Point &at) {
 	if (_question != kNoQuestion) {
 		if (kAnswers.contains(at))
@@ -395,7 +413,7 @@ void Computer::click(const Common::Point &at) {
 		return;
 	}
 	if (kPrinter.contains(at) && ((_mode == kClues && !_state.clues.empty()) || _mode == kTools))
-		return;                  // Printing isn't in the engine yet
+		return print();
 	if (kView.contains(at)) {
 		play();
 		return;

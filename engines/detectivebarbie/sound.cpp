@@ -90,6 +90,37 @@ int Sound::playSpeech(const Bytes &wpk) {
 	return start(Audio::Mixer::kSpeechSoundType, _speech, unpackWpk(wpk), "A name", false);
 }
 
+// They're packed like the others, but with another header
+void Sound::playScrapbook(const char *name, bool effect) {
+	enum { kRate = 96, kSize = 100, kPacked = 136, kSteps = 140, kStepsSize = 16, kWavHeader = 44 };
+	Bytes in, wpk;
+	loadFile(Common::Path(Common::String::format("%s.wv5", name)), in);
+	if (in.size() < kSteps + kStepsSize)
+		return;
+	const uint32 rate = READ_LE_UINT32(&in[kRate]), size = READ_LE_UINT32(&in[kSize]);
+	const uint32 packed = in.size() - kSteps - kStepsSize;
+	wpk.resize(kStepsSize + 4 + kWavHeader + 4 + packed);
+	memcpy(&wpk[0], &in[kSteps], kStepsSize);
+	byte *wav = &wpk[kStepsSize + 4];
+	WRITE_LE_UINT32(wav - 4, kWavHeader);
+	memcpy(wav, "RIFF\0\0\0\0WAVEfmt \x10\0\0\0\1\0\1\0", 24);
+	WRITE_LE_UINT32(wav + 4, size + kWavHeader - 8);
+	WRITE_LE_UINT32(wav + 24, rate);
+	WRITE_LE_UINT32(wav + 28, rate);
+	WRITE_LE_UINT16(wav + 32, 1);
+	WRITE_LE_UINT16(wav + 34, 8);
+	memcpy(wav + 36, "data", 4);
+	WRITE_LE_UINT32(wav + 40, size);
+	WRITE_LE_UINT32(wav + kWavHeader, packed);
+	memcpy(wav + kWavHeader + 4, &in[kSteps + kStepsSize], packed);
+	if (effect) {
+		start(Audio::Mixer::kSFXSoundType, _effects[_nextEffect], unpackWpk(wpk), name, false);
+		_nextEffect = (_nextEffect + 1) % ARRAYSIZE(_effects);
+	} else {
+		start(Audio::Mixer::kSpeechSoundType, _speech, unpackWpk(wpk), name, false);
+	}
+}
+
 void Sound::pauseMusic(bool pause) {
 	g_system->getMixer()->pauseHandle(_music, pause);
 	g_system->getMixer()->pauseHandle(_ambience, pause);

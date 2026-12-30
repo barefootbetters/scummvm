@@ -24,7 +24,7 @@
 namespace DetectiveBarbie {
 
 FlatScreen::FlatScreen(DetectiveBarbieEngine *vm, const char *background, const char *sprites)
-	: _vm(vm), _state(vm->_state), _sound(vm->_sound) {
+	: _vm(vm), _pointerSprites(&_sprites), _state(vm->_state), _sound(vm->_sound) {
 	setBackground(background);
 	_sprites.load(sprites);
 	_vm->_keys.clear();
@@ -48,7 +48,7 @@ void FlatScreen::compose() {
 	_vm->_screen.copyRectToSurface(&_pixels[0], kScreenWidth * 2, 0, 0, kScreenWidth, kScreenHeight);
 	draw();
 	if (_pointer)
-		drawSprite(0, _vm->_mouse.x, _vm->_mouse.y);
+		drawSprite(0, _vm->_mouse.x, _vm->_mouse.y, 256, _pointerSprites);
 	drawOver();
 }
 
@@ -118,9 +118,17 @@ void FlatScreen::drawActor(Actor &a) {
 	_vm->_room.drawSprite(_vm->_screen, frame, blit);
 }
 
-void FlatScreen::drawSprite(int table, int x, int y, int scale) {
+void FlatScreen::grab(Graphics::ManagedSurface &picture) {
+	const bool pointer = _pointer;
+	_pointer = false;
+	compose();
+	_pointer = pointer;
+	picture.copyFrom(_vm->_screen);
+}
+
+void FlatScreen::drawSprite(int table, int x, int y, int scale, const SpriteFile *sprites) {
 	Actor a;
-	a.sprites = &_sprites;
+	a.sprites = sprites ? sprites : &_sprites;
 	a.x = x;
 	a.y = y;
 	a.scale = scale;

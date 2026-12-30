@@ -45,6 +45,7 @@ TestScript::TestScript(DetectiveBarbieEngine *vm) : _vm(vm) {
 		if (!line.empty() && line[0] != '#')
 			_lines.push_back(line);
 	}
+	_movies = !_lines.empty() && _lines[0] == "start movies";
 }
 
 void TestScript::fail(const Common::String &line) {
@@ -127,6 +128,10 @@ bool TestScript::set(const Common::String &what, int number, int value) {
 		s.wonChase = number;
 	else if (what == "level")
 		s.chaseLevel = number;
+	else if (what == "movies")
+		_movies = number;
+	else if (what == "postcard" && number < GameState::kPostcards)
+		s.addPostcard(number);
 	else if (what == "winchases")
 		_winChases = number;
 	else if (what == "code" && number < ARRAYSIZE(s.globeCode))
@@ -144,6 +149,18 @@ bool TestScript::set(const Common::String &what, int number, int value) {
 	return true;
 }
 
+Common::FSNode TestScript::photo() const {
+	return Common::FSNode(ConfMan.getPath("test_script")).getParent().getChild(_photo);
+}
+
+void TestScript::keepPage(const Graphics::ManagedSurface &page) {
+	const Common::String name = Common::String::format("page%d.bmp", ++_pages);
+	Common::DumpFile out;
+	if (out.open(Common::Path(name)))
+		Image::writeBMP(out, page.rawSurface());
+	debug("TEST printed %s, %d by %d", name.c_str(), page.w, page.h);
+}
+
 void TestScript::run() {
 	Actor &b = _vm->_actors[_vm->_barbie];
 	if (_vm->_chase && _winChases)
@@ -153,12 +170,18 @@ void TestScript::run() {
 		const Common::StringArray word = Common::StringTokenizer(line).split();
 		auto number = [&](uint i) { return i < word.size() ? atoi(word[i].c_str()) : 0; };
 
-		if (word[0] == "until" || word[0] == "arrive" || word[0] == "intro") {
+		if (word[0] == "until" || word[0] == "arrive" || word[0] == "intro" || word[0] == "walk") {
 			bool done;
 			if (word[0] == "arrive") {
 				done = _vm->_place == number(1) && !_vm->_leaving;
 			} else if (word[0] == "intro") {
 				done = _vm->_place == kPlaceLibrary && !_vm->_leaving;
+			} else if (word[0] == "walk") {
+				enum { kNearEnough = 20 };
+				const int dx = number(1) - b.x, dz = number(2) - b.z;
+				_vm->_mouse.x = dx > kNearEnough ? 635 : dx < -kNearEnough ? 5 : 320;
+				_vm->_mouse.y = dz > kNearEnough ? 5 : dz < -kNearEnough ? 475 : 240;
+				done = _vm->_leaving || (ABS(dx) <= kNearEnough && ABS(dz) <= kNearEnough);
 			} else if (word[1] == "free") {
 				done = !_vm->_controlsOff && !_vm->_talkStart && !b.depth && !_vm->_lines.isTalking();
 			} else {
@@ -256,6 +279,8 @@ void TestScript::run() {
 			      _vm->_room.view().left, _vm->_room.view().top, _vm->_room.view().right - 1, _vm->_room.view().bottom - 1);
 		} else if (word[0] == "start") {
 			// The engine has already looked at it
+		} else if (word[0] == "photo") {
+			_photo = word[1];
 		} else if (word[0] == "type") {
 			for (uint i = 5; i < line.size(); i++)
 				_vm->_keys.push_back(line[i] == '<' ? (uint16)Common::KEYCODE_BACKSPACE : (byte)line[i]);
@@ -294,9 +319,9 @@ void TestScript::run() {
 					out += Common::String::format(" %d:%d%s", i, s.clueAt[i], s.clueFound[i] ? "f" : "");
 			}
 			debug("TEST state %s", out.c_str());
-			debug("TEST more: scene %d new %d portrait %d%d%d%d door %d becky %d piano %d balloon %d chase %d level %d talks %d %d %d last %d tune at %d path %d",
+			debug("TEST more: scene %d new %d portrait %d%d%d%d door %d becky %d piano %d balloon %d chase %d level %d talks %d %d %d last %d tune at %d path %d postcards %04x flown %d",
 				s.scene, s.newGame, s.portraitPieces[0], s.portraitPieces[1], s.portraitPieces[2], s.portraitPieces[3], s.secretDoor, s.beckyTalked, s.pianoSolved,
-				s.balloon, s.wonChase, s.chaseLevel, s.talks[0], s.talks[1], s.talks[2], s.lastSuspect, _vm->_tuneAt, _vm->_mazePath);
+				s.balloon, s.wonChase, s.chaseLevel, s.talks[0], s.talks[1], s.talks[2], s.lastSuspect, _vm->_tuneAt, _vm->_mazePath, s.postcards, s.balloonFlown);
 		} else if (word[0] == "shuffles") {
 			if (!checkShuffles(number(1)))
 				fail(line);

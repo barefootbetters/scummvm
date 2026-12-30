@@ -28,6 +28,7 @@
 #include "graphics/managed_surface.h"
 #include "graphics/pixelformat.h"
 #include "graphics/scaler.h"
+#include "gui/gui-manager.h"
 #include "detectivebarbie/console.h"
 #include "detectivebarbie/detectivebarbie.h"
 #include "detectivebarbie/screens/chase.h"
@@ -39,6 +40,7 @@ DetectiveBarbieEngine::DetectiveBarbieEngine(OSystem *syst, const ADGameDescript
 	: Engine(syst), _desc(desc), _random("detectivebarbie"), _lines(_sound, _random) {
 	const Common::FSNode game(ConfMan.getPath("path"));
 	SearchMan.addSubDirectoryMatching(game, "data");
+	SearchMan.addSubDirectoryMatching(game, "data/photos");
 	SearchMan.addSubDirectoryMatching(game, "audio");
 	SearchMan.addSubDirectoryMatching(game, "audio/dialogue");
 }
@@ -73,13 +75,21 @@ Common::Error DetectiveBarbieEngine::run() {
 			_nextPlace = ConfMan.getInt("boot_param");
 	}
 
+	if (_signInNext) {
+		showLogos();
+		playMovie("intro1");
+	}
+
 	while (!shouldQuit()) {
 		if (_signInNext) {
 			signIn();
 			continue;
 		}
-		if (!_loadedSpot.set)
+		if (!_loadedSpot.set) {
 			_state.advance(_random, _nextPlace);
+			if (_state.step == GameState::kLastStep)
+				_nextPlace = kPlaceEnding;
+		}
 		enterRoom(_nextPlace, _nextEntrance);
 	}
 	return Common::kNoError;
@@ -97,6 +107,9 @@ void DetectiveBarbieEngine::signIn() {
 		if (_loadedSpot.set || shouldQuit())
 			return;
 		_state.reset(_random);
+		playMovie("intro2");
+		if (_leaving)
+			return;
 		leaveTo(kPlaceLibrary, kFirstEntrance);
 		_signInNext = false;
 	} else if (result == SignIn::kLoadGame) {
@@ -132,6 +145,39 @@ void DetectiveBarbieEngine::openComputer() {
 	_lines.resume(_system->getMillis());
 }
 
+// From a frame in the hotel
+void DetectiveBarbieEngine::openScrapbook() {
+	const PhotoFrame frame = (PhotoFrame)_photoFrameWanted;
+	_photoFrameWanted = -1;
+	_roomPicture.copyFrom(_screen);
+	_sound.pauseMusic(true);
+	_lines.pause();
+	wipe(false);
+	if (choosePhoto(frame))
+		pastePhotos();
+	_sound.pauseMusic(false);
+	_stillSince = _now;
+	_lines.resume(_system->getMillis());
+}
+
+// ---- Printing ----
+
+bool DetectiveBarbieEngine::loadPage(const Common::Path &name, Graphics::ManagedSurface &page) {
+	Common::File file;
+	if (file.open(name) && Photos::read(file, page))
+		return true;
+	warning("Can't print %s", name.toString().c_str());
+	return false;
+}
+
+void DetectiveBarbieEngine::print(const Graphics::ManagedSurface &page) {
+	if (_script->active()) {
+		_script->keepPage(page);
+		return;
+	}
+	g_gui.printImage(page);
+}
+
 // ---- Saved games ----
 
 bool DetectiveBarbieEngine::hasFeature(EngineFeature f) const {
@@ -143,11 +189,11 @@ bool DetectiveBarbieEngine::canLoadGameStateCurrently(Common::U32String *msg) {
 }
 
 bool DetectiveBarbieEngine::canSaveGameStateCurrently(Common::U32String *msg) {
-	return _place && !_flatScreens && !_dark && !_leaving && !_controlsOff;
+	return _place && !_movie && !_flatScreens && !_dark && !_leaving && !_controlsOff;
 }
 
 Common::Error DetectiveBarbieEngine::sync(Common::Serializer &s) {
-	enum { kVersion = 4 };       // 1 had no places outside, 2 no puzzles for the globe and the gazebo, 3 no chases
+	enum { kVersion = 5 };       // 1 had no places outside, 2 no puzzles for the globe and the gazebo, 3 no chases, 4 no postcards
 	if (!s.matchBytes("DBV2", 4) || !s.syncVersion(kVersion))
 		return Common::kReadingFailed;
 	Common::String name = _playerName;
@@ -221,11 +267,23 @@ void DetectiveBarbieEngine::enterRoom(int place, int entrance) {
 	_toolInHand = -1;
 	_wayOpen = false;
 	_computerWanted = false;
+	_photoFrameWanted = -1;
 	_actorCount = 0;
 	_mail.clear();
 	for (auto &actor : _actors)
 		actor = Actor();
 	_now = _system->getMillis();
+
+	static const struct {
+		int place, card;
+	} kPostcards[] = {
+		{ kPlaceBeachRacers, 0 }, { kPlaceBoats, 1 }, { kPlaceBeach, 2 }, { kPlaceBalloon, 3 }, { kPlaceHangGlider, 6 },
+		{ kPlaceGazebo, 8 }, { kPlaceFacade, 10 }, { kPlaceBallroom, 11 }, { kPlaceLighthouse, 12 }
+	};
+	for (const auto &p : kPostcards) {
+		if (p.place == place)
+			_state.addPostcard(p.card);
+	}
 
 	switch (place) {
 	case kPlaceAttic:
@@ -290,42 +348,35 @@ void DetectiveBarbieEngine::enterRoom(int place, int entrance) {
 	case kPlaceBoats:
 		enterChase(place);
 		break;
-	default: {
-		// Not in the engine yet. Go on to where it would have sent her.
-		static const struct {
-			int place, to, entrance;
-		} kAfter[] = {
-			{ kPlaceGondola, kPlaceLighthouse, 2 },
-			{ kPlaceSpyglass, kPlaceLighthouseInside, 0 },
-			{ kPlaceAtticWindow, kPlaceAttic, 0 },
-			{ kPlaceBalloon, kPlaceBoathouse, 2 }
-		};
-		debug("Place %d isn't in the engine yet", place);
-		if (place == kPlaceSpyglass || place == kPlaceAtticWindow || place == kPlaceBalloon)
-			_state.lookOut(place);
-		_nextPlace = kPlaceLobby;
-		_nextEntrance = 0;
-		for (const auto &after : kAfter) {
-			if (after.place == place) {
-				_nextPlace = after.to;
-				_nextEntrance = after.entrance;
-			}
-		}
-		if (place == kPlaceClosePicture) {
-			_nextPlace = from == kPlaceFrontDesk ? kPlaceFrontDesk : kPlaceLobby;
-			_nextEntrance = 1;
-		}
-		_place = _nextPlace;
-		return;
-	}
+	case kPlaceGondola:
+		playMovie("gondola");
+		if (!_leaving)
+			leaveTo(kPlaceLighthouse, 2);
+		break;
+	case kPlaceSpyglass:
+	case kPlaceAtticWindow:
+	case kPlaceBalloon:
+		lookOut(place);
+		break;
+	case kPlacePostcards:
+		showPostcards();
+		if (!_leaving)
+			leaveTo(from == kPlaceFrontDesk ? kPlaceFrontDesk : kPlaceLobby, 1);
+		break;
+	case kPlaceEnding:
+		playEnding();
+		break;
+	default:
+		warning("There's no place %d", place);
+		leaveTo(kPlaceLobby, 0);
+		break;
 	}
 	_lines.clear();
 	_sound.stopAll();
 	debug("Left place %d", place);
 }
 
-// When nobody runs away here, she practices until she's had enough. The movies after a
-// chase aren't in the engine yet.
+// When nobody runs away here, she practices until she's had enough
 void DetectiveBarbieEngine::enterChase(int place) {
 	const bool practice = !_state.isChaseOn(place);
 	const int level = practice ? (int)GameState::kPracticeChase : _state.chaseLevel;
@@ -343,8 +394,19 @@ void DetectiveBarbieEngine::enterChase(int place) {
 	}
 	if (_leaving || shouldQuit())
 		return;
+	const bool won = !practice && result == Chase::kWon;
 	if (!practice)
-		_state.endChase(_random, place, result == Chase::kWon);
+		_state.endChase(_random, place, won);
+	// After the first chase someone gives up what they took. After the last one it's all over.
+	const bool last = won && _state.step == GameState::kLastStep;
+	if (place == kPlaceHangGlider)
+		playMovie(practice ? "hang3" : won && !last ? "hangc" : "hangl", practice ? "hang3" : last ? "hangcend" : won ? "hangc" : "hangl");
+	else if (place == kPlaceBeachRacers)
+		playMovie(won && !last ? "atvc" : "atv3", practice ? "atv3" : last ? "atvcend" : won ? "atvc" : "atvl");
+	else
+		playMovie(practice ? "boat3" : won ? "boatc" : "boatl", practice ? "boat3" : last ? "boatcend" : won ? "boatc" : "boatl");
+	if (_leaving || shouldQuit())
+		return;
 	if (place == kPlaceBoats)
 		leaveTo(kPlaceBoathouse, 1);
 	else
@@ -352,6 +414,7 @@ void DetectiveBarbieEngine::enterChase(int place) {
 }
 
 void DetectiveBarbieEngine::handleEvents() {
+	enum { kSmallestGlass = 10, kLargestGlass = 125 };
 	Common::Event event;
 	while (_eventMan->pollEvent(event)) {
 		switch (event.type) {
@@ -363,10 +426,10 @@ void DetectiveBarbieEngine::handleEvents() {
 		case Common::EVENT_LBUTTONDOWN:
 			_mouse = event.mouse;
 			_clicked = !_controlsOff;
-			_buttonDown = true;
+			_buttonDown = _anyInput = true;
 			break;
 		case Common::EVENT_RBUTTONDOWN:
-			_rightClicked = true;
+			_rightClicked = _anyInput = true;
 			break;
 		case Common::EVENT_LBUTTONUP:
 			_buttonDown = false;
@@ -376,8 +439,13 @@ void DetectiveBarbieEngine::handleEvents() {
 				_shiftHeld = false;
 			break;
 		case Common::EVENT_KEYDOWN:
+			_anyInput = true;
 			if (event.kbd.keycode == Common::KEYCODE_LSHIFT || event.kbd.keycode == Common::KEYCODE_RSHIFT)
 				_shiftHeld = true;
+			else if (event.kbd.keycode == Common::KEYCODE_F1)
+				_glassRadius = MIN<int>(_glassRadius + 1, kLargestGlass);
+			else if (event.kbd.keycode == Common::KEYCODE_F2)
+				_glassRadius = MAX<int>(_glassRadius - 1, kSmallestGlass);
 			else if (event.kbd.ascii == ' ')
 				_launcher.keys[1] = true;
 			else if (event.kbd.ascii == '\r')
@@ -440,6 +508,11 @@ void DetectiveBarbieEngine::roomLoop() {
 
 		if (_computerWanted) {
 			openComputer();
+			_wipeIn = true;
+			continue;
+		}
+		if (_photoFrameWanted >= 0) {
+			openScrapbook();
 			_wipeIn = true;
 			continue;
 		}

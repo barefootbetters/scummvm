@@ -34,13 +34,12 @@ void DetectiveBarbieEngine::enterLanding(int entrance) {
 		{ 2303, 416, 393, 38 },   // The stairs
 		{ 2574, 448, 169, 38 }    // The lift
 	};
+	static const int16 kButtons[3] = { 736, 1133, 1696 };
 	SpriteFile sprites;
 	sprites.load("landing.spr");
 	_room.load("landing", 63, 245, 500, 175);
 	_room.setCamera(2.5, 600, 450);
-	pastePicture("picture2.spr", 668, 244, 782, 327);
-	pastePicture("picture3.spr", 1073, 245, 1180, 326);
-	pastePicture("picture4.spr", 1641, 246, 1751, 327);
+	pastePhotos();
 	_room.addBox({ 0, 2600, 250, 550, 480, 600 });
 	_room.addBox({ 2705, 2800, 230, 600, 0, 300 });
 	_room.addBox({ 555, 745, 150, 650, 423, 600 });
@@ -56,6 +55,8 @@ void DetectiveBarbieEngine::enterLanding(int entrance) {
 	spawn(&DetectiveBarbieEngine::actLandingLiftDial, sprites, 2624, 184, 188);
 	spawn(&DetectiveBarbieEngine::actLandingLiftButton, sprites);
 	spawn(&DetectiveBarbieEngine::actLandingLiftFront, sprites);
+	for (int i = 0; i < 3; i++)
+		spawn(&DetectiveBarbieEngine::actPhotoButton, sprites, kButtons[i], 366, 0, -1, kPhotoLanding + i);
 	spawn(&DetectiveBarbieEngine::actGlassButton, _general);
 	spawn(&DetectiveBarbieEngine::actComputerButton, _general);
 
@@ -63,24 +64,41 @@ void DetectiveBarbieEngine::enterLanding(int entrance) {
 	roomLoop();
 }
 
-// The player's own pictures hang here. Without any, the game brings its own.
-void DetectiveBarbieEngine::pastePicture(const char *name, int x1, int y1, int x2, int y2) {
-	Common::File f;
-	if (!f.open(name))
-		return;
-	const int w = f.readUint32LE(), h = f.readUint32LE();
-	if (w <= 0 || h <= 0 || w > 4096 || h > 4096 || f.size() < 8 + (int64)w * h * 3)
-		return;
-	Bytes rgb;
-	rgb.resize(w * h * 3);
-	f.read(&rgb[0], rgb.size());
-	Graphics::Surface &picture = _room.picture();
-	for (int y = y1; y < y2; y++) {
-		for (int x = x1; x < x2; x++) {
-			const byte *c = &rgb[((y - y1) * h / (y2 - y1) * w + (x - x1) * w / (x2 - x1)) * 3];
-			picture.setPixel(x, y, picture.format.RGBToColor(c[0], c[1], c[2]));
+// The player's own pictures hang here
+void DetectiveBarbieEngine::pastePhotos() {
+	static const struct {
+		int place;
+		PhotoFrame frame;
+		int x1, y1, x2, y2;
+		uint32 color;
+	} kFrames[] = {
+		{ kPlaceStudy, kPhotoBadge, 280, 167, 353, 222, 0xfefe6c },
+		{ kPlaceLanding, kPhotoLanding, 668, 244, 783, 328, 0x492a18 },
+		{ kPlaceLanding, (PhotoFrame)(kPhotoLanding + 1), 1073, 245, 1181, 327, 0x492a18 },
+		{ kPlaceLanding, (PhotoFrame)(kPhotoLanding + 2), 1641, 246, 1752, 328, 0x492a18 }
+	};
+	Graphics::ManagedSurface photo;
+	for (const auto &f : kFrames) {
+		if (f.place == _place && Photos::load(f.frame, photo))
+			Photos::paste(photo, _room.picture(), Common::Rect(f.x1, f.y1, f.x2, f.y2), f.color);
+	}
+}
+
+// The red button below a frame. p0 is the frame.
+void DetectiveBarbieEngine::actPhotoButton(Actor &me) {
+	ACTOR_BEGIN
+	me.width = 24;
+	me.height = 7;
+	for (;;) {
+		me.message = kNoMessage;
+		ACTOR_WAIT(50);
+		if (me.message == kClicked) {
+			_lines.clear();
+			_sound.playEffect("lasfx001.wpk");
+			_photoFrameWanted = me.p[0];
 		}
 	}
+	ACTOR_END
 }
 
 void DetectiveBarbieEngine::actLandingLiftDoor(Actor &me) {

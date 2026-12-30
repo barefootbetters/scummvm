@@ -63,7 +63,7 @@ static const uint32 kDCStartBits = 11;
 
 namespace Video {
 
-BinkDecoder::BinkDecoder() {
+BinkDecoder::BinkDecoder(bool swapPlanes) : _swapPlanes(swapPlanes) {
 	_bink = 0;
 }
 
@@ -109,7 +109,7 @@ bool BinkDecoder::loadStream(Common::SeekableReadStream *stream) {
 
 	// BIKh and BIKi swap the chroma planes
 	addTrack(new BinkVideoTrack(width, height, frameCount,
-			Common::Rational(frameRateNum, frameRateDen), (id == kBIKhID || id == kBIKiID), videoFlags & kVideoFlagAlpha, id));
+			Common::Rational(frameRateNum, frameRateDen), (id == kBIKhID || id == kBIKiID) != _swapPlanes, videoFlags & kVideoFlagAlpha, id));
 
 	uint32 audioTrackCount = _bink->readUint32LE();
 

@@ -46,12 +46,15 @@ protected:
 	/** Waits until nobody is talking, and stops them for a click. True unless there was one. */
 	bool waitForSpeech();
 	bool takeClick(Common::Point &at);
-	void drawSprite(int table, int x, int y, int scale = 256);
+	void drawSprite(int table, int x, int y, int scale = 256, const SpriteFile *sprites = nullptr);
 	void drawActor(Actor &a);
 	bool closing() const;
+	/** Draws this screen without the pointer. */
+	void grab(Graphics::ManagedSurface &picture);
 
 	DetectiveBarbieEngine *_vm;
 	SpriteFile _sprites;
+	const SpriteFile *_pointerSprites; ///< The pointer is the first one
 	GameState &_state;
 	Sound &_sound;
 	bool _pointer = true;
@@ -100,8 +103,107 @@ protected:
 	void draw() override;
 
 private:
+	void print();
+
 	Common::String _number;
+	Graphics::ManagedSurface _photo;
 	int _pressed = -1;
+};
+
+/** Four sides of four postcards. */
+class PostcardRack : public FlatScreen {
+public:
+	PostcardRack(DetectiveBarbieEngine *vm);
+	/** The card she picks, or -1. */
+	int run();
+
+protected:
+	void draw() override;
+
+private:
+	Graphics::ManagedSurface _photos[3];
+	int _pressed = -1;
+};
+
+/** One postcard, and the ways to print it. */
+class PostcardPrinter : public FlatScreen {
+public:
+	PostcardPrinter(DetectiveBarbieEngine *vm, int card);
+	void run();
+
+protected:
+	void draw() override;
+
+private:
+	PhotoFrame photoFrame() const;
+	void loadPhoto();
+	void turn(int by);
+	void print();
+
+	Graphics::ManagedSurface _photo;
+	int _card;
+	int _pressed = -1;
+};
+
+/** In the order of the list in scrapbook.cpp. */
+enum ScrapbookButton {
+	kScrapbookImport,
+	kScrapbookExport,
+	kScrapbookReturn,
+	kScrapbookTrash,
+	kScrapbookHelp,
+	kScrapbookLeft,
+	kScrapbookRight,
+	kScrapbookButtons
+};
+
+/** The player's own pictures. */
+class Scrapbook : public FlatScreen {
+public:
+	Scrapbook(DetectiveBarbieEngine *vm);
+	/** False if none was picked. */
+	bool run(Graphics::ManagedSurface &photo);
+
+protected:
+	void draw() override;
+
+private:
+	struct Art {
+		Common::Rect at;
+		Graphics::ManagedSurface picture;
+		Common::Array<bool> drawn;     ///< Empty if all of it is
+	};
+
+	static Common::String fileName(const char *number);
+	void loadArt(const char *name, Art &art);
+	void drawArt(const Art &art, int x, int y);
+	void loadPage();
+	Common::Rect spot(int i) const;
+	void say(int line);
+	void import();
+	bool loadSelected(Graphics::ManagedSurface &photo) const;
+	void click(const Common::Point &at);
+
+	Bytes _wad;
+	Art _back, _arrow, _question, _buttons[kScrapbookButtons];
+	Common::StringArray _files;
+	Graphics::ManagedSurface _shown[24];
+	int _page = 0, _selected = -1;
+	bool _helping = false;             ///< The next click asks what something is
+	bool _done = false;
+};
+
+/** After the ending: play again? */
+class Final : public FlatScreen {
+public:
+	Final(DetectiveBarbieEngine *vm);
+	bool run();
+
+protected:
+	void draw() override;
+
+private:
+	int _answer = 0;              ///< 1 is yes, 2 is no
 };
 
 /** Clues, suspects, tools and saved games. */
@@ -152,6 +254,7 @@ private:
 	void playHotClue();
 	void credits();
 	void drawStatic();
+	void print();
 
 	const bool _fromSignIn;
 	Mode _mode = kNothing;
@@ -164,6 +267,7 @@ private:
 	Question _question = kNoQuestion;
 	int _answer = -1;
 	bool _saved = false;
+	bool _printing = false;
 	bool _items = true;
 	bool _playingWave = false;
 	bool _friendShown = false;

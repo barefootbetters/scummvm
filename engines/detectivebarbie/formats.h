@@ -40,6 +40,8 @@ void loadUnpacked(const Common::Path &name, Bytes &out);
 
 /** Loads a .c16 picture in the screen's format, one row after another. */
 void loadPicture(const Common::Path &name, int width, int height, Bytes &out);
+/** The same for one with a palette (.pal). */
+void loadPicture(const Common::Path &name, const Common::Path &palette, int width, int height, Bytes &out);
 
 /** Unpacks a .wpk sound to a whole WAV file. The caller owns the stream. */
 Common::SeekableReadStream *unpackWpk(const Bytes &data);

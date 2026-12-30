@@ -44,6 +44,8 @@ public:
 	int playSpeech(const char *name);
 	/** The same for a .wpk that's already loaded. */
 	int playSpeech(const Bytes &wpk);
+	/** One of the scrapbook's sounds (.wv5), as speech or as an effect. */
+	void playScrapbook(const char *name, bool effect = false);
 	void stopSpeech();
 	bool isTalking() const;
 	void pauseMusic(bool pause);

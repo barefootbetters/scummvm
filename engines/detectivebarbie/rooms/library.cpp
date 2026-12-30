@@ -53,6 +53,7 @@ void DetectiveBarbieEngine::enterLibrary(int entrance) {
 	} else if (!loaded && _state.step == 2 && _state.scene == kSceneCase + 1) {
 		_state.scene = kScenePortrait;
 		scene = "cs2";
+		_state.addPostcard(kPostcardPortrait);
 	} else if (!loaded && _state.scene == kSceneThief) {
 		scene = "cs3";
 	}

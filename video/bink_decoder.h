@@ -68,7 +68,8 @@ namespace Video {
  */
 class BinkDecoder : public VideoDecoder {
 public:
-	BinkDecoder();
+	/** Some games mixed up U and V when they turned them into colors. That needs the planes swapped. */
+	BinkDecoder(bool swapPlanes = false);
 	~BinkDecoder();
 
 	bool loadStream(Common::SeekableReadStream *stream) override;
@@ -84,6 +85,8 @@ protected:
 	uint32 findKeyFrame(uint32 frame) const;
 
 private:
+	bool _swapPlanes;
+
 	static const int kAudioChannelsMax  = 2;
 	static const int kAudioBlockSizeMax = (kAudioChannelsMax << 11);
 

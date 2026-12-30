@@ -250,7 +250,8 @@ void DetectiveBarbieEngine::drawActors(bool inGlass) {
 }
 
 void DetectiveBarbieEngine::drawGlass() {
-	enum { kRadius = 75, kFrameColors = 250, kFrame = 251 };
+	const int radius = _glassRadius;
+	enum { kFrameColors = 250, kFrame = 251 };
 	Common::Array<int> order;
 	if (_room.isFlat()) {
 		// Everything is drawn again, with what only the glass shows
@@ -259,10 +260,10 @@ void DetectiveBarbieEngine::drawGlass() {
 		_room.drawBackground(_screen);
 		drawActors(true);
 		SWAP(shown, _screen);
-		Room::magnify(_screen, shown, _mouse.x, _mouse.y, kRadius);
+		Room::magnify(_screen, shown, _mouse.x, _mouse.y, radius);
 		shown.free();
 	} else {
-		_room.drawGlass(_screen, _mouse.x, _mouse.y, kRadius);
+		_room.drawGlass(_screen, _mouse.x, _mouse.y, radius);
 		drawOrder(order);
 	}
 	for (int i : order) {
@@ -289,9 +290,9 @@ void DetectiveBarbieEngine::drawGlass() {
 	}
 
 	Blit rim;
-	rim.x = _mouse.x + kRadius * 68 / 125;
-	rim.y = _mouse.y + kRadius * 156 / 125;
-	rim.scale = kRadius * 256 / 125;
+	rim.x = _mouse.x + radius * 68 / 125;
+	rim.y = _mouse.y + radius * 156 / 125;
+	rim.scale = radius * 256 / 125;
 	rim.palette = _general.palette(kFrameColors);
 	_room.drawSprite(_screen, _general.block(kFrame), rim);
 }

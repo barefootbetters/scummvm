@@ -59,6 +59,12 @@ enum Scene {
 	kSceneThief = 5
 };
 
+/** The postcards that aren't for a place. */
+enum Postcard {
+	kPostcardPortrait = 4,
+	kPostcardRainbow = 7
+};
+
 /** What the player has done, and how this game was shuffled. A saved game holds this. */
 class GameState {
 public:
@@ -69,7 +75,8 @@ public:
 		kHints = 21,
 		kSuspects = 5,
 		kTune = 6,
-		kLastStep = 8
+		kLastStep = 8,
+		kPostcards = 16
 	};
 
 	/** Shuffles a new game. */
@@ -82,8 +89,8 @@ public:
 	/** Whether the room is where someone runs away just now. */
 	bool isChaseOn(int room) const;
 	void endChase(Common::RandomSource &random, int room, bool won);
-	/** When she has looked out from high up. She may see where to go next. */
-	void lookOut(int room);
+	/** When she looks out from high up. The recording of where to go next, or nothing if she doesn't see it. */
+	Common::String lookOut(Common::RandomSource &random, int room);
 	void sync(Common::Serializer &s);
 
 	/** Puts another clue at a spot where she hasn't found one. */
@@ -117,6 +124,9 @@ public:
 	int lastLookout = 0;          ///< The room she last looked out in. It isn't saved.
 	int places[kStoryPlaces + 1]; ///< Where each step sends the player
 	int culprit;                  ///< 0 to 2
+	bool hasPostcard(int card) const { return postcards & (1 << card); }
+	void addPostcard(int card) { postcards |= 1 << card; }
+
 	bool hints[kHints];
 	bool pictureHeard[4];         ///< Which of the torn pictures Barbie has talked about
 
@@ -137,6 +147,8 @@ public:
 	bool pianoSolved;             ///< What it opened is still there
 	int balloon;                  ///< 0 hangs, 1 on its way down, 2 ready
 	byte hedges;                  ///< In the maze. Bit n is on when hedge n is closed
+	bool balloonFlown;            ///< The first flight always shows something
+	uint16 postcards;             ///< Bit n is on when she has card n
 	bool wonChase;                ///< Its prize is waiting
 	enum { kHardestChase = 3, kPracticeChase = 2 };
 	int chaseLevel;               ///< One less each time she loses, down to 0

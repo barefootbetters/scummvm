@@ -30,6 +30,7 @@ void DetectiveBarbieEngine::enterStudy() {
 	SpriteFile sprites;
 	sprites.load("study.spr");
 	_room.loadFlat("study");
+	pastePhotos();
 
 	spawnFlatBarbie();
 	spawn(&DetectiveBarbieEngine::actPointer, _general);

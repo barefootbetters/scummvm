@@ -31,6 +31,11 @@ enum {
 	kRoomBeach = 18
 };
 
+enum {
+	kFirstPostcards = 1 << 5 | 7 << 13, ///< The friends, and three for the player's own pictures
+	kStudyPostcard = 9
+};
+
 /** Where each clue points. These are the story's places, not the rooms' numbers. */
 static const byte kCluePlaces[GameState::kClues] = {
 	9, 9, 9, 12, 2, 2, 2, 2, 2, 11, 11, 11, 11, 11, 8, 8, 8, 8, 1, 13, 10, 10, 10, 10, 10,
@@ -65,6 +70,8 @@ void GameState::reset(Common::RandomSource &random) {
 	beckyTalked = false;
 	pianoSolved = false;
 	balloon = 0;
+	balloonFlown = false;
+	postcards = kFirstPostcards;
 	wonChase = false;
 	chaseLevel = kHardestChase;
 	gameRoomStage = 0;
@@ -141,6 +148,7 @@ int GameState::portraitPicture() const {
 void GameState::startCase() {
 	addTool(firstTool(places[1]));
 	addTool(kToolPicture1);
+	addPostcard(kStudyPostcard);
 	step = 1;
 }
 
@@ -329,15 +337,47 @@ void GameState::endChase(Common::RandomSource &random, int room, bool won) {
 }
 
 // Some places can't be seen from everywhere, and the same view twice in a row shows nothing new
-void GameState::lookOut(int room) {
-	enum { kFromSpyglass = 24, kFromAttic = 25, kFromBalloon = 26 };
+Common::String GameState::lookOut(Common::RandomSource &random, int room) {
+	enum { kFromSpyglass = 24, kFromAttic = 25, kFromBalloon = 26, kUsuallyNothing = 5 };
+	const bool first = room == kFromBalloon && !balloonFlown;
 	const bool again = room == lastLookout;
 	lastLookout = room;
-	if (step != 5 || again)
-		return;
-	const int place = places[6];
-	if (room == kFromAttic ? place == 8 || place >= 10 : room == kFromBalloon ? place != 8 : room == kFromSpyglass)
+	if (room == kFromBalloon)
+		balloonFlown = true;
+	if (!first && (step < 5 || again || (step > 5 && random.getRandomNumber(kUsuallyNothing - 1))))
+		return Common::String();
+
+	const char *seen = nullptr;
+	switch (places[step == 5 ? 6 : step]) {
+	case 0:
+	case 1:
+	case 2:
+	case 3:
+	case 6:
+	case 7:
+	case 9:
+		seen = room == kFromAttic ? nullptr : "ho"; // They're in the hotel, and so is the attic
+		break;
+	case 5:
+		seen = "ga";
+		break;
+	case 8:
+		seen = room == kFromBalloon ? nullptr : "bh";
+		break;
+	case 10:
+		seen = "gh";
+		break;
+	case 11:
+		seen = "be";
+		break;
+	default:
+		break;
+	}
+	if (!seen)
+		return Common::String();
+	if (step == 5)
 		step = 6;
+	return Common::String::format("hu%s%s", room == kFromBalloon ? "ba" : room == kFromAttic ? "wi" : "sg", seen);
 }
 
 // Finding a clue again moves it to the end of the list. The clues to a chase end step 6.
@@ -577,6 +617,13 @@ void GameState::sync(Common::Serializer &s) {
 		s.syncAsByte(chaseLevel);
 	else
 		chaseLevel = kHardestChase;
+	if (s.getVersion() >= 5) {
+		s.syncAsByte(balloonFlown);
+		s.syncAsUint16LE(postcards);
+	} else {
+		balloonFlown = false;
+		postcards = kFirstPostcards | (step ? 1 << kStudyPostcard : 0);
+	}
 	if (s.isLoading()) {
 		// A damaged file mustn't point outside the lists
 		step = MIN<int>(step, kLastStep);

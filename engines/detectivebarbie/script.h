@@ -22,6 +22,7 @@
 #ifndef DETECTIVEBARBIE_SCRIPT_H
 #define DETECTIVEBARBIE_SCRIPT_H
 
+#include "common/fs.h"
 #include "common/str-array.h"
 
 namespace DetectiveBarbie {
@@ -39,6 +40,7 @@ class DetectiveBarbieEngine;
  *   wait ms
  *   skip ms          go ahead in what people are saying
  *   until x|z <|> n  wait for Barbie to get there, for a minute at most
+ *   walk x z         point where she should go until she's there, or on her way out
  *   until free       wait until nobody talks
  *   place n e        go to a place, by an entrance
  *   at x y z         put Barbie there
@@ -46,6 +48,7 @@ class DetectiveBarbieEngine;
  *   shot name        save the screen as name.bmp
  *   say text         write text and Barbie's place to the log
  *   start signin     as the first line: start at the sign-in screen, not in the lobby
+ *   start movies     the same, from the logos on, and with every movie
  *   type text        type on the keyboard. < is backspace
  *   intro            wait for the library after the sign-in
  *   give clue|suspect|tool n
@@ -53,6 +56,7 @@ class DetectiveBarbieEngine;
  *   set what n [m]   change something else in it. See set()
  *   save n, load n   a ScummVM slot
  *   state            write the story to the log
+ *   photo name       the picture to import into the scrapbook, from the script's folder
  *   shuffles n       shuffle n new games, and check that each can be solved
  *   quit
  */
@@ -61,8 +65,14 @@ public:
 	TestScript(DetectiveBarbieEngine *vm);
 
 	bool active() const { return _next < _lines.size(); }
-	bool startsAtSignIn() const { return active() && _lines[_next] == "start signin"; }
+	bool startsAtSignIn() const { return active() && _lines[_next].hasPrefix("start "); }
+	/** Tests don't wait for movies unless they're about them. */
+	bool skipsMovies() const { return active() && !_movies; }
 	void run();
+	/** The file to import into the scrapbook. */
+	Common::FSNode photo() const;
+	/** Saves what would have been printed. */
+	void keepPage(const Graphics::ManagedSurface &page);
 
 private:
 	void fail(const Common::String &line);
@@ -72,7 +82,10 @@ private:
 	DetectiveBarbieEngine *_vm;
 	Common::StringArray _lines;
 	uint _next = 0;
+	int _pages = 0;
+	Common::String _photo;
 	uint32 _wait = 0, _giveUp = 0;
+	bool _movies = false;
 	bool _winChases = false;       ///< Every chase, as soon as it starts
 };
 

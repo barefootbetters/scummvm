@@ -71,7 +71,7 @@ void DetectiveBarbieEngine::enterLobby(int entrance) {
 		spawnClue(spot);
 	spawn(&DetectiveBarbieEngine::actGlassMarker, sprites, 413, 617, 645, 188, 0);
 	spawn(&DetectiveBarbieEngine::actGlassMarker, sprites, 400, 595, 645, 190, 1);
-	spawn(&DetectiveBarbieEngine::actPictureClose, _general);
+	spawn(&DetectiveBarbieEngine::actPostcardRack, _general);
 	spawn(&DetectiveBarbieEngine::actBell, _general, 650, 413);
 
 	_sound.playMusic("bd2mus01.wav");
@@ -218,7 +218,7 @@ void DetectiveBarbieEngine::actPictureTile(Actor &me) {
 	ACTOR_END
 }
 
-void DetectiveBarbieEngine::actPictureClose(Actor &me) {
+void DetectiveBarbieEngine::actPostcardRack(Actor &me) {
 	ACTOR_BEGIN
 	if (_place == kPlaceFrontDesk) {
 		me.x = 170;
@@ -236,7 +236,7 @@ void DetectiveBarbieEngine::actPictureClose(Actor &me) {
 		me.message = kNoMessage;
 		ACTOR_WAIT(50);
 	} while (me.message != kClicked);
-	leaveTo(kPlaceClosePicture, 0);
+	leaveTo(kPlacePostcards, 0);
 	ACTOR_WAIT_FOREVER;
 	ACTOR_END
 }

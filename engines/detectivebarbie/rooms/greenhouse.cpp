@@ -65,6 +65,7 @@ void DetectiveBarbieEngine::actCrystalSpot(Actor &me) {
 		_toolInHand = -1;
 		_lines.say(kSayToolWorks);
 		_state.setToolUsed(kToolCrystal);
+		_state.addPostcard(kPostcardRainbow);
 		_state.moveClue(_random, kSpot);
 		_sound.playEffect("ghsfx003.wpk");
 		me.draw = kInRoom;

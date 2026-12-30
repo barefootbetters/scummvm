@@ -38,7 +38,7 @@ void DetectiveBarbieEngine::enterFrontDesk() {
 	for (int i = 0; i < ARRAYSIZE(_state.pictureTiles); i++)
 		spawn(&DetectiveBarbieEngine::actDeskTile, sprites);
 	addHiddenTool(48, drawer);
-	spawn(&DetectiveBarbieEngine::actPictureClose, _general);
+	spawn(&DetectiveBarbieEngine::actPostcardRack, _general);
 	spawn(&DetectiveBarbieEngine::actBell, _general, 384, 230);
 	spawn(&DetectiveBarbieEngine::actGlassButton, _general);
 	spawn(&DetectiveBarbieEngine::actComputerButton, _general);

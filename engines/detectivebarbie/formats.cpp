@@ -236,6 +236,22 @@ void loadPicture(const Common::Path &name, int width, int height, Bytes &out) {
 	}
 }
 
+void loadPicture(const Common::Path &name, const Common::Path &palette, int width, int height, Bytes &out) {
+	Bytes in, colors;
+	loadUnpacked(name, in);
+	loadFile(palette, colors);
+	const uint count = colors.size() < 12 ? 0 : MIN<uint32>(READ_LE_UINT32(&colors[8]), (colors.size() - 12) / 4);
+	if (in.size() < (uint)width * height || !count)
+		error("%s is too small", name.toString().c_str());
+	const Graphics::PixelFormat screen = g_system->getScreenFormat();
+	out.resize(width * height * 2);
+	uint16 *p = (uint16 *)&out[0];
+	for (int i = 0; i < width * height; i++) {
+		const byte *c = &colors[12 + 4 * (in[i] < count ? in[i] : 0)];
+		p[i] = screen.RGBToColor(c[0], c[1], c[2]);
+	}
+}
+
 int LipSync::mouth(uint32 start, uint32 now) const {
 	if (!start || open.empty() || !msPerStep)
 		return -1;

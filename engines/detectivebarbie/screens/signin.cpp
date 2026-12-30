@@ -141,6 +141,8 @@ Badge::Badge(DetectiveBarbieEngine *vm) : FlatScreen(vm, "badge.c16", "badge.s16
 
 void Badge::draw() {
 	enum { kLeftHalf = 9, kRightHalf = 12 };
+	if (_photo.w)
+		Photos::paste(_photo, _vm->_screen, Common::Rect(298, 104, 456, 222), 0x7473a7);
 	drawSprite(kLeftHalf, 160, 240);
 	drawSprite(kRightHalf, 480, 240);
 	_vm->_text.draw(_vm->_screen, kFontName, Names::display(_vm->_playerName), 197, 230, 127, 1, 125);
@@ -151,10 +153,24 @@ void Badge::draw() {
 		drawSprite(6, 76, 424);
 }
 
-// The photo and the printer aren't in the engine yet
+// The page is the badge on its side
+void Badge::print() {
+	Graphics::ManagedSurface badge, page;
+	const int pressed = _pressed;
+	_pressed = -1;
+	grab(badge);
+	_pressed = pressed;
+	page.create(badge.h, badge.w, badge.format);
+	for (int y = 0; y < badge.h; y++) {
+		for (int x = 0; x < badge.w; x++)
+			page.setPixel(y, badge.w - 1 - x, badge.getPixel(x, y));
+	}
+	_vm->print(page);
+}
+
 void Badge::run() {
 	enum { kArrow = 3, kPrinter = 6 };
-	static const Common::Rect kGoOn(497, 394, 619, 464), kPrint(12, 394, 135, 464);
+	static const Common::Rect kGoOn(497, 394, 619, 464), kPrint(12, 394, 135, 464), kPhoto(214, 394, 423, 464);
 	_vm->_mouse = Common::Point(320, 240);
 	g_system->warpMouse(320, 240);
 	show();
@@ -163,13 +179,22 @@ void Badge::run() {
 		Common::Point at;
 		if (!takeClick(at))
 			continue;
+		if (kPhoto.contains(at)) {
+			hide();
+			if (_vm->choosePhoto(kPhotoBadge))
+				Photos::load(kPhotoBadge, _photo);
+			if (closing())
+				return;
+			show();
+			continue;
+		}
 		_pressed = kGoOn.contains(at) ? kArrow : kPrint.contains(at) ? kPrinter : -1;
 		if (_pressed < 0)
 			continue;
 		wait(250);
-		if (_pressed == kArrow)
-			break;
-		_pressed = -1;
+		if (_pressed == kPrinter)
+			print();
+		break;
 	}
 	hide();
 	_sound.stopAll();

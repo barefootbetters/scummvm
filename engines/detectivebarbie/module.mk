@@ -9,7 +9,9 @@ MODULE_OBJS = \
 	formats.o \
 	lines.o \
 	metaengine.o \
+	movie.o \
 	names.o \
+	photos.o \
 	pointer.o \
 	room.o \
 	script.o \
@@ -39,7 +41,9 @@ MODULE_OBJS = \
 	screens/chase.o \
 	screens/computer.o \
 	screens/glider.o \
+	screens/postcards.o \
 	screens/race.o \
+	screens/scrapbook.o \
 	screens/screen.o \
 	screens/signin.o
 
