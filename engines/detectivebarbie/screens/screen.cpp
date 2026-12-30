@@ -48,8 +48,19 @@ void FlatScreen::compose() {
 	_vm->_screen.copyRectToSurface(&_pixels[0], kScreenWidth * 2, 0, 0, kScreenWidth, kScreenHeight);
 	draw();
 	if (_pointer)
-		drawSprite(0, _vm->_mouse.x, _vm->_mouse.y, 256, _pointerSprites);
+		drawPointer();
 	drawOver();
+}
+
+// At the left and the bottom the whole arrow is off the screen. With a remote, that's easily reached and looks as
+// if it's gone, so there it stays in view, as it does in the rooms.
+void FlatScreen::drawPointer() {
+	enum { kSide = 30, kBottom = 450 };
+	const Common::Point &at = _vm->_mouse;
+	if (_vm->_remote)
+		drawSprite(0, MAX<int>(at.x, kSide), MIN<int>(at.y, kBottom), 256, _pointerSprites);
+	else
+		drawSprite(0, at.x, at.y, 256, _pointerSprites);
 }
 
 void FlatScreen::show() {

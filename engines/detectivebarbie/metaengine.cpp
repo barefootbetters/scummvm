@@ -54,6 +54,7 @@ public:
 		act->setRightClickEvent();
 		act->addDefaultInputMapping("MOUSE_RIGHT");
 		act->addDefaultInputMapping("JOY_B");
+		act->addDefaultInputMapping("AC_BACK"); // A TV remote's BACK
 		keymap->addAction(act);
 		return Common::Keymap::arrayOf(keymap);
 	}

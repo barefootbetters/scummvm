@@ -28,11 +28,25 @@
 
 namespace DetectiveBarbie {
 
+// A TV's remote (gui_dpad_focus) can't steer while OK is held, so a press starts her and the next one stops
+// her. Letting go after a long press stops her too.
+bool Chase::isDriving() {
+	enum { kLongPress = 500 };
+	if (_vm._clicked) {
+		_driving = !_driving;
+		_pressedAt = _time;
+	} else if (_wasHeld && !_vm._buttonDown && _time - _pressedAt >= kLongPress) {
+		_driving = false;
+	}
+	_wasHeld = _vm._buttonDown;
+	return _driving;
+}
+
 void Chase::step() {
 	_time += _step;
 	_mouseX = CLIP<int>(_vm._mouse.x, 0, 639);
 	_mouseY = CLIP<int>(_vm._mouse.y, 0, 479);
-	_button = _vm._buttonDown;
+	_button = _vm._remote ? isDriving() : _vm._buttonDown;
 	if (_follow)
 		chase();
 	_clicked = _vm._clicked;

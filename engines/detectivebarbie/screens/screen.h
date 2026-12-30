@@ -46,6 +46,7 @@ protected:
 	/** Waits until nobody is talking, and stops them for a click. True unless there was one. */
 	bool waitForSpeech();
 	bool takeClick(Common::Point &at);
+	void drawPointer();
 	void drawSprite(int table, int x, int y, int scale = 256, const SpriteFile *sprites = nullptr);
 	void drawActor(Actor &a);
 	bool closing() const;

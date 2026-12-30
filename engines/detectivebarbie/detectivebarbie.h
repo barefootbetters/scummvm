@@ -466,6 +466,7 @@ private:
 	Common::Point _mouse;
 	bool _clicked = false;
 	bool _rightClicked = false;    ///< Or Escape. Ends practice
+	bool _remote = false;          ///< Played with a TV's remote
 	bool _buttonDown = false;
 	bool _shiftHeld = false;
 	Common::Array<uint16> _keys;

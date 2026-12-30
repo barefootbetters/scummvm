@@ -54,6 +54,7 @@ DetectiveBarbieEngine::~DetectiveBarbieEngine() {
 }
 
 Common::Error DetectiveBarbieEngine::run() {
+	_remote = (ConfMan.hasKey("gui_dpad_focus") || ConfMan.hasDefault("gui_dpad_focus")) && ConfMan.getBool("gui_dpad_focus");
 	const Graphics::PixelFormat format(2, 5, 6, 5, 0, 11, 5, 0, 0);
 	initGraphics(kScreenWidth, kScreenHeight, &format);
 	// The game draws its own pointer. The system gets a clear one, as a TV shows a busy sign for a hidden one.
@@ -448,7 +449,7 @@ void DetectiveBarbieEngine::handleEvents() {
 			if (event.kbd.keycode == Common::KEYCODE_LSHIFT || event.kbd.keycode == Common::KEYCODE_RSHIFT)
 				_shiftHeld = true;
 			else if (event.kbd.keycode == Common::KEYCODE_ESCAPE)
-				_rightClicked = true; // A TV's remote has no right button
+				_rightClicked = true;
 			else if (event.kbd.keycode == Common::KEYCODE_F1)
 				_glassRadius = MIN<int>(_glassRadius + 1, kLargestGlass);
 			else if (event.kbd.keycode == Common::KEYCODE_F2)

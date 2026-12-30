@@ -77,6 +77,10 @@ protected:
 
 private:
 	void step();
+	bool isDriving();
+
+	bool _driving = false, _wasHeld = false;
+	int _pressedAt = 0;
 
 	int _skip = 0;
 	bool _follow = false;
