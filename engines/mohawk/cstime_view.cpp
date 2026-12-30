@@ -684,6 +684,13 @@ void CSTimeModule::torchDrawProc(Feature *feature) {
 	defaultDrawProc(feature);
 }
 
+void CSTimeModule::signInBackgroundDrawProc(Feature *feature) {
+	// The background doesn't reach the edges of the screen, where the pointer
+	// would leave a trail.
+	_vm->_system->fillScreen(0);
+	defaultDrawProc(feature);
+}
+
 void CSTimeModule::signInTextDrawProc(Feature *feature) {
 	_vm->getSignIn()->drawText();
 }
