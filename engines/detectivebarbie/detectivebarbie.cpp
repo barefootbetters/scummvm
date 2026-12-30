@@ -442,6 +442,8 @@ void DetectiveBarbieEngine::handleEvents() {
 			_anyInput = true;
 			if (event.kbd.keycode == Common::KEYCODE_LSHIFT || event.kbd.keycode == Common::KEYCODE_RSHIFT)
 				_shiftHeld = true;
+			else if (event.kbd.keycode == Common::KEYCODE_ESCAPE)
+				_rightClicked = true; // A TV's remote has no right button
 			else if (event.kbd.keycode == Common::KEYCODE_F1)
 				_glassRadius = MIN<int>(_glassRadius + 1, kLargestGlass);
 			else if (event.kbd.keycode == Common::KEYCODE_F2)

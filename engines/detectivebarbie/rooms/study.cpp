@@ -37,6 +37,7 @@ void DetectiveBarbieEngine::enterStudy() {
 	spawn(&DetectiveBarbieEngine::actLoop, sprites, 359, 342, 10, 14);
 	spawn(&DetectiveBarbieEngine::actStill, sprites, 495, 388, 11, 0, kInRoom);
 	addOpenable(sprites, kOpenStudyCloth, 0);
+	spawn(&DetectiveBarbieEngine::actBadgeButton, _general);
 	const int curtain = addOpenable(sprites, kOpenStudyCurtain);
 	if (!_state.step) {
 		spawn(&DetectiveBarbieEngine::actFirstTool, _general, 280, 248, 309, GameState::firstTool(_state.places[1]) * 2 + 367);
@@ -47,6 +48,25 @@ void DetectiveBarbieEngine::enterStudy() {
 
 	_sound.playMusic("bd2mus03.wav");
 	roomLoop();
+}
+
+// The plaque below the badge's picture, behind the curtain, which is the actor after it. The click doesn't
+// close the curtain.
+void DetectiveBarbieEngine::actBadgeButton(Actor &me) {
+	static const Common::Rect kPlaque(371, 225, 394, 234);
+	ACTOR_BEGIN
+	for (;;) {
+		me.p[0] = _clicks;
+		while (me.p[0] == _clicks || !kPlaque.contains(_clickSpot) || other(me, 1).p[1] || other(me, 1).p[2] == _clicks) {
+			me.p[0] = _clicks;
+			ACTOR_WAIT(1);
+		}
+		other(me, 1).p[2] = _clicks;
+		_lines.clear();
+		_sound.playEffect("lasfx001.wpk");
+		_photoFrameWanted = kPhotoBadge;
+	}
+	ACTOR_END
 }
 
 // It's behind the curtain with the first tool, which is the actor before it. p0 is the curtain, p1 is how

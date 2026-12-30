@@ -332,6 +332,7 @@ private:
 	// Study
 	void actFirstPicture(Actor &me);
 	void actFirstTool(Actor &me);
+	void actBadgeButton(Actor &me);
 
 	// Front desk
 	void actDeskDrawer(Actor &me);
@@ -463,7 +464,7 @@ private:
 	// Input
 	Common::Point _mouse;
 	bool _clicked = false;
-	bool _rightClicked = false;    ///< Ends practice
+	bool _rightClicked = false;    ///< Or Escape. Ends practice
 	bool _buttonDown = false;
 	bool _shiftHeld = false;
 	Common::Array<uint16> _keys;

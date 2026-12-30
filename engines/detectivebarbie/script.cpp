@@ -153,6 +153,53 @@ Common::FSNode TestScript::photo() const {
 	return Common::FSNode(ConfMan.getPath("test_script")).getParent().getChild(_photo);
 }
 
+// Tries every step from where she is with the game's own walking, until one gets there
+void TestScript::findWay(const Common::Point &goal) {
+	enum { kStep = 10, kPart = 2, kWide = 400, kDeep = 120, kLongestFall = 200 };
+	_way.clear();
+	if (_vm->_place == kPlaceMaze)
+		return;
+	const Actor &barbie = _vm->_actors[_vm->_barbie];
+	const bool goingDown = _vm->_goingDown;
+	Common::Array<int> from(kWide * kDeep, -1);
+	Common::Array<Actor> spots;
+	auto cell = [](int x, int z) {
+		return x < 0 || z < 0 || x >= kWide * kStep || z >= kDeep * kStep ? -1 : z / kStep * kWide + x / kStep;
+	};
+	Common::Array<int> parents;
+	spots.push_back(barbie);
+	parents.push_back(-1);
+	int best = 0, bestAway = 1 << 30;
+	for (uint i = 0; i < spots.size(); i++) {
+		const int away = ABS(spots[i].x - goal.x) + ABS(spots[i].z - goal.y);
+		if (away < bestAway) {
+			bestAway = away;
+			best = i;
+		}
+		if (away <= kStep)
+			break;
+		for (int way = 0; way < 8; way++) {
+			static const int8 kWays[8][2] = { { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 }, { 1, 1 }, { 1, -1 }, { -1, -1 }, { -1, 1 } };
+			Actor next = spots[i];
+			for (int part = 0; part < kStep * 2 && ABS(next.x - spots[i].x) < kStep && ABS(next.z - spots[i].z) < kStep; part++) {
+				_vm->walk(next, kWays[way][0] * kPart, kWays[way][1] * kPart);
+				for (int fall = 0; (next.fall || next.fallSpeed) && fall < kLongestFall; fall++)
+					_vm->walk(next, 0, 0);
+			}
+			const int at = cell(next.x, next.z);
+			if (at < 0 || from[at] >= 0)
+				continue;
+			from[at] = i;
+			spots.push_back(next);
+			parents.push_back(i);
+		}
+	}
+	_vm->_goingDown = goingDown;
+	debug("TEST way to %d %d: %d spots tried, ends %d away", goal.x, goal.y, spots.size(), bestAway);
+	for (int i = best; i > 0; i = parents[i])
+		_way.push_back(Common::Point(spots[i].x, spots[i].z));
+}
+
 void TestScript::keepPage(const Graphics::ManagedSurface &page) {
 	const Common::String name = Common::String::format("page%d.bmp", ++_pages);
 	Common::DumpFile out;
@@ -177,11 +224,19 @@ void TestScript::run() {
 			} else if (word[0] == "intro") {
 				done = _vm->_place == kPlaceLibrary && !_vm->_leaving;
 			} else if (word[0] == "walk") {
-				enum { kNearEnough = 20 };
-				const int dx = number(1) - b.x, dz = number(2) - b.z;
-				_vm->_mouse.x = dx > kNearEnough ? 635 : dx < -kNearEnough ? 5 : 320;
-				_vm->_mouse.y = dz > kNearEnough ? 5 : dz < -kNearEnough ? 475 : 240;
-				done = _vm->_leaving || (ABS(dx) <= kNearEnough && ABS(dz) <= kNearEnough);
+				enum { kNearEnough = 12 };
+				const Common::Point goal(number(1), number(2));
+				if (!_giveUp)
+					findWay(goal);
+				while (_way.size() > 1 && ABS(_way.back().x - b.x) <= kNearEnough && ABS(_way.back().y - b.z) <= kNearEnough)
+					_way.pop_back();
+				const Common::Point to = _way.empty() ? goal : _way.back();
+				const int dx = to.x - b.x, dz = to.y - b.z;
+				const bool maze = _vm->_place == kPlaceMaze; // She only turns right at a fork
+				const int near = maze ? 1 : kNearEnough, straight = maze ? 0 : 5;
+				_vm->_mouse.x = maze && ABS(dz) * 2 > ABS(dx) ? 320 : dx > straight ? 635 : dx < -straight ? 5 : 320;
+				_vm->_mouse.y = maze && ABS(dz) * 2 <= ABS(dx) ? 240 : dz > straight ? 5 : dz < -straight ? 475 : 240;
+				done = _vm->_leaving || (_way.size() <= 1 && ABS(dx) <= near && ABS(dz) <= near);
 			} else if (word[1] == "free") {
 				done = !_vm->_controlsOff && !_vm->_talkStart && !b.depth && !_vm->_lines.isTalking();
 			} else {
@@ -190,7 +245,7 @@ void TestScript::run() {
 			}
 			if (!done) {
 				if (!_giveUp)
-					_giveUp = _vm->_now + 60000;
+					_giveUp = _vm->_now + (word[0] == "walk" ? 40000 : 60000);
 				if (_vm->_now > _giveUp)
 					fail(line);
 				return;

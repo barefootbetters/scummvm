@@ -75,6 +75,7 @@ public:
 	void keepPage(const Graphics::ManagedSurface &page);
 
 private:
+	void findWay(const Common::Point &goal);
 	void fail(const Common::String &line);
 	bool checkShuffles(int count);
 	bool set(const Common::String &what, int number, int value);
@@ -84,6 +85,7 @@ private:
 	uint _next = 0;
 	int _pages = 0;
 	Common::String _photo;
+	Common::Array<Common::Point> _way; ///< Where to walk, the last one first
 	uint32 _wait = 0, _giveUp = 0;
 	bool _movies = false;
 	bool _winChases = false;       ///< Every chase, as soon as it starts
