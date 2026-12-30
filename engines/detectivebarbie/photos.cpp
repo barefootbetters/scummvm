@@ -33,6 +33,60 @@ static Common::String fileName(PhotoFrame frame) {
 	return Common::String::format("%s-photo%d.bmp", ConfMan.getActiveDomainName().c_str(), frame);
 }
 
+// Which way up a camera held the picture, 1 to 8, as its Exif part says. Phones store pictures sideways.
+static int findOrientation(Common::SeekableReadStream &file) {
+	enum { kStartOfScan = 0xda, kExif = 0xe1, kOrientation = 0x112 };
+	int found = 1;
+	file.seek(2);
+	while (!file.eos() && !file.err()) {
+		if (file.readByte() != 0xff)
+			break;
+		const byte marker = file.readByte();
+		const int size = file.readUint16BE();
+		const int64 start = file.pos();
+		if (marker == kStartOfScan || size < 2)
+			break;
+		if (marker == kExif && size > 16 && file.readUint32BE() == MKTAG('E', 'x', 'i', 'f')) {
+			file.skip(2);
+			const int64 base = file.pos();
+			const bool big = file.readUint16BE() == MKTAG16('M', 'M');
+			file.skip(2);
+			const uint32 directory = big ? file.readUint32BE() : file.readUint32LE();
+			if (directory >= (uint32)size)
+				break;
+			file.seek(base + directory);
+			for (int left = big ? file.readUint16BE() : file.readUint16LE(); left > 0 && !file.eos(); left--) {
+				const uint16 tag = big ? file.readUint16BE() : file.readUint16LE();
+				file.skip(6);
+				const uint16 value = big ? file.readUint16BE() : file.readUint16LE();
+				file.skip(2);
+				if (tag == kOrientation && value >= 1 && value <= 8)
+					found = value;
+			}
+			break;
+		}
+		file.seek(start + size - 2);
+	}
+	file.clearErr();
+	file.seek(0);
+	return found;
+}
+
+static void turnUpright(Graphics::ManagedSurface &photo, int orientation) {
+	const bool swap = orientation >= 5;
+	const bool flipX = orientation == 2 || orientation == 3 || orientation == 7 || orientation == 8;
+	const bool flipY = orientation == 3 || orientation == 4 || orientation == 6 || orientation == 7;
+	Graphics::ManagedSurface turned(swap ? photo.h : photo.w, swap ? photo.w : photo.h, photo.format);
+	for (int y = 0; y < turned.h; y++) {
+		uint32 *to = (uint32 *)turned.getBasePtr(0, y);
+		for (int x = 0; x < turned.w; x++) {
+			const int fromX = swap ? y : x, fromY = swap ? x : y;
+			*to++ = *(const uint32 *)photo.getBasePtr(flipX ? photo.w - 1 - fromX : fromX, flipY ? photo.h - 1 - fromY : fromY);
+		}
+	}
+	photo.copyFrom(turned);
+}
+
 bool Photos::read(Common::SeekableReadStream &file, Graphics::ManagedSurface &photo) {
 	Image::BitmapDecoder bmp;
 	Image::PNGDecoder png;
@@ -48,6 +102,7 @@ bool Photos::read(Common::SeekableReadStream &file, Graphics::ManagedSurface &ph
 		decoder = &jpeg;
 	else
 		return false;
+	const int orientation = decoder == &jpeg ? findOrientation(file) : 1;
 	if (!decoder->loadStream(file))
 		return false;
 	const Graphics::Surface *surface = decoder->getSurface();
@@ -57,6 +112,8 @@ bool Photos::read(Common::SeekableReadStream &file, Graphics::ManagedSurface &ph
 	photo.copyFrom(*rgb);
 	rgb->free();
 	delete rgb;
+	if (orientation > 1)
+		turnUpright(photo, orientation);
 	return true;
 }
 
