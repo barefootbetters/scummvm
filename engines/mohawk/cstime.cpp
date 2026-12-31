@@ -226,7 +226,10 @@ void MohawkEngine_CSTime::update() {
 
 			// TODO: This is always run, even if not in-game.
 			//pauseCurrentNIS();
-			//stopSound();
+			// The sound the queue waits for ends (0x42e5e4 in the Windows
+			// TIME32.EXE).
+			if (_playingSound)
+				_sound->stopSound(_events.front().param2);
 			// FIXME: There's some more stuff here.
 			break;
 
@@ -658,11 +661,28 @@ void MohawkEngine_CSTime::eventIdle() {
 			break;
 
 		case kCSTimeEventPlaySound:
+		case kCSTimeEventSpeech:
 			// The queue waits until the sound ends (0x42d21c in the Windows
 			// TIME32.EXE).
 			if (_playingSound) {
 				if (!_sound->isPlaying(event.param2)) {
 					_playingSound = false;
+					_events.pop_front();
+					processEvent = false;
+				} else {
+					done = true;
+				}
+			} else {
+				advanceQueue = false;
+			}
+			break;
+
+		case kCSTimeEventWaitForClick:
+			// The queue waits until mouseClicked() is called (0x42d21c in the
+			// Windows TIME32.EXE).
+			if (_waiting) {
+				if (_clicked) {
+					_waiting = false;
 					_events.pop_front();
 					processEvent = false;
 				} else {
@@ -731,7 +751,8 @@ void MohawkEngine_CSTime::resetTimeout() {
 }
 
 void MohawkEngine_CSTime::mouseClicked() {
-	// TODO
+	// 0x42e208 in the Windows TIME32.EXE. This ends kCSTimeEventWaitForClick.
+	_clicked = true;
 }
 
 bool MohawkEngine_CSTime::NISIsRunning() {
@@ -746,6 +767,7 @@ void MohawkEngine_CSTime::reset() {
 	_processingNIS55 = false;
 	_playingSound = false;
 	_waiting = false;
+	_clicked = false;
 	_waitEnd = 0;
 	_lastTimeout = 0xffffffff;
 	_processingEvent = false;
@@ -933,6 +955,17 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 		_waiting = true;
 		break;
 
+	case kCSTimeEventSpeech:
+		// A line from someone who isn't in the scene. param2 is both its text
+		// and its sound.
+		_interface->drawTextIdToBubble(event.param2);
+		_sound->playSound(event.param2);
+		_playingSound = true;
+
+		insertEventAtFront(CSTimeEvent(kCSTimeEventUpdateBubble, 0xffff, 0xffff));
+		insertEventAtFront(CSTimeEvent(kCSTimeEventUnknown69, 0xffff, 0xffff));
+		break;
+
 	case kCSTimeEventCharSetState:
 		_case->getCurrScene()->getChar(event.param1)->_enabled = event.param2;
 		break;
@@ -952,6 +985,12 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 	case kCSTimeEventStopEnvironmentSound:
 		warning("ignoring stop environment sound");
 		// FIXME
+		break;
+
+	case kCSTimeEventWaitForClick:
+		// eventIdle() holds the queue until the click.
+		_clicked = false;
+		_waiting = true;
 		break;
 
 	case kCSTimeEventSetMusic:

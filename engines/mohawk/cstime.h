@@ -210,6 +210,7 @@ private:
 	bool _playingSound;
 	bool _NISRunning;
 	bool _waiting;
+	bool _clicked;
 	uint32 _waitEnd;
 	uint32 _lastTimeout;
 	void reset();
