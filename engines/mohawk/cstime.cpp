@@ -993,8 +993,31 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 		_waiting = true;
 		break;
 
+	case kCSTimeEventStartMusic:
+		warning("ignoring start music");
+		// FIXME
+		break;
+
+	case kCSTimeEventStopMusic:
+		warning("ignoring stop music");
+		// FIXME
+		break;
+
 	case kCSTimeEventSetMusic:
 		warning("ignoring set music");
+		// FIXME
+		break;
+
+	case kCSTimeEventSymbolsTalk:
+	case kCSTimeEventSymbolsOfferItem:
+		// Case 16's Shoshoni are talked to in symbols.
+		warning("ignoring symbols");
+		// FIXME
+		break;
+
+	case kCSTimeEventShowSailingPuzzle:
+		// Case 11's sea voyage.
+		warning("ignoring sailing puzzle");
 		// FIXME
 		break;
 

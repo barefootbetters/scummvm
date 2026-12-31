@@ -1610,7 +1610,7 @@ void CSTimeInventoryDisplay::mouseUp(Common::Point &pos) {
 			continue;
 		if (!_itemRect[i].contains(pos))
 			continue;
-		// TODO: instead, stupid hack for case 11, scene 3, inv obj 1 (kCSTimeEventUnknown39, 0xffff, 0xffff)
+		// TODO: instead, stupid hack for case 11, scene 3, inv obj 1 (kCSTimeEventShowSailingPuzzle, 0xffff, 0xffff)
 		// TODO: instead, stupid hack for case 18, scene not 3, inv obj 4 (kCSTimeEventCondition, 1, 29)
 		CSTimeEvent event;
 		event.param1 = _vm->getCase()->getCurrScene()->getHelperId();
