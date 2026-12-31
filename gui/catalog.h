@@ -39,6 +39,10 @@ class StaticTextWidget;
  * cover, title and status. It's for looking: a game on sale opens its Google
  * Play listing, and getting and playing games stay in the library.
  *
+ * With a page for it (config key "app_wish"), a player can ask for a game that
+ * isn't sold yet, or for any other: a TV shows the page's address as a QR code.
+ * The app itself sends nothing.
+ *
  * Java's CatalogList fetches the list and keeps the last good one, so this
  * only reads a file.
  */
@@ -65,6 +69,7 @@ private:
 
 	Common::StringArray _library;
 	ButtonWidget *_backButton;
+	ButtonWidget *_requestButton;	///< Null without app_wish
 	StaticTextWidget *_title;
 	StaticTextWidget *_message;
 	ButtonWidget *_retryButton;
