@@ -222,13 +222,17 @@ void GridItemWidget::drawWidget() {
 		if (isSelected && _grid->_hasFocus) {
 			// A game's selected band also says how to reach its saves and
 			// settings, when the band has room for a second line
-			// And a game on sale, in the catalog, says what OK does
+			// And a game on sale or to wish for, in the catalog, says what OK does
 			const bool onSale = _activeEntry->kind == GridItemInfo::kKindAvailable;
-			if ((_activeEntry->inLibrary() || onSale) && button.height() >= 2 * kLineHeight) {
+			const bool wish = _activeEntry->kind == GridItemInfo::kKindWishlist && !ConfMan.get("app_wish").empty();
+			if ((_activeEntry->inLibrary() || onSale || wish) && button.height() >= 2 * kLineHeight) {
 #if defined(__ANDROID__)
-				const Common::U32String hint = onSale ? _("OK: Buy now") : _("MENU: Settings");
+				const Common::U32String hint = onSale ? _("OK: Buy now") :
+					// I18N: In the catalog, on a game that isn't sold yet: OK tells us the player wants it
+					wish ? _("OK: I want this") : _("MENU: Settings");
 #else
-				const Common::U32String hint = onSale ? _("Click: Buy now") : _("Right-click: Settings");
+				const Common::U32String hint = onSale ? _("Click: Buy now") :
+					wish ? _("Click: I want this") : _("Right-click: Settings");
 #endif
 				const int top = button.top + (button.height() - 2 * kLineHeight) / 2;
 				g_gui.theme()->drawText(Common::Rect(button.left, top + kLineHeight, button.right, top + 2 * kLineHeight),
@@ -1533,11 +1537,16 @@ void GridWidget::openTrayAtSelected() {
 			sendCommand(kOpenBookCmd, _selectedEntry->entryID);
 			return;
 		}
-		// The catalog only shows games. One on sale opens its listing; the
-		// others have nothing to open. (Classics CL-019: voting for a
-		// wishlist game goes here, once there's something to vote with.)
+		// The catalog only shows games. One on sale opens its listing, and one
+		// that isn't yet can be wished for where the app has a page for that.
+		// (Classics CL-019: a vote from the TV itself goes here, once a TV
+		// can be linked to an account.)
 		if (_selectedEntry->kind == GridItemInfo::kKindAvailable) {
 			sendCommand(kBuyCmd, _selectedEntry->entryID);
+			return;
+		}
+		if (_selectedEntry->kind == GridItemInfo::kKindWishlist && !ConfMan.get("app_wish").empty()) {
+			sendCommand(kWishCmd, _selectedEntry->entryID);
 			return;
 		}
 		if (_selectedEntry->kind == GridItemInfo::kKindWishlist || _selectedEntry->kind == GridItemInfo::kKindOwned) {

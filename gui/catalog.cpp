@@ -30,6 +30,7 @@
 
 #include "backends/platform/android/jni-android.h"
 
+#include "common/config-manager.h"
 #include "common/formats/json.h"
 #include "common/fs.h"
 #include "common/platform.h"
@@ -45,7 +46,8 @@
 namespace GUI {
 
 enum {
-	kCatalogRetryCmd = 'CRTY'
+	kCatalogRetryCmd = 'CRTY',
+	kCatalogRequestCmd = 'CREQ'
 };
 
 static Common::String catalogFolder() {
@@ -73,8 +75,15 @@ CatalogDialog::CatalogDialog(const Common::StringArray &library)
 	// Placed by reflowLayout, as themes have no layout for them
 	// I18N: Closes the catalog of games and goes back to the library
 	_backButton = new ButtonWidget(this, 0, 0, 1, 1, _("Back"), Common::U32String(), kCloseCmd);
+	// I18N: Opens a page where the player tells us which games they'd like to see sold
+	_requestButton = ConfMan.get("app_wish").empty() ? nullptr :
+		new ButtonWidget(this, 0, 0, 1, 1, _("Request a Game"), Common::U32String(), kCatalogRequestCmd);
 	// I18N: The title of the screen that lists the games there are
 	_title = new StaticTextWidget(this, 0, 0, 1, 1, _("Catalog"), Graphics::kTextAlignCenter);
+	// A tall cover leaves its tile no room to say what OK does, so the title does
+	if (_requestButton)
+		// I18N: The title of the catalog, where choosing a game marked Wishlist opens a page to ask for it
+		_title->setLabel(_("Catalog: choose a Wishlist game to tell us you want it"));
 	_message = new StaticTextWidget(this, 0, 0, 1, 1, Common::U32String(), Graphics::kTextAlignCenter);
 	_retryButton = new ButtonWidget(this, 0, 0, 1, 1, _("Retry"), Common::U32String(), kCatalogRetryCmd);
 	_grid = new GridWidget(this, Common::String());
@@ -107,6 +116,10 @@ void CatalogDialog::reflowLayout() {
 
 	_backButton->setPos(left, top);
 	_backButton->setSize(buttonW, buttonH);
+	if (_requestButton) {
+		_requestButton->setPos(right - buttonW, top);
+		_requestButton->setSize(buttonW, buttonH);
+	}
 	_title->setPos(left + buttonW, top + (buttonH - kLineHeight) / 2);
 	_title->setSize(right - left - 2 * buttonW, kLineHeight);
 
@@ -238,13 +251,13 @@ void CatalogDialog::handleTickle() {
 	Common::ScopedPtr<Common::SeekableReadStream> stream(node.exists() ? node.createReadStream() : nullptr);
 	if (stream && stream->readString(0, stream->size()) != _text) {
 		// The games take the focus when they first show, but not from a
-		// player who has moved to the Back button since. The grid takes it
-		// too, when a new list moves its scroll bar
-		const bool onBack = _gamesShown && _focusedWidget == _backButton;
+		// player who has moved to a button since. The grid takes it too,
+		// when a new list moves its scroll bar
+		Widget *button = _gamesShown && _focusedWidget != _grid ? _focusedWidget : nullptr;
 		readList();
 		showList();
-		if (onBack)
-			setFocusWidget(_backButton, true);
+		if (button && button->isVisible())
+			setFocusWidget(button, true);
 	} else {
 		showMessage();
 	}
@@ -259,6 +272,15 @@ void CatalogDialog::handleCommand(CommandSender *sender, uint32 cmd, uint32 data
 			g_system->openUrl("market://details?id=" + _playIds[selected]);
 		break;
 	}
+	case kWishCmd: {
+		const int selected = _grid->getSelected();
+		if (selected >= 0 && selected < (int)_ids.size())
+			g_system->openUrl(ConfMan.get("app_wish") + "?game=" + _ids[selected]);
+		break;
+	}
+	case kCatalogRequestCmd:
+		g_system->openUrl(ConfMan.get("app_wish"));
+		break;
 	case kCatalogRetryCmd:
 		JNI::refreshCatalog(true);
 		showMessage();
