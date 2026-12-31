@@ -162,6 +162,7 @@ private:
 		kScenePyramidEntrance = 15,
 		kScenePyramidInterior = 16,
 		kSceneServantsChamber = 18,
+		kSceneKingsChamber = 20,
 		kSceneTown = 21,
 		kScenePizzeria = 24,
 		kSceneExitGame = 50
@@ -193,6 +194,7 @@ private:
 	void runPizzeriaCheck(); // the Pizzeria's (WP-169)
 	void runPyramidCenterCheck(); // the Pyramid Center's and the Souvenir shop's (WP-170)
 	void runPyramidEntranceCheck(); // the Pyramid Entrance's (WP-171)
+	void runPyramidInteriorCheck(); // the Pyramid Interior's (WP-172)
 	/** The room as runRoomScene() last drew it, the Diary's still picture (WP-163) */
 	Graphics::ManagedSurface _roomFrame;
 	/** Suspect @p suspect accused: a warning, and the main menu with the player and the save as they were (WP-160 D1) */
@@ -207,7 +209,7 @@ private:
 	 * -1, with @p why, if the scene isn't one or the objects don't land.
 	 */
 	int findGenericRoom(int scene, Common::String &why) const;
-	/** Whether @p scene is a GenericScene's room the engine builds: 13 and 14 (WP-170), 15 (WP-171), 18 (WP-167), 21 (WP-168) and 24 (WP-169) */
+	/** Whether @p scene is a GenericScene's room the engine builds: 13 and 14 (WP-170), 15 (WP-171), 16 (WP-172), 18 (WP-167), 21 (WP-168) and 24 (WP-169) */
 	static bool isGenericSceneBuilt(int scene);
 	uint32 _musicResource = 0xFFFFFFFF; // what playGen2Music() started
 	MmfwRoom *_gen2Room = nullptr;      // the room runRoomScene() runs, for the console

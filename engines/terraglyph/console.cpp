@@ -833,7 +833,7 @@ bool Console::Cmd_mmsInfo(int argc, const char **argv) {
 		MmfwScripts::LevelScene s;
 		if (sc->getLevelScene(index, s)) {
 			const byte *r = sc->getRecord(index, 0);
-			debugPrintf("  background  %s, at layer 100\n", g_engine->describeResource(s.background.value, true).c_str());
+			debugPrintf("  background  %s, at layer 0\n", g_engine->describeResource(s.background.value, true).c_str());
 			debugPrintf("  0x04        %s (not read: Sign In's music plays on)\n", g_engine->describeResource(s.music.value, false).c_str());
 			for (uint k = 0; k < 3; k++)
 				debugPrintf("  0x%02x        %s, button %u's voice (%s)\n", 8 + 4 * k, g_engine->describeResource(s.voices[k].value, false).c_str(), k,
@@ -870,7 +870,7 @@ bool Console::Cmd_mmsInfo(int argc, const char **argv) {
 		MmfwScripts::SuspectsScene s;
 		if (sc->getSuspectsScene(index, s)) {
 			const byte *r = sc->getRecord(index, 0);
-			debugPrintf("  background  %s, at layer 100\n", g_engine->describeResource(s.background.value, true).c_str());
+			debugPrintf("  background  %s, at layer 0\n", g_engine->describeResource(s.background.value, true).c_str());
 			debugPrintf("  music       %s (not read: the room's plays on)\n", g_engine->describeResource(s.music.value, false).c_str());
 			debugPrintf("  arrival     %s\n", g_engine->describeResource(s.arrival.value, false).c_str());
 			debugPrintf("  final clue  %s\n", g_engine->describeResource(s.finalArrival.value, false).c_str());
