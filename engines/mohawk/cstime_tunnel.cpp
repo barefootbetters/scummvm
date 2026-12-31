@@ -211,10 +211,9 @@ void CSTimeTunnel::runStep() {
 		break;
 
 	case kStepBriefing:
-		// 0x16 picks the next case's briefing, named for the case before it:
-		// case 3's is chtt01b1 (0x36).
+		// 0x16 picks the next case's briefing.
 		// TODO: Case 10 also plays chtt09b2.
-		playMovie(Common::String::format("chtt%02db1.mov", getBriefingCase()));
+		playMovie(getBriefingMovie());
 		_step = kStepNextCaseLine;
 		break;
 
@@ -296,9 +295,14 @@ uint16 CSTimeTunnel::getCaseBaseId() const {
 	return kTunnelBaseId + _case * 100;
 }
 
-uint16 CSTimeTunnel::getBriefingCase() const {
-	// A briefing is named for the case before it. There's no case 2.
-	return (_case == 3) ? 1 : _case - 1;
+Common::String CSTimeTunnel::getBriefingMovie() const {
+	// Case 1's briefing has a name of its own (0x27).
+	if (_case == 1)
+		return "chtt00a1.mov";
+
+	// The others are named for the case before them. There's no case 2, so
+	// case 3's is chtt01b1 (0x36).
+	return Common::String::format("chtt%02db1.mov", (_case == 3) ? 1 : _case - 1);
 }
 
 void CSTimeTunnel::setPalette(uint16 id) {
