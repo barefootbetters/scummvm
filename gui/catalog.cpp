@@ -176,6 +176,10 @@ void CatalogDialog::readList() {
 	_grid->setEntryList(&tiles);
 	// One group with no name would still have a header, so there are none
 	_grid->showUngrouped();
+	// The tiles have no place until they're laid out, and selecting one
+	// scrolls to where it is
+	if (isVisible())
+		_grid->reflowLayout();
 	for (uint i = 0; i < _ids.size(); ++i)
 		if (_ids[i] == selectedId)
 			_grid->setSelected(i);
@@ -238,7 +242,6 @@ void CatalogDialog::handleTickle() {
 		// too, when a new list moves its scroll bar
 		const bool onBack = _gamesShown && _focusedWidget == _backButton;
 		readList();
-		_grid->reflowLayout();
 		showList();
 		if (onBack)
 			setFocusWidget(_backButton, true);
