@@ -194,6 +194,7 @@ public:
 	~CSTimeScene();
 
 	void installGroup();
+	void installPalette();
 	void buildScene();
 	void leave();
 	uint16 getSceneId();

@@ -833,6 +833,7 @@ CSTimeConsole::CSTimeConsole(MohawkEngine_CSTime *vm) : GUI::Debugger(), _vm(vm)
 	registerCmd("changeScene",			WRAP_METHOD(CSTimeConsole, Cmd_ChangeScene));
 	registerCmd("caseVariable",			WRAP_METHOD(CSTimeConsole, Cmd_CaseVariable));
 	registerCmd("invItem",			WRAP_METHOD(CSTimeConsole, Cmd_InvItem));
+	registerCmd("signIn",			WRAP_METHOD(CSTimeConsole, Cmd_SignIn));
 	registerVar("show_hotspots",		&_vm->_showHotspots);
 }
 
@@ -924,6 +925,24 @@ bool CSTimeConsole::Cmd_InvItem(int argc, const char **argv) {
 	} else {
 		_vm->addEvent(CSTimeEvent(kCSTimeEventRemoveItemFromInventory, 0xffff, atoi(argv[1])));
 	}
+	return false;
+}
+
+bool CSTimeConsole::Cmd_SignIn(int argc, const char **argv) {
+	if (argc < 2) {
+		debugPrintf("Usage: signIn <name>\n");
+		return true;
+	}
+
+	if (!_vm->getSignIn()) {
+		debugPrintf("The sign-in screen isn't up\n");
+		return true;
+	}
+
+	Common::String name = argv[1];
+	for (int i = 2; i < argc; i++)
+		name += Common::String(" ") + argv[i];
+	_vm->getSignIn()->signInAs(name);
 	return false;
 }
 

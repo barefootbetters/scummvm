@@ -22,6 +22,8 @@
 #include "mohawk/cstime.h"
 #include "mohawk/cstime_cases.h"
 #include "mohawk/cstime_game.h"
+#include "mohawk/cstime_signin.h"
+#include "mohawk/cstime_tunnel.h"
 #include "mohawk/cstime_ui.h"
 #include "mohawk/cstime_view.h"
 #include "mohawk/resource.h"
@@ -62,6 +64,9 @@ MohawkEngine_CSTime::MohawkEngine_CSTime(OSystem *syst, const MohawkGameDescript
 	_cursor = 0;
 	_interface = 0;
 	_view = 0;
+	_tunnel = 0;
+	_signIn = 0;
+	_roster = 0;
 	_needsUpdate = false;
 	_showHotspots = false;
 	_case = 0;
@@ -69,6 +74,9 @@ MohawkEngine_CSTime::MohawkEngine_CSTime(OSystem *syst, const MohawkGameDescript
 }
 
 MohawkEngine_CSTime::~MohawkEngine_CSTime() {
+	delete _tunnel;
+	delete _signIn;
+	delete _roster;
 	delete _interface;
 	delete _view;
 	delete _sound;
@@ -132,6 +140,9 @@ Common::Error MohawkEngine_CSTime::run() {
 	_cursor = new DefaultCursorManager(this, ID_CURS);
 
 	_interface = new CSTimeInterface(this);
+	// The interface's archive stays open from case to case: the time tunnel
+	// uses its cursor.
+	_interface->openResFile();
 
 	_view = new CSTimeView(this);
 	_view->setupView();
@@ -140,8 +151,15 @@ Common::Error MohawkEngine_CSTime::run() {
 	while (!shouldQuit()) {
 		switch (_state) {
 		case kCSTStateStartup:
-			// We just jump straight to the case for now.
-			_state = kCSTStateNewCase;
+			// The original starts at the sign-in screen (app state 8).
+			_roster = new CSTimeRoster(this, _targetName + ".users");
+			_signIn = new CSTimeSignIn(this);
+			_signIn->enter();
+			_state = kCSTStateSignIn;
+			break;
+
+		case kCSTStateSignIn:
+			updateSignIn();
 			break;
 
 		case kCSTStateNewCase:
@@ -156,6 +174,10 @@ Common::Error MohawkEngine_CSTime::run() {
 
 		case kCSTStateNormal:
 			update();
+			break;
+
+		case kCSTStateTunnel:
+			updateTunnel();
 			break;
 
 		default:
@@ -225,10 +247,92 @@ void MohawkEngine_CSTime::update() {
 	}
 
 	eventIdle();
-	_interface->idle();
+	// The case may have ended.
+	if (_state == kCSTStateNormal)
+		_interface->idle();
 
 	// Cut down on CPU usage
 	_system->delayMillis(10);
+}
+
+void MohawkEngine_CSTime::updateTunnel() {
+	Common::Event event;
+	while (_eventMan->pollEvent(event)) {
+		switch (event.type) {
+		case Common::EVENT_LBUTTONDOWN:
+			_tunnel->mouseDown(event.mouse);
+			break;
+
+		case Common::EVENT_KEYDOWN:
+			if (event.kbd.keycode == Common::KEYCODE_SPACE)
+				pauseGame();
+			else
+				_tunnel->keyDown(event.kbd);
+			break;
+
+		default:
+			break;
+		}
+	}
+
+	_tunnel->idle();
+
+	if (_tunnel->isBackToSignIn()) {
+		delete _tunnel;
+		_tunnel = nullptr;
+		_signIn->enter();
+		_state = kCSTStateSignIn;
+	}
+
+	// Cut down on CPU usage
+	_system->delayMillis(10);
+}
+
+void MohawkEngine_CSTime::updateSignIn() {
+	Common::Event event;
+	while (_eventMan->pollEvent(event)) {
+		switch (event.type) {
+		case Common::EVENT_LBUTTONDOWN:
+			_signIn->mouseDown(event.mouse);
+			break;
+
+		case Common::EVENT_LBUTTONUP:
+			_signIn->mouseUp(event.mouse);
+			break;
+
+		case Common::EVENT_KEYDOWN:
+			// The space bar types a space in a name here.
+			_signIn->keyDown(event.kbd);
+			break;
+
+		default:
+			break;
+		}
+	}
+
+	_signIn->idle();
+
+	if (_signIn->isDone())
+		startGame();
+
+	// Cut down on CPU usage
+	_system->delayMillis(10);
+}
+
+void MohawkEngine_CSTime::startGame() {
+	// The sign-in screen's last step (0x10) takes the case to play from the
+	// player's record, and goes to ACME headquarters (app state 0xb). From
+	// there a new player sees the opening, and every player goes through the
+	// time tunnel into the case (app state 0xc from step 1).
+	if (_player.nextCase == 1) {
+		// TODO: The opening at headquarters, and case 1's briefing in the
+		// tunnel.
+		_state = kCSTStateNewCase;
+		return;
+	}
+
+	_tunnel = new CSTimeTunnel(this, 0);
+	_state = kCSTStateTunnel;
 }
 
 void MohawkEngine_CSTime::pauseEngineIntern(bool pause) {
@@ -243,10 +347,9 @@ void MohawkEngine_CSTime::pauseEngineIntern(bool pause) {
 }
 
 void MohawkEngine_CSTime::initCase() {
-	_interface->openResFile();
 	_interface->install();
 	_interface->cursorInstall();
-	// TODO: _interface->paletteOff(true);
+	_interface->fadeToBlack(true);
 	_interface->cursorActivate(true);
 	_interface->cursorSetShape(1, false);
 	for (uint i = 0; i < 19; i++)
@@ -256,7 +359,10 @@ void MohawkEngine_CSTime::initCase() {
 	// TODO: fixup book rect for case 20
 	for (uint i = 0; i < 20; i++)
 		_caseVariable[i] = 0;
+	uint firstCaseArchive = _mhk.size();
 	_case = new CSTimeCase1(this); // TODO
+	for (uint i = firstCaseArchive; i < _mhk.size(); i++)
+		_caseArchives.push_back(_mhk[i]);
 	_interface->getInventoryDisplay()->install();
 	_nextSceneId = 1;
 }
@@ -270,6 +376,9 @@ void MohawkEngine_CSTime::nextScene() {
 
 	_interface->draw();
 	scene->buildScene();
+	// Building the scene loaded its palette. The screen stays black until
+	// kCSTimeEventInitScene installs it, as in the original.
+	_interface->fadeDown();
 	scene->setupAmbientAnims();
 	_interface->cursorSetShape(1, false);
 
@@ -288,21 +397,56 @@ void MohawkEngine_CSTime::nextScene() {
 void MohawkEngine_CSTime::endCase() {
 	// The original (app state 0x19 at 0x450db5 in the Windows TIME32.EXE)
 	// fades to black here, marks the case as solved in the player's record
-	// and saves it, then shows the time tunnel, which asks whether to go on
-	// to the next case. None of that exists yet.
-	// TODO: fade to black
-	// TODO: mark the case as solved and save the player's record
-	// TODO: the time tunnel, and the next case
-	warning("end of case %d: the time tunnel isn't implemented yet", _case->getId());
+	// and saves it, tears the case down and shows the time tunnel.
+	_interface->fadeToBlack(true);
+	uint16 caseId = _case->getId();
+	// 0x453711 and UpdateUser() (0x43d41e).
+	_player.markSolved(caseId);
+	_roster->updatePlayer(_player);
 	_events.clear();
-	quitGame();
+	_sound->stopSound();
+
+	// Tear the case down, as 0x447f57 does.
+	_case->getCurrScene()->leave();
+	_interface->uninstall();
+	delete _case;
+	_case = nullptr;
+	for (uint i = 0; i < _caseArchives.size(); i++)
+		closeResourceFile(_caseArchives[i]);
+	_caseArchives.clear();
+	_gfx->clearCache();
+	_view->clearBackground();
+	_system->fillScreen(0);
+	_system->updateScreen();
+
+	if (caseId == 20) {
+		// TODO: After the last case, the original goes to ACME headquarters,
+		// which plays Closing.mov.
+		warning("end of case 20: the ending isn't implemented yet");
+		quitGame();
+		return;
+	}
+
+	_tunnel = new CSTimeTunnel(this, caseId);
+	_state = kCSTStateTunnel;
 }
 
-void MohawkEngine_CSTime::loadResourceFile(const Common::Path &name) {
+Archive *MohawkEngine_CSTime::loadResourceFile(const Common::Path &name) {
 	MohawkArchive *archive = new MohawkArchive();
 	if (!archive->openFile(name.append(".mhk")))
 		error("failed to open %s.mhk", name.toString().c_str());
 	_mhk.push_back(archive);
+	return archive;
+}
+
+void MohawkEngine_CSTime::closeResourceFile(Archive *archive) {
+	for (uint i = 0; i < _mhk.size(); i++) {
+		if (_mhk[i] == archive) {
+			_mhk.remove_at(i);
+			delete archive;
+			return;
+		}
+	}
 }
 
 void MohawkEngine_CSTime::addEvent(const CSTimeEvent &event) {
@@ -398,9 +542,25 @@ void MohawkEngine_CSTime::eventIdle() {
 					chr->removeNIS();
 					_NISRunning = false;
 					_events.pop_front();
-					processEvent = false;
-					done = true;
 					endCase();
+					// The case is gone, and its events with it.
+					return;
+				} else {
+					done = true;
+				}
+			} else {
+				advanceQueue = false;
+			}
+			break;
+
+		case kCSTimeEventWait:
+			// The queue waits until the time is up (0x42d21c in the Windows
+			// TIME32.EXE).
+			if (_waiting) {
+				if (_system->getMillis() >= _waitEnd) {
+					_waiting = false;
+					_events.pop_front();
+					processEvent = false;
 				} else {
 					done = true;
 				}
@@ -468,6 +628,8 @@ bool MohawkEngine_CSTime::NISIsRunning() {
 void MohawkEngine_CSTime::reset() {
 	_NISRunning = false;
 	_processingNIS55 = false;
+	_waiting = false;
+	_waitEnd = 0;
 	_lastTimeout = 0xffffffff;
 	_processingEvent = false;
 }
@@ -502,7 +664,7 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 		if (_case->getCurrConversation()->getState() != (uint)~0)
 			_case->getCurrConversation()->end(false);
 		_interface->clearTextLine();
-		// TODO: _interface->fadeDown();
+		_interface->fadeDown();
 		_interface->cursorSetShape(1);
 		// TODO: swap cursor
 		// TODO: unloadPreloadedSounds?
@@ -631,8 +793,9 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 		break;
 
 	case kCSTimeEventWait:
-		warning("ignoring wait");
-		// FIXME
+		// param2 is in milliseconds. eventIdle() holds the queue until then.
+		_waitEnd = _system->getMillis() + (int16)event.param2;
+		_waiting = true;
 		break;
 
 	case kCSTimeEventCharSetState:
@@ -679,6 +842,10 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 		}
 		break;
 
+	case kCSTimeEventFadeDown:
+		_interface->fadeDown();
+		break;
+
 	case kCSTimeEventEndOfCase:
 		// param1 is the character and param2 its NIS, as for kCSTimeEventCharPlayNIS.
 		// eventIdle() ends the case once the NIS is done.
@@ -690,7 +857,9 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 	case kCSTimeEventInitScene:
 		_interface->displayTextLine("");
 
-		// FIXME: install palette
+		// This ends the scene change's fade.
+		_case->getCurrScene()->installPalette();
+		// TODO: In case 5, the original also installs palettes 9000 + n here.
 
 		// FIXME: swapCursor(true)
 		break;

@@ -33,6 +33,8 @@ MODULE_OBJS += \
 	cstime_cases.o \
 	cstime_game.o \
 	cstime_graphics.o \
+	cstime_signin.o \
+	cstime_tunnel.o \
 	cstime_ui.o \
 	cstime_view.o
 endif
