@@ -52,6 +52,7 @@ enum {
 	kDeleteDownloadCmd = 'DELD',
 	// A Buy tile asks for its Google Play listing
 	kBuyCmd = 'BUYG',
+	kWishCmd = 'WISH',
 	// An Open tile asks for its storybook's app
 	kOpenBookCmd = 'BOOK'
 };
