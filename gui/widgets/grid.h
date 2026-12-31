@@ -61,13 +61,17 @@ struct GridItemInfo {
 	// What the tile is: a game in the library, a package that can be
 	// installed (Get), a game whose package has a newer version (Update), a
 	// game sold on Google Play (Buy), or a storybook installed as its own app
-	// (Open)
+	// (Open). In the Catalog, where nothing starts or installs: a game that's
+	// wished for, one on sale, or one the player has
 	enum Kind {
 		kKindInstalled,
 		kKindGet,
 		kKindUpdate,
 		kKindBuy,
-		kKindBook
+		kKindBook,
+		kKindWishlist,
+		kKindAvailable,
+		kKindOwned
 	};
 
 	bool		isHeader, validEntry;
@@ -108,6 +112,10 @@ struct GridItemInfo {
 		target = t;
 		thumbPath = Common::String::format("icons/targets/%s.png", t.c_str());
 	}
+
+	// A cover that's a file of its own, not in the icon set
+	void setCoverFile(const Common::String &file) { thumbPath = file; }
+	bool hasCoverFile() const { return thumbPath.hasPrefix("/"); }
 
 	GridItemInfo(const Common::String &groupHeader, int groupID) : title(groupHeader), description(groupHeader),
 		isHeader(true), validEntry(true), entryID(groupID), language(Common::UNK_LANG), platform(Common::kPlatformUnknown) {
@@ -274,6 +282,8 @@ public:
 	void setGroupHeaderFormat(const Common::U32String &prefix, const Common::U32String &suffix);
 
 	void groupEntries();
+	// Shows the entries in their own order, with no group headers
+	void showUngrouped();
 	void sortGroups();
 	bool groupExpanded(int groupID) { return _groupExpanded[groupID]; }
 	void toggleGroup(int groupID);

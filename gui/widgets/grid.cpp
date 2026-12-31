@@ -19,6 +19,8 @@
  *
  */
 
+#include "common/file.h"
+#include "common/fs.h"
 #include "common/system.h"
 #include "common/stream.h"
 #include "common/language.h"
@@ -210,15 +212,23 @@ void GridItemWidget::drawWidget() {
 		const Common::U32String bandLabel = _activeEntry->kind == GridItemInfo::kKindGet ? _("Get") :
 			_activeEntry->kind == GridItemInfo::kKindUpdate ? _("Update") :
 			_activeEntry->kind == GridItemInfo::kKindBuy ? _("Buy") :
-			_activeEntry->kind == GridItemInfo::kKindBook ? _("Open") : _("Play");
+			_activeEntry->kind == GridItemInfo::kKindBook ? _("Open") :
+			// I18N: In the catalog: a game that isn't sold yet, and that we'd like to bring back
+			_activeEntry->kind == GridItemInfo::kKindWishlist ? _("Wishlist") :
+			// I18N: In the catalog: a game that's on sale
+			_activeEntry->kind == GridItemInfo::kKindAvailable ? _("Available") :
+			// I18N: In the catalog: a game the player already has
+			_activeEntry->kind == GridItemInfo::kKindOwned ? _("Own") : _("Play");
 		if (isSelected && _grid->_hasFocus) {
 			// A game's selected band also says how to reach its saves and
 			// settings, when the band has room for a second line
-			if (_activeEntry->inLibrary() && button.height() >= 2 * kLineHeight) {
+			// And a game on sale, in the catalog, says what OK does
+			const bool onSale = _activeEntry->kind == GridItemInfo::kKindAvailable;
+			if ((_activeEntry->inLibrary() || onSale) && button.height() >= 2 * kLineHeight) {
 #if defined(__ANDROID__)
-				const Common::U32String hint = _("MENU: Settings");
+				const Common::U32String hint = onSale ? _("OK: Buy now") : _("MENU: Settings");
 #else
-				const Common::U32String hint = _("Right-click: Settings");
+				const Common::U32String hint = onSale ? _("Click: Buy now") : _("Right-click: Settings");
 #endif
 				const int top = button.top + (button.height() - 2 * kLineHeight) / 2;
 				g_gui.theme()->drawText(Common::Rect(button.left, top + kLineHeight, button.right, top + 2 * kLineHeight),
@@ -555,6 +565,23 @@ Common::SharedPtr<Graphics::ManagedSurface> loadSurfaceFromFile(const Common::St
 	return surf;
 }
 
+// A cover that's a file on disk rather than in the icon set
+static Common::SharedPtr<Graphics::ManagedSurface> loadCoverFile(const Common::String &name) {
+	Common::SharedPtr<Graphics::ManagedSurface> surf;
+#ifdef USE_PNG
+	Common::FSNode node(Common::Path(name, '/'));
+	Common::ScopedPtr<Common::SeekableReadStream> stream(node.exists() ? node.createReadStream() : nullptr);
+	Image::PNGDecoder decoder;
+	if (stream && decoder.loadStream(*stream) && decoder.getSurface() && decoder.getSurface()->format.bytesPerPixel != 1) {
+		surf.reset(new Graphics::ManagedSurface());
+		surf->copyFrom(*decoder.getSurface());
+	} else {
+		warning("GridWidget: can't read the cover '%s'", name.c_str());
+	}
+#endif
+	return surf;
+}
+
 Common::SharedPtr<Graphics::ManagedSurface> scaleGfx(Common::SharedPtr<Graphics::ManagedSurface> &gfx, int w, int h, bool filtering) {
 	int nw = w, nh = h;
 
@@ -748,6 +775,18 @@ void GridWidget::groupEntries() {
 	sortGroups();
 }
 
+void GridWidget::showUngrouped() {
+	_groupHeaders.clear();
+	_groupExpanded.clear();
+	_groupValueIndex.clear();
+	_itemsInGroup.clear();
+	_headerEntryList.clear();
+	_sortedEntryList.clear();
+	for (GridItemInfo &entry : _dataEntryList)
+		_sortedEntryList.push_back(&entry);
+	markGridAsInvalid();
+}
+
 void GridWidget::sortGroups() {
 	uint oldHeight = _innerHeight;
 	_sortedEntryList.clear();
@@ -908,7 +947,10 @@ void GridWidget::reloadThumbnails() {
 			Common::String path;
 			Common::SharedPtr<Graphics::ManagedSurface> surf;
 			// The entry's own icon first (GridItemInfo::setTarget), then the game's
-			if (!entry->target.empty()) {
+			if (entry->hasCoverFile()) {
+				path = entry->thumbPath;
+				surf = loadCoverFile(path);
+			} else if (!entry->target.empty()) {
 				path = entry->thumbPath;
 				surf = loadSurfaceFromFile(path);
 			}
@@ -1489,6 +1531,17 @@ void GridWidget::openTrayAtSelected() {
 		// Nor does a storybook: it opens its own app
 		if (_selectedEntry->kind == GridItemInfo::kKindBook) {
 			sendCommand(kOpenBookCmd, _selectedEntry->entryID);
+			return;
+		}
+		// The catalog only shows games. One on sale opens its listing; the
+		// others have nothing to open. (Classics CL-019: voting for a
+		// wishlist game goes here, once there's something to vote with.)
+		if (_selectedEntry->kind == GridItemInfo::kKindAvailable) {
+			sendCommand(kBuyCmd, _selectedEntry->entryID);
+			return;
+		}
+		if (_selectedEntry->kind == GridItemInfo::kKindWishlist || _selectedEntry->kind == GridItemInfo::kKindOwned) {
+			g_gui.playUiSound(GuiManager::kUiSoundBonk);
 			return;
 		}
 		// Where choosing the game starts it, its tray doesn't repeat Play
