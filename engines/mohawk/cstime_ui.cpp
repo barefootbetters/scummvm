@@ -678,6 +678,14 @@ void CSTimeInterface::displayTextLine(Common::String text) {
 	_rolloverText = text;
 }
 
+void CSTimeInterface::showTextLine(bool show) {
+	// The text may still change while the line is hidden (the original's flag
+	// at +0x5e of the interface, which its draw proc reads at 0x432aec in the
+	// Windows TIME32.EXE).
+	// The view doesn't draw a feature that has no draw proc.
+	_rolloverTextFeature->_drawProc = show ? (Module::FeatureProc)&CSTimeModule::rolloverTextDrawProc : nullptr;
+}
+
 static void blackOutPalette(uint start, uint end) {
 	byte black[256 * 3];
 	memset(black, 0, sizeof(black));

@@ -260,6 +260,7 @@ public:
 
 	void clearTextLine();
 	void displayTextLine(Common::String text);
+	void showTextLine(bool show);
 
 	void fadeDown();
 	void fadeToBlack(bool clearScreen);

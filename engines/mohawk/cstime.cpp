@@ -808,6 +808,11 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 		}
 		break;
 
+	case kCSTimeEventSetCaseVariable:
+		// param2 is the variable, and param1 its value.
+		_caseVariable[event.param2] = event.param1;
+		break;
+
 	case kCSTimeEventDropItemInInventory:
 		_interface->dropItemInInventory(event.param2);
 		break;
@@ -891,6 +896,15 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 		_case->getCurrScene()->getChar(event.param1)->removeChr();
 		break;
 
+	case kCSTimeEventUpdateConversation:
+		// What was said or done may have changed which questions there are.
+		// While an item just received is on show, the inventory display draws
+		// them once it's done.
+		_case->getCurrConversation()->selectItemsToDisplay();
+		if (_interface->getInventoryDisplay()->getState() != 4)
+			_case->getCurrConversation()->display();
+		break;
+
 	case kCSTimeEventWait:
 		// param2 is in milliseconds. eventIdle() holds the queue until then.
 		_waitEnd = _system->getMillis() + (int16)event.param2;
@@ -933,6 +947,10 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 	case kCSTimeEventCharSomeNIS55:
 		_processingNIS55 = true;
 		_case->getCurrScene()->getChar(event.param1)->playNIS(event.param2);
+		break;
+
+	case kCSTimeEventShowTextLine:
+		_interface->showTextLine(event.param2 != 0);
 		break;
 
 	case kCSTimeEventUpdateBubble:
