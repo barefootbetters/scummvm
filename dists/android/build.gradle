@@ -32,12 +32,26 @@ tasks.withType(JavaCompile).configureEach {
 //                 numbering. Each update must raise the code, and a store
 //                 never accepts the same code twice, so a packaged app can't
 //                 share ScummVM's numbering below.
+//   tvAppCatalogUrl - the https address of the packaged app's game catalog,
+//                 for the launcher's Catalog screen (CatalogList.java). Unset,
+//                 there's no Catalog button and no request. Give a test build
+//                 the test server's address.
+//   tvAppCatalogArtHosts - the hosts its covers may come from, separated by
+//                 commas. Unset, covers are never fetched.
 def tvAppId = findProperty('tvAppId') ?: null
 def tvAppLabel = findProperty('tvAppLabel') ?: null
 def tvAppResDir = findProperty('tvAppResDir') ?: null
 def tvAppAssetsDir = findProperty('tvAppAssetsDir') ?: null
 def tvAppVersionCode = findProperty('tvAppVersionCode') ?: null
 def tvAppVersionName = findProperty('tvAppVersionName') ?: null
+def tvAppCatalogUrl = (findProperty('tvAppCatalogUrl') ?: '').toString()
+def tvAppCatalogArtHosts = (findProperty('tvAppCatalogArtHosts') ?: '').toString()
+if (tvAppCatalogUrl && !(tvAppCatalogUrl ==~ /https:\/\/[A-Za-z0-9.\/_-]+/)) {
+    throw new GradleException('tvAppCatalogUrl must be an https address')
+}
+if (tvAppCatalogArtHosts && !(tvAppCatalogArtHosts ==~ /[a-z0-9.,-]+/)) {
+    throw new GradleException('tvAppCatalogArtHosts must be host names separated by commas')
+}
 
 def identityPlaceholders = { String nameSuffix, String labelSuffix ->
     [
@@ -57,6 +71,9 @@ android {
     }
     ndkVersion = "23.2.8568313"
     enableKotlin = false
+    buildFeatures {
+        buildConfig = true
+    }
 
     defaultConfig {
         applicationId tvAppId ?: "org.scummvm.scummvm"
@@ -69,6 +86,9 @@ android {
         // the Android Gradle plugin. To learn more, go to the section about
         // R8 configuration files.
         proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), srcProperties['srcdir'] + '/dists/android/proguard-rules.pro'
+
+        buildConfigField 'String', 'CATALOG_URL', "\"${tvAppCatalogUrl}\""
+        buildConfigField 'String', 'CATALOG_ART_HOSTS', "\"${tvAppCatalogArtHosts}\""
 
         versionName "2026.4.1"
         versionCode 26041000

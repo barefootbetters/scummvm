@@ -105,6 +105,8 @@ jmethodID JNI::_MID_getAppVersion = 0;
 jmethodID JNI::_MID_setCurrentGame = 0;
 jmethodID JNI::_MID_installPackage = 0;
 jmethodID JNI::_MID_removePackages = 0;
+jmethodID JNI::_MID_catalogState = 0;
+jmethodID JNI::_MID_refreshCatalog = 0;
 jmethodID JNI::_MID_receiveGames = 0;
 jmethodID JNI::_MID_printPage = 0;
 jmethodID JNI::_MID_hasGameCode = 0;
@@ -668,6 +670,33 @@ void JNI::removePackages(const Common::String &ids) {
 	env->DeleteLocalRef(java_ids);
 }
 
+JNI::CatalogState JNI::catalogState() {
+	JNIEnv *env = JNI::getEnv();
+	const jint state = env->CallIntMethod(_jobj, _MID_catalogState);
+
+	if (env->ExceptionCheck()) {
+		LOGE("Failed to ask about the catalog");
+
+		env->ExceptionDescribe();
+		env->ExceptionClear();
+		return kCatalogNone;
+	}
+
+	return (CatalogState)state;
+}
+
+void JNI::refreshCatalog(bool now) {
+	JNIEnv *env = JNI::getEnv();
+	env->CallVoidMethod(_jobj, _MID_refreshCatalog, (jboolean)now);
+
+	if (env->ExceptionCheck()) {
+		LOGE("Failed to ask for the catalog");
+
+		env->ExceptionDescribe();
+		env->ExceptionClear();
+	}
+}
+
 void JNI::printPage(const byte *png, uint32 size, const Common::Rect &dest, const Common::Rect &paper, int dpi) {
 	JNIEnv *env = JNI::getEnv();
 
@@ -978,6 +1007,8 @@ void JNI::create(JNIEnv *env, jobject self, jobject asset_manager,
 	FIND_METHOD(, setCurrentGame, "(Ljava/lang/String;)V");
 	FIND_METHOD(, installPackage, "(Ljava/lang/String;)V");
 	FIND_METHOD(, removePackages, "(Ljava/lang/String;)V");
+	FIND_METHOD(, catalogState, "()I");
+	FIND_METHOD(, refreshCatalog, "(Z)V");
 	FIND_METHOD(, receiveGames, "()Ljava/lang/String;");
 	FIND_METHOD(, printPage, "([BIIIIIII)V");
 	FIND_METHOD(, hasGameCode, "()Z");

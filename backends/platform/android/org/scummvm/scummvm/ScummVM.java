@@ -136,6 +136,10 @@ public abstract class ScummVM implements SurfaceHolder.Callback,
 	/** @noinspection unused */ @Keep
 	abstract protected void removePackages(String ids);
 	/** @noinspection unused */ @Keep
+	abstract protected int catalogState();
+	/** @noinspection unused */ @Keep
+	abstract protected void refreshCatalog(boolean now);
+	/** @noinspection unused */ @Keep
 	abstract protected String receiveGames();
 	/** @noinspection unused */ @Keep
 	abstract protected void printPage(byte[] png, int left, int top, int width, int height, int paperWidth, int paperHeight, int dpi);

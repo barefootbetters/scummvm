@@ -1005,6 +1005,16 @@ public class ScummVMActivity extends Activity {
 		}
 
 		@Override
+		protected int catalogState() {
+			return CatalogList.state();
+		}
+
+		@Override
+		protected void refreshCatalog(boolean now) {
+			CatalogList.refresh(ScummVMActivity.this, _actualScummVMDataDir, now);
+		}
+
+		@Override
 		protected String receiveGames() {
 			// A packaged app's "Send games from a phone or computer" entry,
 			// for TVs with no system folder picker
@@ -1451,7 +1461,9 @@ public class ScummVMActivity extends Activity {
 			}
 		});
 
-		StoreList.fetchInBackground(_actualScummVMDataDir);
+		// A build with a catalog gets the Buy tiles from it, in onResume
+		if (!CatalogList.isOn())
+			StoreList.fetchInBackground(_actualScummVMDataDir);
 		BookList.refresh(this, _actualScummVMDataDir);
 
 		_scummvm_thread = new Thread(null, _scummvm, "ScummVM", 8388608); // 8MB
@@ -1542,7 +1554,9 @@ public class ScummVMActivity extends Activity {
 		args = TestFeatures.beforeScummVMStart(this, _configScummvmFile, args);
 		_scummvm.setArgs(args);
 
-		StoreList.fetchInBackground(_actualScummVMDataDir);
+		// A build with a catalog gets the Buy tiles from it, in onResume
+		if (!CatalogList.isOn())
+			StoreList.fetchInBackground(_actualScummVMDataDir);
 		BookList.refresh(this, _actualScummVMDataDir);
 
 		_scummvm_thread = new Thread(_scummvm, "ScummVM");
@@ -1561,6 +1575,8 @@ public class ScummVMActivity extends Activity {
 
 		// A book can be installed or removed while Classics is in the background
 		BookList.refresh(this, _actualScummVMDataDir);
+		// So can a game from the catalog, and the catalog can have changed
+		CatalogList.refresh(this, _actualScummVMDataDir, false);
 
 		if (_scummvm != null)
 			_scummvm.setPause(false);

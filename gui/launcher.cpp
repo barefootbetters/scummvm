@@ -64,6 +64,7 @@
 #include "gui/widgets/tab.h"
 #include "gui/widgets/popup.h"
 #include "gui/widgets/grid.h"
+#include "gui/catalog.h"
 #include "gui/ThemeEval.h"
 #include "engines/advancedDetector.h"
 
@@ -166,6 +167,7 @@ enum {
 	kHelpCmd = 'HELP',
 	kOpenSiteCmd = 'SITE',
 	kCheckUpdatesCmd = 'CKUP',
+	kCatalogCmd = 'CTLG',
 
 	kListSwitchCmd = 'LIST',
 	kGridSwitchCmd = 'GRID',
@@ -1410,6 +1412,14 @@ private:
 
 	void drawSiteCode();
 
+#ifdef ANDROID_BACKEND
+	// Opens the catalog, in a build that has one. Placed by reflowLayout, as
+	// themes have no layout for it
+	ButtonWidget *_catalogButton = nullptr;
+	// The games on the home screen, for the catalog to show as owned
+	Common::StringArray _libraryGames;
+#endif
+
 #ifndef ANDROID_BACKEND
 	// On a computer, a Check for Updates button beside the QR code when the
 	// app has "app_update_url". Android leaves updates to the store
@@ -2113,6 +2123,13 @@ void LauncherGrid::handleCommand(CommandSender *sender, uint32 cmd, uint32 data)
 	case kOpenSiteCmd:
 		g_system->openUrl(ConfMan.get("app_site"));
 		break;
+#ifdef ANDROID_BACKEND
+	case kCatalogCmd: {
+		CatalogDialog catalog(_libraryGames);
+		catalog.runModal();
+		break;
+	}
+#endif
 #ifndef ANDROID_BACKEND
 	case kCheckUpdatesCmd:
 		checkForUpdates();
@@ -2226,6 +2243,10 @@ void LauncherGrid::updateListing(int selPos) {
 	addPackageTiles(domainList, gridList, paths);
 	// Storybooks installed as their own apps: Open tiles
 	addBookTiles(domainList, gridList);
+	// Everything so far is the player's, to play or to get
+	_libraryGames.clear();
+	for (const GridItemInfo &game : gridList)
+		_libraryGames.push_back(CatalogDialog::gameKey(game.engineid, game.gameid));
 	// Games sold on Google Play that aren't in the library: Buy tiles last
 	addStoreTiles(domainList, gridList);
 #endif
@@ -2614,6 +2635,15 @@ void LauncherGrid::reflowLayout() {
 	}
 
 	Widget *help = findWidget(Common::String(_title + ".HelpButton").c_str());
+#ifdef ANDROID_BACKEND
+	if (_catalogButton && help) {
+		// On the help button's row, at the library's right edge, or beside the
+		// QR code when there is one (below)
+		const int16 w = g_gui.xmlEval()->getVar("Globals.Button.Width", 0);
+		_catalogButton->setPos(right - w, help->getRelY());
+		_catalogButton->setSize(w, help->getHeight());
+	}
+#endif
 	if (!_siteCode || !help)
 		return;
 	// The QR code: a square at the library's right edge, from the help
@@ -2633,6 +2663,10 @@ void LauncherGrid::reflowLayout() {
 	// for its width. On Android there's no such button, and the version, which
 	// is longer there, has the search row
 	const int16 textRight = codeLeft - 2 * gap;
+#ifdef ANDROID_BACKEND
+	if (_catalogButton)
+		_catalogButton->setPos(textRight - _catalogButton->getWidth(), top);
+#endif
 	StaticTextWidget *ver = (StaticTextWidget *)findWidget(Common::String(_title + ".Version").c_str());
 	Widget *search = findWidget(Common::String(_title + ".Search").c_str());
 	if (ver) {
@@ -2808,6 +2842,12 @@ void LauncherGrid::build() {
 		_siteCode = new PicButtonWidget(this, 0, 0, 1, 1, Common::U32String::format(_("Scan with a phone, or click to open %s"), shown.c_str()), kOpenSiteCmd);
 		_siteCode->setButtonDisplay(false);
 	}
+#ifdef ANDROID_BACKEND
+	_catalogButton = nullptr;
+	if (CatalogDialog::isOffered())
+		// I18N: Button that opens the list of games there are
+		_catalogButton = new ButtonWidget(this, 0, 0, 1, 1, _("Catalog"), _("See the games there are"), kCatalogCmd);
+#endif
 #ifndef ANDROID_BACKEND
 	if (!packagedAppName().empty() && !ConfMan.get("app_update_url").empty())
 		// I18N: Button in a packaged app built on ScummVM that looks for a newer version of the app
