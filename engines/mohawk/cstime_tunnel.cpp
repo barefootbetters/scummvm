@@ -221,14 +221,12 @@ void CSTimeTunnel::runStep() {
 	case kStepNextCaseLine:
 		// 0x38.
 		playFeature(getCaseBaseId(), kTunnelLineFlags);
-		_step = kStepNoNextCase;
+		_step = kStepStartCase;
 		break;
 
-	case kStepNoNextCase:
+	case kStepStartCase:
 		// 0x3a loads the case.
-		// TODO: Cases other than 1.
-		warning("case %d isn't implemented yet", _case);
-		_vm->quitGame();
+		_vm->changeCase(_case);
 		_step = kStepDone;
 		break;
 
@@ -318,6 +316,12 @@ void CSTimeTunnel::playAgentLine() {
 }
 
 void CSTimeTunnel::playMovie(const Common::String &name) {
+	// As in the original, draw the view once more before the palette changes:
+	// the line before the movie is gone by now, and the view isn't drawn again
+	// until the movie ends.
+	_vm->getView()->_needsUpdate = true;
+	_vm->getView()->idleView();
+
 	// The movies are dithered to this palette, as the original's QuickTime
 	// did.
 	setPalette(kTunnelMoviePalette);

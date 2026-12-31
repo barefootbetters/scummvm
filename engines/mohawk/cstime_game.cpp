@@ -110,6 +110,8 @@ CSTimeChar::CSTimeChar(MohawkEngine_CSTime *vm, CSTimeScene *scene, uint id) : _
 	_surfingState = 0;
 
 	_NIS = nullptr;
+	for (uint i = 0; i < ARRAYSIZE(_simultaneousAnims); i++)
+		_simultaneousAnims[i] = nullptr;
 	_restFeature = nullptr;
 	_talkFeature = nullptr;
 
@@ -155,7 +157,18 @@ void CSTimeChar::setupAmbientAnims(bool onetime) {
 
 	removeChr();
 	for (uint i = 0; i < _ambients.size(); i++) {
-		// FIXME: check ambient condition
+		// 0x428b6f in the Windows TIME32.EXE: an ambient is there only while
+		// its condition holds, and one already there is left alone.
+		if (!_vm->getCase()->checkAmbientCondition(_id, i)) {
+			if (_ambients[i].feature) {
+				_vm->getView()->removeFeature(_ambients[i].feature, true);
+				_ambients[i].feature = nullptr;
+			}
+			continue;
+		}
+		if (_ambients[i].feature)
+			continue;
+
 		uint32 flags = kFeatureSortStatic;
 		if (_ambients[i].delay != 0xffff) {
 			flags |= kFeatureNewNoLoop;
@@ -266,6 +279,43 @@ void CSTimeChar::removeNIS() {
 		return;
 	_vm->getView()->removeFeature(_NIS, true);
 	_NIS = nullptr;
+}
+
+void CSTimeChar::playSimultaneousAnim(uint16 id) {
+	// 0x4288ce in the Windows TIME32.EXE. Up to four of these play at once,
+	// and nothing waits for them until kCSTimeEventWaitForSimultaneousAnims.
+	removeChr();
+
+	for (uint i = 0; i < ARRAYSIZE(_simultaneousAnims); i++) {
+		if (_simultaneousAnims[i])
+			continue;
+		uint32 flags = kFeatureSortStatic | kFeatureNewNoLoop;
+		_simultaneousAnims[i] = _vm->getView()->installViewFeature(getChrTypeScriptBase() + id + _ambients.size(), flags, nullptr);
+		// FIXME: fix priorities
+		return;
+	}
+
+	error("Too many simultaneous anims");
+}
+
+bool CSTimeChar::simultaneousAnimsAreDone() {
+	for (uint i = 0; i < ARRAYSIZE(_simultaneousAnims); i++) {
+		if (!_simultaneousAnims[i])
+			continue;
+		if (!_simultaneousAnims[i]->_data.paused && _simultaneousAnims[i]->_data.enabled)
+			return false;
+	}
+
+	return true;
+}
+
+void CSTimeChar::removeSimultaneousAnims() {
+	for (uint i = 0; i < ARRAYSIZE(_simultaneousAnims); i++) {
+		if (!_simultaneousAnims[i])
+			continue;
+		_vm->getView()->removeFeature(_simultaneousAnims[i], true);
+		_simultaneousAnims[i] = nullptr;
+	}
 }
 
 void CSTimeChar::startFlapping(uint16 id) {
@@ -885,6 +935,9 @@ void CSTimeScene::buildScene() {
 
 	_vm->getView()->installBG(resourceId);
 
+	// leave() took down the last visit's features.
+	_objectFeatures.clear();
+
 	for (uint i = 0; i < _numObjects; i++) {
 		if (!_case->checkObjectCondition(i)) {
 			_objectFeatures.push_back(NULL);
@@ -912,15 +965,15 @@ void CSTimeScene::leave() {
 		_chars[i]->stopAmbients(false);
 		_chars[i]->removeChr();
 		_chars[i]->removeNIS();
+		_chars[i]->removeSimultaneousAnims();
 	}
 
 	_vm->getView()->removeGroup(getSceneId());
 }
 
 uint16 CSTimeScene::getSceneId() {
-	// FIXME: there are a lot of special cases
-	uint16 resourceId = 10000 + 2000 * (_id - 1);
-	return resourceId;
+	// 0x43e4c1 in the Windows TIME32.EXE.
+	return _case->getSceneResourceId(_id);
 }
 
 void CSTimeScene::mouseDown(Common::Point &pos) {
@@ -1188,6 +1241,22 @@ void CSTimeScene::idleAmbientAnims() {
 
 	for (uint i = 0; i < _chars.size(); i++)
 		_chars[i]->idleAmbients();
+}
+
+bool CSTimeScene::simultaneousAnimsAreDone() {
+	for (uint i = 0; i < _chars.size(); i++)
+		if (!_chars[i]->simultaneousAnimsAreDone())
+			return false;
+
+	return true;
+}
+
+void CSTimeScene::removeSimultaneousAnims() {
+	// 0x428aea in the Windows TIME32.EXE.
+	for (uint i = 0; i < _chars.size(); i++) {
+		_chars[i]->removeSimultaneousAnims();
+		_chars[i]->setupRestPos();
+	}
 }
 
 bool CSTimeScene::eventIsActive() {

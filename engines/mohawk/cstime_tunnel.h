@@ -68,7 +68,7 @@ private:
 		kStepNextCaseLines,
 		kStepBriefing,
 		kStepNextCaseLine,
-		kStepNoNextCase,
+		kStepStartCase,
 		kStepSignIn,
 		kStepDone
 	};

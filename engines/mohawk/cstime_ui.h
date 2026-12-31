@@ -51,6 +51,7 @@ public:
 
 	void reset();
 
+	bool getAsked(uint16 text) const;
 	uint getState() { return _state; }
 
 protected:

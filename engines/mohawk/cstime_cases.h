@@ -41,6 +41,33 @@ protected:
 	void incorrectBodySequence(uint16 stage, uint16 speech, uint16 feature);
 };
 
+class CSTimeCase3 : public CSTimeCase {
+public:
+	CSTimeCase3(MohawkEngine_CSTime *vm);
+	~CSTimeCase3() override;
+
+	bool checkConvCondition(uint16 conditionId) override;
+	bool checkAmbientCondition(uint16 charId, uint16 ambientId) override;
+	bool checkObjectCondition(uint16 objectId) override;
+	void selectHelpStrings() override;
+	void handleConditionalEvent(const CSTimeEvent &event) override;
+	uint16 getSceneResourceId(uint sceneId) override;
+
+protected:
+	bool doOnce(uint bit);
+	bool caesarIsHere();
+	bool askedHowToHelp();
+	bool isPipeInCenter(uint16 pipe);
+	bool allPipesPlaced();
+	bool placePipe(uint16 pipe, uint16 slot);
+	bool removePipe(uint16 pipe);
+	void dropPipe(uint16 pipe, uint16 slot);
+	void checkAllPipesPlaced();
+	void pumpWater(bool comment);
+	void talk(uint16 charId, uint16 speech);
+	void playWater(uint16 charId, uint16 anim);
+};
+
 } // End of namespace Mohawk
 
 #endif

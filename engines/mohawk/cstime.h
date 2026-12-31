@@ -74,7 +74,7 @@ enum {
 	kCSTimeEventUnknown31 = 31,
 	kCSTimeEventCharSomeNIS32 = 32,
 	kCSTimeEventCharResetNIS = 33,
-	kCSTimeEventUnknown34 = 34,
+	kCSTimeEventSetInsertBeforeChar = 34,
 	kCSTimeEventCharPauseAmbients = 35,
 	kCSTimeEventCharUnauseAmbients = 36,
 	kCSTimeEventCharDisableAmbients = 37,
@@ -103,7 +103,7 @@ enum {
 	kCSTimeEventFadeDown = 60,
 	kCSTimeEventEndOfCase = 61,
 	kCSTimeEventCharPlaySimultaneousAnim = 62,
-	kCSTimeEventUnused63 = 63,
+	kCSTimeEventWaitForSimultaneousAnims = 63,
 	kCSTimeEventUnknown64 = 64,
 	kCSTimeEventPrepareSave = 65,
 	kCSTimeEventSave = 66,
@@ -128,7 +128,8 @@ enum CSTimeState {
 	kCSTStateNewCase,
 	kCSTStateNewScene,
 	kCSTStateNormal,
-	kCSTStateTunnel
+	kCSTStateTunnel,
+	kCSTStateQuit
 };
 
 class MohawkEngine_CSTime : public MohawkEngine {
@@ -168,6 +169,8 @@ public:
 	void resetTimeout();
 	void mouseClicked();
 	bool NISIsRunning();
+	// Leave for this case, from another case or from the time tunnel.
+	bool changeCase(uint16 id);
 
 	uint16 _haveInvItem[19];
 	uint16 _caseVariable[20];
@@ -186,18 +189,25 @@ private:
 	// The archives the current case opened, closed when it ends.
 	Common::Array<Archive *> _caseArchives;
 
-	void initCase();
+	CSTimeCase *createCase(uint16 id);
+	void startCase(uint16 id);
+	bool initCase();
+	void uninstallCase();
 	void nextScene();
 	void startGame();
 	void endCase();
 	void update();
 	void updateTunnel();
 	void updateSignIn();
+	void updateQuit();
 
+	uint16 _nextCaseId;
+	bool _caseChanging;
 	uint16 _nextSceneId;
 
 	bool _processingEvent;
 	bool _processingNIS55;
+	bool _playingSound;
 	bool _NISRunning;
 	bool _waiting;
 	uint32 _waitEnd;

@@ -70,6 +70,8 @@ MohawkEngine_CSTime::MohawkEngine_CSTime(OSystem *syst, const MohawkGameDescript
 	_needsUpdate = false;
 	_showHotspots = false;
 	_case = 0;
+	_nextCaseId = 1;
+	_caseChanging = false;
 	_nextSceneId = 1;
 }
 
@@ -149,6 +151,11 @@ Common::Error MohawkEngine_CSTime::run() {
 	_view->setModule(new CSTimeModule(this));
 
 	while (!shouldQuit()) {
+		if (_caseChanging) {
+			_caseChanging = false;
+			startCase(_nextCaseId);
+		}
+
 		switch (_state) {
 		case kCSTStateStartup:
 			// The original starts at the sign-in screen (app state 8).
@@ -163,8 +170,7 @@ Common::Error MohawkEngine_CSTime::run() {
 			break;
 
 		case kCSTStateNewCase:
-			initCase();
-			_state = kCSTStateNewScene;
+			_state = initCase() ? kCSTStateNewScene : kCSTStateQuit;
 			break;
 
 		case kCSTStateNewScene:
@@ -178,6 +184,10 @@ Common::Error MohawkEngine_CSTime::run() {
 
 		case kCSTStateTunnel:
 			updateTunnel();
+			break;
+
+		case kCSTStateQuit:
+			updateQuit();
 			break;
 
 		default:
@@ -319,6 +329,15 @@ void MohawkEngine_CSTime::updateSignIn() {
 	_system->delayMillis(10);
 }
 
+void MohawkEngine_CSTime::updateQuit() {
+	// There's no case to go on with. Wait for quitGame()'s event.
+	Common::Event event;
+	while (_eventMan->pollEvent(event))
+		;
+
+	_system->delayMillis(10);
+}
+
 void MohawkEngine_CSTime::startGame() {
 	// The sign-in screen's last step (0x10) takes the case to play from the
 	// player's record, and goes to ACME headquarters (app state 0xb). From
@@ -327,7 +346,7 @@ void MohawkEngine_CSTime::startGame() {
 	if (_player.nextCase == 1) {
 		// TODO: The opening at headquarters, and case 1's briefing in the
 		// tunnel.
-		_state = kCSTStateNewCase;
+		startCase(_player.nextCase);
 		return;
 	}
 
@@ -346,7 +365,56 @@ void MohawkEngine_CSTime::pauseEngineIntern(bool pause) {
 	}
 }
 
-void MohawkEngine_CSTime::initCase() {
+CSTimeCase *MohawkEngine_CSTime::createCase(uint16 id) {
+	switch (id) {
+	case 1:
+		return new CSTimeCase1(this);
+	case 3:
+		return new CSTimeCase3(this);
+	default:
+		return nullptr;
+	}
+}
+
+bool MohawkEngine_CSTime::changeCase(uint16 id) {
+	// There's no player to play the case until one has signed in.
+	if (_state != kCSTStateNormal && _state != kCSTStateTunnel)
+		return false;
+
+	// The case or the tunnel may be what's asking, so leave it from run().
+	_nextCaseId = id;
+	_caseChanging = true;
+	return true;
+}
+
+void MohawkEngine_CSTime::startCase(uint16 id) {
+	// Every case starts here, whether it comes from the player's record, the
+	// time tunnel or the debugger console.
+	if (_case) {
+		_interface->fadeToBlack(true);
+		uninstallCase();
+	}
+
+	delete _tunnel;
+	_tunnel = nullptr;
+
+	_nextCaseId = id;
+	_state = kCSTStateNewCase;
+}
+
+bool MohawkEngine_CSTime::initCase() {
+	// App state 0xd at 0x450db5 in the Windows TIME32.EXE.
+	uint firstCaseArchive = _mhk.size();
+	_case = createCase(_nextCaseId);
+	if (!_case) {
+		warning("case %d isn't implemented yet", _nextCaseId);
+		quitGame();
+		return false;
+	}
+	for (uint i = firstCaseArchive; i < _mhk.size(); i++)
+		_caseArchives.push_back(_mhk[i]);
+
+	_interface->getHelp()->reset();
 	_interface->install();
 	_interface->cursorInstall();
 	_interface->fadeToBlack(true);
@@ -359,12 +427,9 @@ void MohawkEngine_CSTime::initCase() {
 	// TODO: fixup book rect for case 20
 	for (uint i = 0; i < 20; i++)
 		_caseVariable[i] = 0;
-	uint firstCaseArchive = _mhk.size();
-	_case = new CSTimeCase1(this); // TODO
-	for (uint i = firstCaseArchive; i < _mhk.size(); i++)
-		_caseArchives.push_back(_mhk[i]);
 	_interface->getInventoryDisplay()->install();
 	_nextSceneId = 1;
+	return true;
 }
 
 void MohawkEngine_CSTime::nextScene() {
@@ -403,10 +468,27 @@ void MohawkEngine_CSTime::endCase() {
 	// 0x453711 and UpdateUser() (0x43d41e).
 	_player.markSolved(caseId);
 	_roster->updatePlayer(_player);
+	uninstallCase();
+
+	if (caseId == 20) {
+		// TODO: After the last case, the original goes to ACME headquarters,
+		// which plays Closing.mov.
+		warning("end of case 20: the ending isn't implemented yet");
+		quitGame();
+		_state = kCSTStateQuit;
+		return;
+	}
+
+	_tunnel = new CSTimeTunnel(this, caseId);
+	_state = kCSTStateTunnel;
+}
+
+void MohawkEngine_CSTime::uninstallCase() {
 	_events.clear();
+	reset();
 	_sound->stopSound();
 
-	// Tear the case down, as 0x447f57 does.
+	// Tear the case down, as 0x447f57 in the Windows TIME32.EXE does.
 	_case->getCurrScene()->leave();
 	_interface->uninstall();
 	delete _case;
@@ -418,17 +500,6 @@ void MohawkEngine_CSTime::endCase() {
 	_view->clearBackground();
 	_system->fillScreen(0);
 	_system->updateScreen();
-
-	if (caseId == 20) {
-		// TODO: After the last case, the original goes to ACME headquarters,
-		// which plays Closing.mov.
-		warning("end of case 20: the ending isn't implemented yet");
-		quitGame();
-		return;
-	}
-
-	_tunnel = new CSTimeTunnel(this, caseId);
-	_state = kCSTStateTunnel;
 }
 
 Archive *MohawkEngine_CSTime::loadResourceFile(const Common::Path &name) {
@@ -569,6 +640,34 @@ void MohawkEngine_CSTime::eventIdle() {
 			}
 			break;
 
+		case kCSTimeEventPlaySound:
+			// The queue waits until the sound ends (0x42d21c in the Windows
+			// TIME32.EXE).
+			if (_playingSound) {
+				if (!_sound->isPlaying(event.param2)) {
+					_playingSound = false;
+					_events.pop_front();
+					processEvent = false;
+				} else {
+					done = true;
+				}
+			} else {
+				advanceQueue = false;
+			}
+			break;
+
+		case kCSTimeEventWaitForSimultaneousAnims:
+			// The queue waits until every character's are done (0x42d21c in
+			// the Windows TIME32.EXE).
+			if (_case->getCurrScene()->simultaneousAnimsAreDone()) {
+				_case->getCurrScene()->removeSimultaneousAnims();
+				_events.pop_front();
+				processEvent = false;
+			} else {
+				done = true;
+			}
+			break;
+
 		case kCSTimeEventCharSomeNIS55:
 			// This is like kCSTimeEventCharPlayNIS, only using a different flag variable.
 			if (_processingNIS55) {
@@ -619,7 +718,7 @@ void MohawkEngine_CSTime::mouseClicked() {
 }
 
 bool MohawkEngine_CSTime::NISIsRunning() {
-	if (_NISRunning || (!_events.empty() && _events.front().type == kCSTimeEventUnused63))
+	if (_NISRunning || (!_events.empty() && _events.front().type == kCSTimeEventWaitForSimultaneousAnims))
 		return true;
 
 	return false;
@@ -628,6 +727,7 @@ bool MohawkEngine_CSTime::NISIsRunning() {
 void MohawkEngine_CSTime::reset() {
 	_NISRunning = false;
 	_processingNIS55 = false;
+	_playingSound = false;
 	_waiting = false;
 	_waitEnd = 0;
 	_lastTimeout = 0xffffffff;
@@ -641,7 +741,6 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 	case kCSTimeEventNothing:
 	case kCSTimeEventUnused8:
 	case kCSTimeEventUnused21:
-	case kCSTimeEventUnused63:
 		break;
 
 	case kCSTimeEventCondition:
@@ -816,6 +915,16 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 		// FIXME
 		break;
 
+	case kCSTimeEventCharPlaySimultaneousAnim:
+		_case->getCurrScene()->getChar(event.param1)->playSimultaneousAnim(event.param2);
+		break;
+
+	case kCSTimeEventPlaySound:
+		_sound->playSound(event.param2);
+		_playingSound = true;
+		break;
+
+	case kCSTimeEventSetInsertBeforeChar:
 	case kCSTimeEventSetInsertBefore:
 		warning("ignoring insert before");
 		// FIXME

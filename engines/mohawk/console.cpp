@@ -886,7 +886,11 @@ bool CSTimeConsole::Cmd_ChangeCase(int argc, const char **argv) {
 		return true;
 	}
 
-	error("Can't change case yet"); // FIXME
+	if (!_vm->changeCase((uint16)atoi(argv[1]))) {
+		debugPrintf("Sign in first\n");
+		return true;
+	}
+
 	return false;
 }
 
