@@ -369,6 +369,8 @@ CSTimeCase *MohawkEngine_CSTime::createCase(uint16 id) {
 	switch (id) {
 	case 1:
 		return new CSTimeCase1(this);
+	case 3:
+		return new CSTimeCase3(this);
 	default:
 		return nullptr;
 	}
@@ -638,6 +640,34 @@ void MohawkEngine_CSTime::eventIdle() {
 			}
 			break;
 
+		case kCSTimeEventPlaySound:
+			// The queue waits until the sound ends (0x42d21c in the Windows
+			// TIME32.EXE).
+			if (_playingSound) {
+				if (!_sound->isPlaying(event.param2)) {
+					_playingSound = false;
+					_events.pop_front();
+					processEvent = false;
+				} else {
+					done = true;
+				}
+			} else {
+				advanceQueue = false;
+			}
+			break;
+
+		case kCSTimeEventWaitForSimultaneousAnims:
+			// The queue waits until every character's are done (0x42d21c in
+			// the Windows TIME32.EXE).
+			if (_case->getCurrScene()->simultaneousAnimsAreDone()) {
+				_case->getCurrScene()->removeSimultaneousAnims();
+				_events.pop_front();
+				processEvent = false;
+			} else {
+				done = true;
+			}
+			break;
+
 		case kCSTimeEventCharSomeNIS55:
 			// This is like kCSTimeEventCharPlayNIS, only using a different flag variable.
 			if (_processingNIS55) {
@@ -688,7 +718,7 @@ void MohawkEngine_CSTime::mouseClicked() {
 }
 
 bool MohawkEngine_CSTime::NISIsRunning() {
-	if (_NISRunning || (!_events.empty() && _events.front().type == kCSTimeEventUnused63))
+	if (_NISRunning || (!_events.empty() && _events.front().type == kCSTimeEventWaitForSimultaneousAnims))
 		return true;
 
 	return false;
@@ -697,6 +727,7 @@ bool MohawkEngine_CSTime::NISIsRunning() {
 void MohawkEngine_CSTime::reset() {
 	_NISRunning = false;
 	_processingNIS55 = false;
+	_playingSound = false;
 	_waiting = false;
 	_waitEnd = 0;
 	_lastTimeout = 0xffffffff;
@@ -710,7 +741,6 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 	case kCSTimeEventNothing:
 	case kCSTimeEventUnused8:
 	case kCSTimeEventUnused21:
-	case kCSTimeEventUnused63:
 		break;
 
 	case kCSTimeEventCondition:
@@ -885,6 +915,16 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 		// FIXME
 		break;
 
+	case kCSTimeEventCharPlaySimultaneousAnim:
+		_case->getCurrScene()->getChar(event.param1)->playSimultaneousAnim(event.param2);
+		break;
+
+	case kCSTimeEventPlaySound:
+		_sound->playSound(event.param2);
+		_playingSound = true;
+		break;
+
+	case kCSTimeEventSetInsertBeforeChar:
 	case kCSTimeEventSetInsertBefore:
 		warning("ignoring insert before");
 		// FIXME

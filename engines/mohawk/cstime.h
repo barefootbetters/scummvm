@@ -74,7 +74,7 @@ enum {
 	kCSTimeEventUnknown31 = 31,
 	kCSTimeEventCharSomeNIS32 = 32,
 	kCSTimeEventCharResetNIS = 33,
-	kCSTimeEventUnknown34 = 34,
+	kCSTimeEventSetInsertBeforeChar = 34,
 	kCSTimeEventCharPauseAmbients = 35,
 	kCSTimeEventCharUnauseAmbients = 36,
 	kCSTimeEventCharDisableAmbients = 37,
@@ -103,7 +103,7 @@ enum {
 	kCSTimeEventFadeDown = 60,
 	kCSTimeEventEndOfCase = 61,
 	kCSTimeEventCharPlaySimultaneousAnim = 62,
-	kCSTimeEventUnused63 = 63,
+	kCSTimeEventWaitForSimultaneousAnims = 63,
 	kCSTimeEventUnknown64 = 64,
 	kCSTimeEventPrepareSave = 65,
 	kCSTimeEventSave = 66,
@@ -207,6 +207,7 @@ private:
 
 	bool _processingEvent;
 	bool _processingNIS55;
+	bool _playingSound;
 	bool _NISRunning;
 	bool _waiting;
 	uint32 _waitEnd;

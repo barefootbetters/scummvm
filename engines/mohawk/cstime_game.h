@@ -62,6 +62,9 @@ public:
 	void playNIS(uint16 id);
 	bool NISIsDone();
 	void removeNIS();
+	void playSimultaneousAnim(uint16 id);
+	bool simultaneousAnimsAreDone();
+	void removeSimultaneousAnims();
 	void startFlapping(uint16 id);
 	void interruptFlapping();
 
@@ -76,6 +79,7 @@ protected:
 	uint _id;
 
 	Feature *_NIS;
+	Feature *_simultaneousAnims[4];
 	Feature *_restFeature;
 	Feature *_talkFeature;
 	Feature *_talkFeature1, *_talkFeature2, *_talkFeature3;
@@ -158,6 +162,7 @@ public:
 	void setSourceChar(uint16 source) { _sourceChar = source; }
 	void setAsked(uint qar, uint entry);
 	bool getAsked(uint qar, uint entry) { return _asked[qar][entry]; }
+	void setSecondGreeting(uint16 id) { _greeting2 = id; }
 
 	void setState(uint state) { _state = state; }
 	uint getState() { return _state; }
@@ -204,6 +209,8 @@ public:
 	void idle();
 	void setupAmbientAnims();
 	void idleAmbientAnims();
+	bool simultaneousAnimsAreDone();
+	void removeSimultaneousAnims();
 	bool eventIsActive();
 
 	void setCursorForCurrentPoint();
@@ -261,6 +268,8 @@ public:
 	void setConversation(uint id) { _currConv = _conversations[id]; }
 	CSTimeConversation *getCurrConversation() { return _currConv; }
 	uint16 getNoteFeatureId(uint16 id) { return _noteFeatureId[id]; }
+	// The base id of a scene's art. Some cases have two sets for one scene.
+	virtual uint16 getSceneResourceId(uint sceneId) { return 10000 + 2000 * (sceneId - 1); }
 
 	// Hard-coded per-case logic, implemented in subclasses.
 	virtual bool checkConvCondition(uint16 conditionId) = 0;

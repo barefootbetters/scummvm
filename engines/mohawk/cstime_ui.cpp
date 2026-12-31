@@ -1231,6 +1231,10 @@ void CSTimeHelp::reset() {
 	_askedAlready.clear();
 }
 
+bool CSTimeHelp::getAsked(uint16 text) const {
+	return Common::find(_askedAlready.begin(), _askedAlready.end(), text) != _askedAlready.end();
+}
+
 void CSTimeHelp::addQaR(uint16 text, uint16 speech) {
 	CSTimeHelpQaR qar;
 	qar.text = text;
@@ -1356,9 +1360,7 @@ void CSTimeHelp::display() {
 
 	for (uint i = 0; i < _qars.size(); i++) {
 		uint16 text = _qars[i].text;
-		bool askedAlready = Common::find(_askedAlready.begin(), _askedAlready.end(), text) != _askedAlready.end();
-
-		_vm->getInterface()->displayDialogLine(5900 + text, i, askedAlready ? 13 : 32);
+		_vm->getInterface()->displayDialogLine(5900 + text, i, getAsked(text) ? 13 : 32);
 	}
 }
 
@@ -1369,8 +1371,7 @@ void CSTimeHelp::highlightLine(uint line) {
 
 void CSTimeHelp::unhighlightLine(uint line) {
 	uint16 text = _qars[line].text;
-	bool askedAlready = Common::find(_askedAlready.begin(), _askedAlready.end(), text) != _askedAlready.end();
-	_vm->getInterface()->displayDialogLine(5900 + text, line, askedAlready ? 13 : 32);
+	_vm->getInterface()->displayDialogLine(5900 + text, line, getAsked(text) ? 13 : 32);
 }
 
 

@@ -495,4 +495,717 @@ void CSTimeCase1::incorrectBodySequence(uint16 stage, uint16 speech, uint16 feat
 	_vm->_caseVariable[3] = 0;
 }
 
+// Case 3: Julius Caesar's Rome. The sewer's pipes, the pump and the town's
+// water.
+
+// What the case variables hold (0x4e3624 in the Windows TIME32.EXE).
+enum {
+	kCase3Solved = 1,
+	// The pipes in the sewer. The middle takes two, the lower id first.
+	kCase3Center1 = 2,
+	kCase3Center2 = 3,
+	kCase3LeftSlot = 4,
+	kCase3RightSlot = 5,
+	// The water in town: 0 is off, 1 is right and 2 is wrong. The latrine's
+	// is only ever 1 or 2.
+	kCase3FountainWater = 6,
+	kCase3LatrineWater = 7,
+	kCase3BathWater = 8,
+	kCase3FailedTries = 9,
+	kCase3PlumberRemarked = 10,
+	kCase3Pumped = 11,
+	kCase3PumpedWithoutLeak = 12,
+	kCase3JustPumped = 13,
+	kCase3Leaked = 14,
+	// A bit for each remark made only once.
+	kCase3RemarksMade = 15
+};
+
+// The pipes are inventory objects 1 to 8. The elbows join the pipe on the
+// left to the one above (1) or below (2), and the pipe on the right to the
+// one below (3) or above (4). Then there's a vertical pipe, a vertical
+// one-way pipe, another vertical pipe and a horizontal one.
+enum {
+	kCase3Pipes = 8,
+	kCase3OneWayPipe = 6,
+	kCase3HorizontalPipe = 8
+};
+
+// The sewer's hotspots.
+enum {
+	kCase3CenterHotspot = 6,
+	kCase3LeftSlotHotspot = 7,
+	kCase3RightSlotHotspot = 8,
+	kCase3FirstFloorHotspot = 14,
+	kCase3LastFloorHotspot = 21,
+	kCase3DropHotspot = 22
+};
+
+// Where each pipe goes, as a hotspot and a feature of the sewer (0x4c624e).
+static const uint16 kCase3FloorHotspots[kCase3Pipes + 1] = { 0, 19, 17, 16, 14, 15, 18, 20, 21 };
+static const uint16 kCase3FloorFeatures[kCase3Pipes + 1] = { 0, 20, 18, 17, 15, 16, 19, 21, 22 };
+static const uint16 kCase3CenterHotspots[kCase3Pipes + 1] = { 0, 0, 2, 3, 1, 5, 5, 5, 4 };
+static const uint16 kCase3CenterFeatures[kCase3Pipes + 1] = { 0, 1, 2, 3, 4, 5, 6, 7, 8 };
+// 0xffff is a pipe that doesn't fit.
+static const uint16 kCase3LeftSlotFeatures[kCase3Pipes + 1] = { 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 9, 11, 13, 0xffff };
+static const uint16 kCase3RightSlotFeatures[kCase3Pipes + 1] = { 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 10, 12, 14, 0xffff };
+
+CSTimeCase3::CSTimeCase3(MohawkEngine_CSTime *vm) : CSTimeCase(vm, 3) {
+}
+
+CSTimeCase3::~CSTimeCase3() {
+}
+
+uint16 CSTimeCase3::getSceneResourceId(uint sceneId) {
+	// Caesar's house has its own set of art once we've been to town
+	// (0x41ba41).
+	if (sceneId == 1 && _scenes[1]->_visitCount > 0)
+		return 16000;
+
+	return CSTimeCase::getSceneResourceId(sceneId);
+}
+
+bool CSTimeCase3::checkConvCondition(uint16 conditionId) {
+	// 0x419f6b.
+	switch (conditionId) {
+	case 1:
+		// Is the bath without water?
+		return _vm->_caseVariable[kCase3BathWater] == 0;
+	case 2:
+		// Is the bath's water wrong?
+		return _vm->_caseVariable[kCase3BathWater] == 2;
+	case 3:
+		// Is there still a sewer to fix?
+		return _vm->_caseVariable[kCase3Solved] == 0;
+	case 4:
+		return false;
+	default:
+		break;
+	}
+
+	return true;
+}
+
+bool CSTimeCase3::checkAmbientCondition(uint16 charId, uint16 ambientId) {
+	// 0x41a22b. The third character in town is the water.
+	if (_currScene != 2 || charId != 2)
+		return true;
+
+	switch (ambientId) {
+	case 0:
+		return _vm->_caseVariable[kCase3FountainWater] == 1;
+	case 1:
+		return _vm->_caseVariable[kCase3FountainWater] == 2;
+	case 2:
+		return _vm->_caseVariable[kCase3BathWater] == 1;
+	case 3:
+		return _vm->_caseVariable[kCase3BathWater] == 2;
+	default:
+		break;
+	}
+
+	return true;
+}
+
+bool CSTimeCase3::checkObjectCondition(uint16 objectId) {
+	// 0x41a2ed.
+	CSTimeCarmenNote *note = _vm->getInterface()->getCarmenNote();
+
+	switch (_currScene) {
+	case 1:
+		// The first note piece.
+		if (objectId == 0)
+			return !note->havePiece(0);
+		break;
+
+	case 2:
+		if (objectId < 2)
+			return false;
+		if (objectId == 2)
+			return _vm->_caseVariable[kCase3LatrineWater] != 1;
+		break;
+
+	case 3:
+		if (objectId == 0) {
+			// The third note piece.
+			return !note->havePiece(2);
+		} else if (objectId <= kCase3Pipes) {
+			// The pipes in the middle.
+			return isPipeInCenter(objectId);
+		} else if (objectId <= 14) {
+			// The pipes in the slots, left and right in turn.
+			uint16 slot = (objectId & 1) ? kCase3LeftSlot : kCase3RightSlot;
+			return _vm->_caseVariable[slot] == 5 + (objectId - 9) / 2;
+		} else if (objectId <= 22) {
+			// The pipes on the floor.
+			return getCurrScene()->getHotspot(objectId - 1).state > 0;
+		}
+		break;
+
+	default:
+		break;
+	}
+
+	return true;
+}
+
+void CSTimeCase3::selectHelpStrings() {
+	// 0x419ff4.
+	CSTimeHelp *help = _vm->getInterface()->getHelp();
+	bool solved = _vm->_caseVariable[kCase3Solved] != 0;
+
+	if (!_scenes[1]->_visitCount) {
+		// Haven't been to town.
+		help->addQaR(10, 50);
+	} else if (_currScene == 2 && !_scenes[2]->_visitCount) {
+		// In town, and haven't been to the sewer.
+		help->addQaR(11, 51);
+	} else if (_scenes[2]->_visitCount && !askedHowToHelp()) {
+		// Should talk to the plumber.
+		help->addQaR(12, 52);
+	} else if (solved) {
+		// The water's right. It's time for the note, and then for the cuffs.
+		if (_vm->getInterface()->getInventoryDisplay()->getCuffsState())
+			help->addQaR(14, 54);
+		else
+			help->addQaR(13, 53);
+	} else if (askedHowToHelp()) {
+		// Should fix the pipes.
+		help->addQaR(15, 55);
+	}
+
+	if (!solved) {
+		if (help->getAsked(15))
+			help->addQaR(21, 61);
+		if (_vm->_caseVariable[kCase3Pumped]) {
+			// A hint about the pipes in the middle.
+			if (isPipeInCenter(4))
+				help->addQaR(22, 62);
+			else
+				help->addQaR(16, 56);
+		}
+		if (_currScene == 3 && (_vm->_caseVariable[kCase3FountainWater] == 2 || _vm->_caseVariable[kCase3BathWater] == 2))
+			help->addQaR(17, 57);
+		if (!_vm->_caseVariable[kCase3PumpedWithoutLeak] && allPipesPlaced())
+			help->addQaR(20, 60);
+	}
+
+	if (_currScene == 2) {
+		if (!_scenes[2]->_visitCount)
+			help->addQaR(18, 58);
+		if (_vm->_caseVariable[kCase3BathWater] == 2 || _vm->_caseVariable[kCase3FountainWater] == 2)
+			help->addQaR(19, 59);
+	}
+
+	help->addQaR(90, 0);
+}
+
+void CSTimeCase3::handleConditionalEvent(const CSTimeEvent &event) {
+	// 0x41a68e. (Events are added at the front backwards, so read each part
+	// from the bottom up.)
+	uint16 *vars = _vm->_caseVariable;
+
+	switch (event.param2) {
+	case 1:
+		// Arriving at Caesar's house again.
+		if (!vars[kCase3Solved]) {
+			talk(2, 10556);
+			talk(0, 10354);
+			talk(2, 10555);
+		} else if (getCurrScene()->getChar(2)->_unknown2) {
+			// Caesar thanks us, and leaves.
+			_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventCharPlayNIS, 2, 0));
+			_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventSetInsertBeforeChar, 0, 0));
+			_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventUnknown26, 2, 0));
+			_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventDisableHotspot, 2, 1));
+			talk(2, 10558);
+			talk(0, 10355);
+			talk(2, 10557);
+		}
+		break;
+
+	case 2:
+		// Caesar talks, if he's there.
+		if (caesarIsHere())
+			talk(2, event.param1);
+		break;
+
+	case 3:
+		// The Good Guide talks, if Caesar's there.
+		if (caesarIsHere())
+			talk(0, event.param1);
+		break;
+
+	case 4:
+		// Trying to walk into town.
+		if (!_conversations[0]->getAsked(2, 2)) {
+			// We haven't offered to help.
+			talk(2, 10502);
+		} else {
+			_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventNewScene, 0xffff, 2));
+			if (caesarIsHere())
+				talk(2, 10501);
+		}
+		break;
+
+	case 5:
+		// Clicking on the bath.
+		if (vars[kCase3BathWater] == 0)
+			talk(1, 12501);
+		else
+			talk(1, vars[kCase3BathWater] == 1 ? 12503 : 12502);
+		break;
+
+	case 6:
+		// Clicking on the latrine.
+		if (doOnce(0)) {
+			talk(1, 12552);
+			talk(0, 12351);
+		}
+		talk(1, vars[kCase3LatrineWater] == 1 ? 12505 : 12504);
+		break;
+
+	case 7:
+		// Clicking on the fountain.
+		if (!vars[kCase3Pumped]) {
+			talk(0, 12353);
+			talk(1, 12506);
+		} else if (vars[kCase3FountainWater] == 0) {
+			talk(1, 12506);
+		} else if (vars[kCase3FountainWater] == 1) {
+			talk(1, 12508);
+		} else {
+			talk(0, 12352);
+			talk(1, 12507);
+		}
+		break;
+
+	case 8:
+		// Back in the sewer. If that's from a try which didn't work, the
+		// remarks turn into hints.
+		if (vars[kCase3Solved]) {
+			if (caesarIsHere())
+				talk(1, 14560);
+		} else if (vars[kCase3JustPumped]) {
+			vars[kCase3FailedTries]++;
+			switch (vars[kCase3FailedTries]) {
+			case 1:
+				talk(1, 14565);
+				talk(0, 14356);
+				talk(1, 14564);
+				break;
+			case 2:
+				talk(1, 14559);
+				talk(0, 14355);
+				talk(1, 14558);
+				break;
+			case 3:
+			case 4:
+			case 5:
+			case 6:
+			case 7:
+				talk(0, 14357);
+				talk(1, 14566);
+				break;
+			case 8:
+			case 14: {
+				// The Good Guide gives the hint unasked, unless we've had it.
+				bool rightElbow = isPipeInCenter(4);
+				if (vars[kCase3FailedTries] == 14 || !_vm->getInterface()->getHelp()->getAsked(rightElbow ? 22 : 16))
+					talk(0, rightElbow ? 5962 : 5956);
+				vars[kCase3FailedTries] = 8;
+				break;
+			}
+			default:
+				break;
+			}
+		}
+		vars[kCase3JustPumped] = 0;
+		break;
+
+	case 9:
+		// Clicking on the pump.
+		if (vars[kCase3Solved]) {
+			talk(1, 14562);
+			break;
+		}
+		pumpWater(true);
+		_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventWaitForSimultaneousAnims, 0, 0));
+		playWater(1, 0);
+		playWater(0, 5);
+		if (!vars[kCase3Pumped]) {
+			vars[kCase3Pumped] = 1;
+			talk(0, 14354);
+			talk(1, 14554);
+		}
+		break;
+
+	case 10:
+		// The plumber's remark on the pump.
+		if (vars[kCase3Solved]) {
+			talk(1, 14562);
+		} else if (!vars[kCase3PlumberRemarked]) {
+			vars[kCase3PlumberRemarked] = 1;
+			talk(1, 14505);
+		} else {
+			talk(1, _vm->_rnd->getRandomNumberRng(14506, 14507));
+		}
+		break;
+
+	case 11:
+		// In town after pumping: what the bather makes of the water.
+		if (vars[kCase3BathWater] == 2) {
+			talk(1, 12553);
+			_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventCharPlayNIS, 1, _scenes[1]->getChar(1)->_enabled ? 0 : 2));
+		} else if (vars[kCase3Solved] && !_vm->getInterface()->getCarmenNote()->havePiece(1)) {
+			// The second note piece.
+			_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventAddNotePiece, 0xffff, 1));
+			_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventCharPlayNIS, 1, 1));
+			talk(1, 12554);
+		}
+		break;
+
+	case 12:
+		// Setting up the town.
+		vars[kCase3LatrineWater] = 2;
+		_scenes[1]->getChar(1)->_enabled = false;
+		break;
+
+	case 13:
+		talk(0, _vm->_rnd->getRandomNumberRng(30106, 30107));
+		break;
+
+	case 14:
+		dropPipe(event.param1, kCase3Center1);
+		break;
+
+	case 15:
+		dropPipe(event.param1, kCase3LeftSlot);
+		break;
+
+	case 16:
+		dropPipe(event.param1, kCase3RightSlot);
+		break;
+
+	case 17:
+		// Letting go of a pipe. It goes back to the floor, unless it found a
+		// place, and the empty places stop taking pipes.
+		if (event.param1 != 0xffff) {
+			assert(event.param1 <= kCase3Pipes);
+			_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventAddFeature, 0xffff, kCase3FloorFeatures[event.param1]));
+			_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventEnableHotspot, 0xffff, kCase3FloorHotspots[event.param1]));
+		}
+		if (!vars[kCase3RightSlot])
+			_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventDisableHotspot, 0xffff, kCase3RightSlotHotspot));
+		if (!vars[kCase3LeftSlot])
+			_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventDisableHotspot, 0xffff, kCase3LeftSlotHotspot));
+		_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventDisableHotspot, 0xffff, kCase3CenterHotspot));
+		_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventDisableHotspot, 0xffff, kCase3DropHotspot));
+		break;
+
+	case 18: {
+		// Picking up a pipe. Its home is the floor again.
+		uint16 pipe = event.param1;
+		assert(pipe <= kCase3Pipes);
+		if (getCurrScene()->getCurrentHotspot() < kCase3CenterHotspot)
+			_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventDisableHotspot, 0xffff, getCurrScene()->getCurrentHotspot()));
+		if (removePipe(pipe)) {
+			// Without it there's no water in town.
+			vars[kCase3FountainWater] = 0;
+			vars[kCase3LatrineWater] = 2;
+			vars[kCase3BathWater] = 0;
+		}
+		_inventoryObjs[pipe]->featureId = kCase3FloorFeatures[pipe];
+		_inventoryObjs[pipe]->hotspotId = kCase3FloorHotspots[pipe];
+		break;
+	}
+
+	case 19:
+		// Giving a pipe to the Good Guide.
+		talk(0, askedHowToHelp() ? 30105 : 14303);
+		break;
+
+	case 20:
+		// Giving a pipe to the plumber.
+		if (askedHowToHelp())
+			talk(1, 30401);
+		else
+			talk(0, 14303);
+		break;
+
+	case 21:
+		if (!askedHowToHelp())
+			talk(0, 14303);
+		break;
+
+	case 22:
+		// Asking how to help. The plumber shows what the pump does now.
+		if (askedHowToHelp())
+			break;
+		pumpWater(false);
+		_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventWaitForSimultaneousAnims, 0, 0));
+		playWater(1, 0);
+		playWater(0, 5);
+		talk(1, 14568);
+		break;
+
+	case 23:
+		if (doOnce(1)) {
+			talk(1, 14551);
+			talk(0, 14351);
+		}
+		break;
+
+	case 24:
+		if (doOnce(2)) {
+			talk(1, 14552);
+			talk(0, 14352);
+		}
+		break;
+
+	case 25:
+		_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventPlaySound, 0xffff, 14151));
+		break;
+
+	default:
+		error("unknown Conditional Event type %d for case 3", event.param2);
+	}
+}
+
+void CSTimeCase3::talk(uint16 charId, uint16 speech) {
+	_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventCharStartFlapping, charId, speech));
+}
+
+void CSTimeCase3::playWater(uint16 charId, uint16 anim) {
+	_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventCharPlaySimultaneousAnim, charId, anim));
+}
+
+bool CSTimeCase3::doOnce(uint bit) {
+	// 0x41ba60 and 0x41ba80.
+	if (_vm->_caseVariable[kCase3RemarksMade] & (1 << bit))
+		return false;
+
+	_vm->_caseVariable[kCase3RemarksMade] |= 1 << bit;
+	return true;
+}
+
+bool CSTimeCase3::caesarIsHere() {
+	return _scenes[0]->getChar(2)->_unknown2 != 0;
+}
+
+bool CSTimeCase3::askedHowToHelp() {
+	return _conversations[2]->getAsked(1, 1);
+}
+
+bool CSTimeCase3::isPipeInCenter(uint16 pipe) {
+	return _vm->_caseVariable[kCase3Center1] == pipe || _vm->_caseVariable[kCase3Center2] == pipe;
+}
+
+bool CSTimeCase3::allPipesPlaced() {
+	return _vm->_caseVariable[kCase3Center1] && _vm->_caseVariable[kCase3Center2] &&
+		_vm->_caseVariable[kCase3LeftSlot] && _vm->_caseVariable[kCase3RightSlot];
+}
+
+bool CSTimeCase3::placePipe(uint16 pipe, uint16 slot) {
+	// 0x41bab0.
+	uint16 *vars = _vm->_caseVariable;
+
+	if (!vars[slot]) {
+		vars[slot] = pipe;
+		return true;
+	}
+
+	if (slot != kCase3Center1 || vars[kCase3Center2])
+		return false;
+
+	// The middle takes a second pipe only if the two don't overlap: opposite
+	// elbows, or a vertical and a horizontal pipe.
+	uint16 first = MIN(vars[kCase3Center1], pipe);
+	uint16 second = MAX(vars[kCase3Center1], pipe);
+	bool fits = (first == 1 && second == 3) || (first == 2 && second == 4) ||
+		(first > 4 && first < kCase3HorizontalPipe && second == kCase3HorizontalPipe);
+	if (!fits)
+		return false;
+
+	vars[kCase3Center1] = first;
+	vars[kCase3Center2] = second;
+	return true;
+}
+
+bool CSTimeCase3::removePipe(uint16 pipe) {
+	// 0x41bbe0.
+	uint16 *vars = _vm->_caseVariable;
+
+	if (vars[kCase3RightSlot] == pipe) {
+		vars[kCase3RightSlot] = 0;
+	} else if (vars[kCase3LeftSlot] == pipe) {
+		vars[kCase3LeftSlot] = 0;
+	} else if (vars[kCase3Center2] == pipe) {
+		vars[kCase3Center2] = 0;
+	} else if (vars[kCase3Center1] == pipe) {
+		vars[kCase3Center1] = vars[kCase3Center2];
+		vars[kCase3Center2] = 0;
+	} else {
+		return false;
+	}
+
+	return true;
+}
+
+void CSTimeCase3::dropPipe(uint16 pipe, uint16 slot) {
+	assert(pipe >= 1 && pipe <= kCase3Pipes);
+
+	uint16 hotspotId, featureId;
+	if (slot == kCase3LeftSlot) {
+		hotspotId = kCase3LeftSlotHotspot;
+		featureId = kCase3LeftSlotFeatures[pipe];
+	} else if (slot == kCase3RightSlot) {
+		hotspotId = kCase3RightSlotHotspot;
+		featureId = kCase3RightSlotFeatures[pipe];
+	} else {
+		hotspotId = kCase3CenterHotspots[pipe];
+		featureId = kCase3CenterFeatures[pipe];
+	}
+
+	if (!askedHowToHelp()) {
+		// We should ask the plumber first.
+		talk(0, 14303);
+	} else if (featureId == 0xffff) {
+		// It doesn't fit there.
+		talk(1, _vm->_rnd->getRandomNumberRng(30403, 30404));
+	} else if (!placePipe(pipe, slot)) {
+		// There's a pipe in the way.
+		talk(1, _vm->_rnd->getRandomNumberRng(30406, 30407));
+	} else {
+		if (slot == kCase3Center1 && _vm->_caseVariable[kCase3Center2] == kCase3HorizontalPipe && pipe != kCase3HorizontalPipe) {
+			// Keep the horizontal pipe in front of the vertical one.
+			_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventAddFeature, 0xffff, kCase3HorizontalPipe));
+			_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventDisableFeature, 0xffff, kCase3HorizontalPipe));
+		}
+		_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventAddFeature, 0xffff, featureId));
+		_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventEnableHotspot, 0xffff, hotspotId));
+		_inventoryObjs[pipe]->featureId = featureId;
+		_inventoryObjs[pipe]->hotspotId = hotspotId;
+		getCurrScene()->getHotspot(hotspotId).invObjId = pipe;
+		checkAllPipesPlaced();
+		return;
+	}
+
+	// Back to the floor.
+	_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventCondition, pipe, 17));
+}
+
+void CSTimeCase3::checkAllPipesPlaced() {
+	// 0x419ee9.
+	if (allPipesPlaced() && doOnce(3))
+		_vm->addEvent(CSTimeEvent(kCSTimeEventCharStartFlapping, 1, 14567));
+}
+
+void CSTimeCase3::pumpWater(bool comment) {
+	// 0x419420: where the water goes with the pipes as they are. It either
+	// leaks in the sewer, or gets to town and takes us there.
+	uint16 *vars = _vm->_caseVariable;
+
+	bool elbow1 = isPipeInCenter(1);
+	bool elbow2 = isPipeInCenter(2);
+	bool elbow3 = isPipeInCenter(3);
+	bool elbow4 = isPipeInCenter(4);
+	bool vertical = isPipeInCenter(5) || isPipeInCenter(kCase3OneWayPipe) || isPipeInCenter(7);
+	bool horizontal = isPipeInCenter(kCase3HorizontalPipe);
+	// Water gets through a slot's pipe both ways, unless it's the one-way pipe.
+	bool left = vars[kCase3LeftSlot] != 0;
+	bool leftOpen = left && vars[kCase3LeftSlot] != kCase3OneWayPipe;
+	bool right = vars[kCase3RightSlot] != 0;
+	bool rightOpen = right && vars[kCase3RightSlot] != kCase3OneWayPipe;
+
+	_vm->insertEventAtFront(CSTimeEvent(kCSTimeEventWaitForSimultaneousAnims, 0, 0));
+
+	// Where it leaks, as the third character's animations.
+	int leaks[] = { -1, -1, -1, -1, -1, -1, -1 };
+	if (!elbow1 && !elbow4 && !vertical)
+		leaks[0] = 5;
+
+	if (vertical && rightOpen && left && !horizontal)
+		leaks[1] = 3;
+	else if (left && !elbow4 && !horizontal && !elbow3)
+		leaks[1] = 2;
+
+	if (elbow4 && leftOpen && right && !elbow2)
+		leaks[2] = 1;
+	else if (right && !elbow2 && !elbow3 && !vertical)
+		leaks[2] = 0;
+
+	if (!left)
+		leaks[3] = (vertical && rightOpen) ? 9 : 8;
+
+	if (elbow4 && !left)
+		leaks[4] = 7;
+	else if (right && elbow3 && !left)
+		leaks[4] = 6;
+
+	if (!right)
+		leaks[5] = (elbow4 && leftOpen) ? 13 : 12;
+
+	if (vertical && !right)
+		leaks[6] = 11;
+	else if (left && elbow3 && !right)
+		leaks[6] = 10;
+
+	bool leak = false;
+	for (uint i = 0; i < ARRAYSIZE(leaks); i++) {
+		if (leaks[i] < 0)
+			continue;
+		playWater(2, leaks[i]);
+		leak = true;
+	}
+
+	// Does the latrine's water get to the trough?
+	bool drains = elbow4 || (vertical && rightOpen && left);
+
+	if (leak) {
+		if (drains)
+			playWater(2, 15);
+		else if (left || (right && elbow3))
+			playWater(2, 14);
+		playWater(0, 8);
+		playWater(1, 2);
+		if (comment) {
+			_vm->addEvent(CSTimeEvent(kCSTimeEventCharStartFlapping, 1, vars[kCase3Leaked] ? 14553 : 14563));
+			vars[kCase3Leaked] = 1;
+		}
+		return;
+	}
+
+	if ((elbow4 && leftOpen) || (vertical && rightOpen)) {
+		vars[kCase3BathWater] = 2;
+	} else {
+		vars[kCase3BathWater] = 1;
+		// The bather's idle animations play now.
+		_scenes[1]->getChar(1)->_enabled = true;
+	}
+	vars[kCase3LatrineWater] = (vertical && !rightOpen) ? 2 : 1;
+	vars[kCase3FountainWater] = ((elbow2 && !leftOpen && right) || (horizontal && !rightOpen)) ? 1 : 2;
+
+	if (vars[kCase3BathWater] == 1 && vars[kCase3LatrineWater] == 1 && vars[kCase3FountainWater] == 1) {
+		vars[kCase3Solved] = 1;
+		_conversations[2]->setSecondGreeting(6112);
+		// The pipes stay where they are.
+		for (uint i = 1; i <= kCase3RightSlotHotspot; i++)
+			_scenes[2]->getHotspot(i).invObjId = 0xffff;
+		for (uint i = kCase3FirstFloorHotspot; i <= kCase3LastFloorHotspot; i++)
+			_scenes[2]->getHotspot(i).invObjId = 0xffff;
+	}
+
+	playWater(0, drains ? 7 : 6);
+	playWater(1, 1);
+	_vm->addEvent(CSTimeEvent(kCSTimeEventCharStartFlapping, 1, vars[kCase3PumpedWithoutLeak] ? 14556 : 14555));
+	vars[kCase3PumpedWithoutLeak] = 1;
+	_vm->addEvent(CSTimeEvent(kCSTimeEventNewScene, 1, 2));
+	_vm->addEvent(CSTimeEvent(kCSTimeEventInitScene, 1, 2));
+	_vm->addEvent(CSTimeEvent(kCSTimeEventCondition, 1, 11));
+	if (!vars[kCase3Solved])
+		_vm->addEvent(CSTimeEvent(kCSTimeEventCharStartFlapping, 0, _vm->_rnd->getRandomNumberRng(12356, 12357)));
+	vars[kCase3JustPumped] = 1;
+}
+
 } // End of namespace Mohawk
