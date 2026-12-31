@@ -38,6 +38,10 @@ tasks.withType(JavaCompile).configureEach {
 //                 the test server's address.
 //   tvAppCatalogArtHosts - the hosts its covers may come from, separated by
 //                 commas. Unset, covers are never fetched.
+//   tvAppAccountUrl - the https address of the packaged app's account server,
+//                 with no path, for the launcher's Account screen
+//                 (AccountLink.java). Unset, there's no Account button and no
+//                 request. A test build can have http://localhost:<port>.
 def tvAppId = findProperty('tvAppId') ?: null
 def tvAppLabel = findProperty('tvAppLabel') ?: null
 def tvAppResDir = findProperty('tvAppResDir') ?: null
@@ -46,6 +50,10 @@ def tvAppVersionCode = findProperty('tvAppVersionCode') ?: null
 def tvAppVersionName = findProperty('tvAppVersionName') ?: null
 def tvAppCatalogUrl = (findProperty('tvAppCatalogUrl') ?: '').toString()
 def tvAppCatalogArtHosts = (findProperty('tvAppCatalogArtHosts') ?: '').toString()
+def tvAppAccountUrl = (findProperty('tvAppAccountUrl') ?: '').toString()
+if (tvAppAccountUrl && !(tvAppAccountUrl ==~ /https:\/\/[A-Za-z0-9.-]+|http:\/\/localhost:[0-9]+/)) {
+    throw new GradleException('tvAppAccountUrl must be an https address with no path')
+}
 if (tvAppCatalogUrl && !(tvAppCatalogUrl ==~ /https:\/\/[A-Za-z0-9.\/_-]+/)) {
     throw new GradleException('tvAppCatalogUrl must be an https address')
 }
@@ -89,6 +97,7 @@ android {
 
         buildConfigField 'String', 'CATALOG_URL', "\"${tvAppCatalogUrl}\""
         buildConfigField 'String', 'CATALOG_ART_HOSTS', "\"${tvAppCatalogArtHosts}\""
+        buildConfigField 'String', 'ACCOUNT_URL', "\"${tvAppAccountUrl}\""
 
         versionName "2026.4.1"
         versionCode 26041000
