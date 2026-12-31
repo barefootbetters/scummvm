@@ -1015,6 +1015,16 @@ public class ScummVMActivity extends Activity {
 		}
 
 		@Override
+		protected String accountInfo() {
+			return AccountLink.info(ScummVMActivity.this);
+		}
+
+		@Override
+		protected void accountAction(int action) {
+			AccountLink.act(ScummVMActivity.this, action);
+		}
+
+		@Override
 		protected String receiveGames() {
 			// A packaged app's "Send games from a phone or computer" entry,
 			// for TVs with no system folder picker

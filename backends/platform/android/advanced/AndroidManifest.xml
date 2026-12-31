@@ -9,7 +9,8 @@
 			<data android:mimeType="text/plain" />
 		</intent>
 	</queries>
-	<application>
+	<!-- So a test build can use an account server on the PC, through adb reverse -->
+	<application android:networkSecurityConfig="@xml/debug_network_security">
 		<activity
 			android:name="org.scummvm.scummvm.advanced.PackagesActivity"
 			android:configChanges="orientation|keyboard|keyboardHidden|navigation|screenSize|smallestScreenSize|screenLayout"

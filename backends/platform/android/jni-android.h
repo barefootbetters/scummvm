@@ -117,6 +117,15 @@ public:
 	static CatalogState catalogState();
 	/** Fetches the catalog in the background; now also when it was fetched a moment ago */
 	static void refreshCatalog(bool now);
+	enum AccountAction {
+		kAccountCheck = 0,
+		kAccountStart = 1,
+		kAccountSignOut = 2
+	};
+	/** The TV's account link, one field per line (AccountLink.java's info()) */
+	static Common::String accountInfo();
+	/** Starts an action in the background; accountInfo() tells how it went */
+	static void accountAction(AccountAction action);
 	/** Shows the receive-games dialog; returns the folder the games are saved in, or empty */
 	static Common::String receiveGames();
 	/** Shows a page, as a PNG, to a phone or computer that can print it; waits until the player closes the dialog */
@@ -192,6 +201,8 @@ private:
 	static jmethodID _MID_removePackages;
 	static jmethodID _MID_catalogState;
 	static jmethodID _MID_refreshCatalog;
+	static jmethodID _MID_accountInfo;
+	static jmethodID _MID_accountAction;
 	static jmethodID _MID_receiveGames;
 	static jmethodID _MID_printPage;
 	static jmethodID _MID_hasGameCode;

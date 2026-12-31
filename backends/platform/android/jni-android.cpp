@@ -107,6 +107,8 @@ jmethodID JNI::_MID_installPackage = 0;
 jmethodID JNI::_MID_removePackages = 0;
 jmethodID JNI::_MID_catalogState = 0;
 jmethodID JNI::_MID_refreshCatalog = 0;
+jmethodID JNI::_MID_accountInfo = 0;
+jmethodID JNI::_MID_accountAction = 0;
 jmethodID JNI::_MID_receiveGames = 0;
 jmethodID JNI::_MID_printPage = 0;
 jmethodID JNI::_MID_hasGameCode = 0;
@@ -697,6 +699,42 @@ void JNI::refreshCatalog(bool now) {
 	}
 }
 
+Common::String JNI::accountInfo() {
+	JNIEnv *env = JNI::getEnv();
+	jstring infoObj = (jstring)env->CallObjectMethod(_jobj, _MID_accountInfo);
+
+	if (env->ExceptionCheck()) {
+		LOGE("Failed to ask about the account");
+
+		env->ExceptionDescribe();
+		env->ExceptionClear();
+		return Common::String();
+	}
+
+	Common::String info;
+	if (infoObj) {
+		const char *infoP = env->GetStringUTFChars(infoObj, 0);
+		if (infoP != 0) {
+			info = Common::String(infoP);
+			env->ReleaseStringUTFChars(infoObj, infoP);
+		}
+		env->DeleteLocalRef(infoObj);
+	}
+	return info;
+}
+
+void JNI::accountAction(AccountAction action) {
+	JNIEnv *env = JNI::getEnv();
+	env->CallVoidMethod(_jobj, _MID_accountAction, (jint)action);
+
+	if (env->ExceptionCheck()) {
+		LOGE("Failed to act on the account");
+
+		env->ExceptionDescribe();
+		env->ExceptionClear();
+	}
+}
+
 void JNI::printPage(const byte *png, uint32 size, const Common::Rect &dest, const Common::Rect &paper, int dpi) {
 	JNIEnv *env = JNI::getEnv();
 
@@ -1009,6 +1047,8 @@ void JNI::create(JNIEnv *env, jobject self, jobject asset_manager,
 	FIND_METHOD(, removePackages, "(Ljava/lang/String;)V");
 	FIND_METHOD(, catalogState, "()I");
 	FIND_METHOD(, refreshCatalog, "(Z)V");
+	FIND_METHOD(, accountInfo, "()Ljava/lang/String;");
+	FIND_METHOD(, accountAction, "(I)V");
 	FIND_METHOD(, receiveGames, "()Ljava/lang/String;");
 	FIND_METHOD(, printPage, "([BIIIIIII)V");
 	FIND_METHOD(, hasGameCode, "()Z");
