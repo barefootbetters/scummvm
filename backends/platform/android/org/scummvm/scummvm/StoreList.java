@@ -23,6 +23,9 @@ import java.util.regex.Pattern;
  * store/games.json under the app's files, so the tiles also show offline.
  * The launcher reads that file and notices when it changes.
  *
+ * A build with a catalog (CatalogList) doesn't fetch this list: it writes the
+ * same file from the catalog.
+ *
  * The list holds only data: titles, ids and a Google Play app id. Choosing a
  * tile opens the game's Google Play listing, where the purchase happens.
  */
@@ -37,9 +40,9 @@ final class StoreList {
 	private static final int MAX_GAMES = 50;
 
 	// A Google Play app id: two or more dot-separated Java identifiers
-	private static final Pattern PLAY_ID = Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+");
+	static final Pattern PLAY_ID = Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+");
 	// ScummVM's engine and game ids
-	private static final Pattern GAME_ID = Pattern.compile("[a-z0-9][a-z0-9_-]{0,63}");
+	static final Pattern GAME_ID = Pattern.compile("[a-z0-9][a-z0-9_-]{0,63}");
 
 	private static boolean _fetched = false;
 
@@ -63,7 +66,7 @@ final class StoreList {
 	private static void fetch(File filesDir) {
 		String text;
 		try {
-			text = download(LIST_URL);
+			text = new String(download(LIST_URL, MAX_BYTES, true), UTF8);
 		} catch (IOException e) {
 			// Offline or the site is down: the last list stays
 			Log.i(ScummVM.LOG_TAG, "StoreList: can't fetch " + LIST_URL + ": " + e.getMessage());
@@ -78,58 +81,72 @@ final class StoreList {
 			return;
 		}
 
-		File dir = new File(filesDir, FOLDER);
+		if (write(new File(filesDir, FOLDER), FILE, list.getBytes(UTF8)))
+			Log.i(ScummVM.LOG_TAG, "StoreList: saved the store list");
+	}
+
+	/** Writes dir/name if it isn't already these bytes; true if it wrote */
+	static boolean write(File dir, String name, byte[] bytes) {
 		if (!dir.isDirectory() && !dir.mkdirs()) {
 			Log.w(ScummVM.LOG_TAG, "StoreList: can't create " + dir);
-			return;
+			return false;
 		}
-		File file = new File(dir, FILE);
-		byte[] bytes = list.getBytes(UTF8);
+		File file = new File(dir, name);
 		if (sameContent(file, bytes))
-			return;
+			return false;
 
-		// Written aside and renamed, so the launcher never reads half a list
-		File tmp = new File(dir, FILE + ".tmp");
+		// Written aside and renamed, so the launcher never reads half a file
+		File tmp = new File(dir, name + ".tmp");
 		try (FileOutputStream out = new FileOutputStream(tmp)) {
 			out.write(bytes);
 		} catch (IOException e) {
 			Log.w(ScummVM.LOG_TAG, "StoreList: can't write " + tmp, e);
 			tmp.delete();
-			return;
+			return false;
 		}
 		if (!tmp.renameTo(file)) {
 			Log.w(ScummVM.LOG_TAG, "StoreList: can't replace " + file);
 			tmp.delete();
-			return;
+			return false;
 		}
-		Log.i(ScummVM.LOG_TAG, "StoreList: saved the store list");
+		return true;
 	}
 
-	private static String download(String address) throws IOException {
+	static byte[] download(String address, int maxBytes, boolean redirects) throws IOException {
 		HttpURLConnection conn = (HttpURLConnection) new URL(address).openConnection();
 		conn.setConnectTimeout(TIMEOUT_MS);
 		conn.setReadTimeout(TIMEOUT_MS);
 		conn.setUseCaches(false);
+		conn.setInstanceFollowRedirects(redirects);
 		try {
 			int code = conn.getResponseCode();
 			if (code != HttpURLConnection.HTTP_OK)
 				throw new IOException("HTTP " + code);
 			try (InputStream in = conn.getInputStream()) {
-				ByteArrayOutputStream buf = new ByteArrayOutputStream();
-				byte[] chunk = new byte[4096];
-				int n;
-				while ((n = in.read(chunk)) > 0) {
-					buf.write(chunk, 0, n);
-					if (buf.size() > MAX_BYTES)
-						throw new IOException("larger than " + MAX_BYTES + " bytes");
-				}
-				return new String(buf.toByteArray(), UTF8);
+				return readAll(in, maxBytes);
 			}
 		} finally {
 			conn.disconnect();
 		}
 	}
 
+	static byte[] read(File file) throws IOException {
+		try (FileInputStream in = new FileInputStream(file)) {
+			return readAll(in, Integer.MAX_VALUE);
+		}
+	}
+
+	private static byte[] readAll(InputStream in, int maxBytes) throws IOException {
+		ByteArrayOutputStream buf = new ByteArrayOutputStream();
+		byte[] chunk = new byte[4096];
+		int n;
+		while ((n = in.read(chunk)) > 0) {
+			buf.write(chunk, 0, n);
+			if (buf.size() > maxBytes)
+				throw new IOException("larger than " + maxBytes + " bytes");
+		}
+		return buf.toByteArray();
+	}
 	/**
 	 * The list with only well-formed games, in the form the launcher reads:
 	 * {"format": 1, "games": [{"title", "playid", "engineid", "gameid"}]}.
@@ -172,18 +189,10 @@ final class StoreList {
 	private static boolean sameContent(File file, byte[] bytes) {
 		if (!file.isFile() || file.length() != bytes.length)
 			return false;
-		byte[] old = new byte[bytes.length];
-		try (FileInputStream in = new FileInputStream(file)) {
-			int off = 0;
-			while (off < old.length) {
-				int n = in.read(old, off, old.length - off);
-				if (n < 0)
-					return false;
-				off += n;
-			}
+		try {
+			return java.util.Arrays.equals(read(file), bytes);
 		} catch (IOException e) {
 			return false;
 		}
-		return java.util.Arrays.equals(old, bytes);
 	}
 }

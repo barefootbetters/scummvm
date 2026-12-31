@@ -56,6 +56,12 @@
 		<intent>
 			<action android:name="android.intent.action.TTS_SERVICE" />
 		</intent>
+		<!-- To tell which of the catalog's games are installed (CatalogList.java):
+		     each is a TV app of its own -->
+		<intent>
+			<action android:name="android.intent.action.MAIN" />
+			<category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+		</intent>
 		<!-- To tell a web browser from Android TV's stand-in for one -->
 		<intent>
 			<action android:name="android.intent.action.VIEW" />

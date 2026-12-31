@@ -107,6 +107,16 @@ public:
 	static void installPackage(const Common::String &id);
 	// The library deletes downloaded packages (ids, one per line); saves are kept
 	static void removePackages(const Common::String &ids);
+	/** Whether the app has a catalog, and how its last fetch went (CatalogList.java) */
+	enum CatalogState {
+		kCatalogNone = 0,
+		kCatalogFetching = 1,
+		kCatalogReady = 2,
+		kCatalogFailed = 3
+	};
+	static CatalogState catalogState();
+	/** Fetches the catalog in the background; now also when it was fetched a moment ago */
+	static void refreshCatalog(bool now);
 	/** Shows the receive-games dialog; returns the folder the games are saved in, or empty */
 	static Common::String receiveGames();
 	/** Shows a page, as a PNG, to a phone or computer that can print it; waits until the player closes the dialog */
@@ -180,6 +190,8 @@ private:
 	static jmethodID _MID_setCurrentGame;
 	static jmethodID _MID_installPackage;
 	static jmethodID _MID_removePackages;
+	static jmethodID _MID_catalogState;
+	static jmethodID _MID_refreshCatalog;
 	static jmethodID _MID_receiveGames;
 	static jmethodID _MID_printPage;
 	static jmethodID _MID_hasGameCode;
