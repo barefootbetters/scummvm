@@ -3,6 +3,7 @@ MODULE := gui
 MODULE_OBJS := \
 	about.o \
 	browser.o \
+	catalog.o \
 	chooser.o \
 	console.o \
 	debugger.o \
