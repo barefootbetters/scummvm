@@ -316,6 +316,12 @@ void CSTimeTunnel::playAgentLine() {
 }
 
 void CSTimeTunnel::playMovie(const Common::String &name) {
+	// As in the original, draw the view once more before the palette changes:
+	// the line before the movie is gone by now, and the view isn't drawn again
+	// until the movie ends.
+	_vm->getView()->_needsUpdate = true;
+	_vm->getView()->idleView();
+
 	// The movies are dithered to this palette, as the original's QuickTime
 	// did.
 	setPalette(kTunnelMoviePalette);
