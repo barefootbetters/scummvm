@@ -123,6 +123,7 @@ public:
 	static const uint32 kIdleInterval = 5000;
 	/** The Game Center's scene, whose exits have the Scooby Snack rule (0x44DCB0) */
 	static const int kGameCenterScene = 12;
+	static const int kPyramidEntranceScene = 15;
 
 	/** The toolbar's button IDs (0x442F00 and the other builders, WP-159) */
 	enum ToolbarId {
@@ -143,6 +144,8 @@ public:
 	static const int kSceneMainMenu = 8;
 	/** The label a snack is eaten at (0x43FA70) */
 	static const int16 kSnackLabel = 199;
+	/** The snacks the Pyramid Entrance's doorway still wants, by level (0x4013E0), less one for each eaten there (0x4558C0) */
+	static const uint kSlotPyramidSnacks = 18;
 
 	/**
 	 * The room's states (WP-158): at rest, playing a sequence, leaving.
@@ -378,6 +381,12 @@ public:
 	void setMusic(bool on) override;
 	MmfwGameState &getGameState() override { return _state; }
 	Common::String giveItem(int32 item) override;
+	/**
+	 * snack_give (WP-171 D2): @p count more snacks in slot 0, up to 99 as the
+	 * mini-games that give them stop at, then the toolbar as giveItem()
+	 * leaves it. Returns what it did.
+	 */
+	Common::String giveSnacks(uint count);
 	bool hasItemData(int32 item) const override;
 	bool showObject(int32 id, bool show) override;
 	bool playObjectLabel(int32 id, int32 label) override;
@@ -481,6 +490,13 @@ private:
 	 * place, naming it (WP-170). It never holds, as in the game.
 	 */
 	void checkStatementObjects() const;
+	/**
+	 * Warn of each logic statement of the pools whose tag 4 (0x437550), the
+	 * scene of the exit clicked, no exit of the room leads to, and of each
+	 * such scene in its exit sequences (tag 5) and first-time exits (tag 22),
+	 * naming the object (WP-171). None is ever used, as in the game.
+	 */
+	void checkExitScenes() const;
 	Common::String chooseEntrance(int previous, int32 &sequence);
 	bool spritesBounds(const MmfwAnimPlayer &player, const Common::Point &origin, Common::Rect &out) const;
 	bool spriteHit(const MmfwAnimPlayer &player, const Common::Point &origin, const Common::Point &p) const;

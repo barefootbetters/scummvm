@@ -57,6 +57,7 @@ Console::Console() : GUI::Debugger() {
 	registerCmd("film_play", WRAP_METHOD(Console, Cmd_filmPlay));
 	registerCmd("scene_go", WRAP_METHOD(Console, Cmd_sceneGo));
 	registerCmd("item_give", WRAP_METHOD(Console, Cmd_itemGive));
+	registerCmd("snack_give", WRAP_METHOD(Console, Cmd_snackGive));
 		return;
 	}
 	registerCmd("art_list", WRAP_METHOD(Console, Cmd_artList));
@@ -998,6 +999,25 @@ bool Console::Cmd_itemGive(int argc, const char **argv) {
 	}
 	debugC(1, kDebugScript, "Debug: item_give %d in %s", item, room->getName().c_str());
 	debugPrintf("Item %d in %s: %s\n", item, room->getName().c_str(), room->giveItem(item).c_str());
+	return false;
+}
+
+// WP-171 D2: the snacks the Pyramid Entrance's doorway wants, which only the
+// mini-games give, and none is built.
+bool Console::Cmd_snackGive(int argc, const char **argv) {
+	const int count = argc == 2 ? (int)strtol(argv[1], nullptr, 10) : 1;
+	if (argc > 2 || count < 1 || count > 99) {
+		debugPrintf("Usage: snack_give [<count>]  (1 to 99, 1 by default)\n");
+		debugPrintf("Gives Scooby Snacks in the open room, up to 99 in all: the toolbar opens or refreshes with the new count.\n");
+		return true;
+	}
+	MmfwRoom *room = g_engine->getGen2Room();
+	if (!room) {
+		debugPrintf("No room is open: snack_give works in a room, the Game Center or a built GenericScene's.\n");
+		return true;
+	}
+	debugC(1, kDebugScript, "Debug: snack_give %d in %s", count, room->getName().c_str());
+	debugPrintf("%d snacks in %s: %s\n", count, room->getName().c_str(), room->giveSnacks((uint)count).c_str());
 	return false;
 }
 

@@ -1249,6 +1249,7 @@ bool MmfwRoom::load(const MmfwScripts &sc, int room, int scene, Common::String &
 		return false;
 	}
 	checkStatementObjects();
+	checkExitScenes();
 	readApplicationData();
 	// The room's constructor runs the refresh once (0x401CB0).
 	refreshToolbar();
@@ -1288,6 +1289,38 @@ void MmfwRoom::checkStatementObjects() const {
 					warning("MMFW: %s, logic statement %d %s waits for a click on ID %d, which is neither a picture nor an animation of the room; it can't hold",
 					        _name.c_str(), st, _scripts->getObject(st).name.c_str(), c.value);
 			}
+		}
+	}
+}
+
+void MmfwRoom::checkExitScenes() const {
+	const auto leads = [this](int32 scene) {
+		for (const Exit &x : _exits)
+			if (x.scene == scene)
+				return true;
+		return false;
+	};
+	for (const MmfwTagged &t : _records) {
+		const int o = t.tag == 5 || t.tag == 19 || t.tag == 20 || t.tag == 22 ? _scripts->resolveObject(t.value) : -1;
+		if (o < 0)
+			continue;
+		const uint size = _scripts->getTypeSize(_scripts->getObject(o).type);
+		for (uint k = 0; k < _scripts->getObject(o).records; k++) {
+			const int32 v = size >= 4 ? s32At(_scripts->getRecord(o, k), 0) : -1;
+			if (t.tag == 5 || t.tag == 22) {
+				if (size == 8 && !leads(v))
+					warning("MMFW: %s, %s %d %s names scene %d, which no exit of the room leads to; it isn't used", _name.c_str(),
+					        t.tag == 5 ? "exit sequences" : "first-time exits", o, _scripts->getObject(o).name.c_str(), v);
+				continue;
+			}
+			const int st = size == 4 ? _scripts->resolveObject(v) : -1;
+			Common::Array<MmfwTagged> conditions;
+			if (st < 0 || !readTagged(*_scripts, st, conditions))
+				continue;
+			for (const MmfwTagged &c : conditions)
+				if (c.tag == 4 && !leads(c.value))
+					warning("MMFW: %s, logic statement %d %s waits for a click on the exit to scene %d, which the room doesn't have; it can't hold",
+					        _name.c_str(), st, _scripts->getObject(st).name.c_str(), c.value);
 		}
 	}
 }
@@ -2590,6 +2623,24 @@ Common::String MmfwRoom::giveItem(int32 item) {
 	return joined + "into the items (" + now + ")" + bar;
 }
 
+Common::String MmfwRoom::giveSnacks(uint count) {
+	// Not the game's: the Food Fight (0x44D450) and the Redemption Game
+	// (0x457CC0) add to slot 0, up to 99, and neither is built.
+	const uint32 kMost = 99;
+	uint32 &snacks = _state.slots[0];
+	snacks = MAX(snacks, MIN(kMost, snacks + MIN<uint32>(count, kMost)));
+	Common::String bar = "no toolbar";
+	if (_toolbar.built) {
+		if (!isToolbarOpen())
+			bar = openToolbar(1) ? "the toolbar opens, the refresh at its end" : "the toolbar is moving, so nothing";
+		else {
+			refreshToolbar();
+			bar = "the refresh";
+		}
+	}
+	return Common::String::format("slot 0 now %u; %s", snacks, bar.c_str());
+}
+
 bool MmfwRoom::hasItemData(int32 item) const {
 	return !_toolbar.built || Common::find(_toolbar.numbers.begin(), _toolbar.numbers.end(), item) != _toolbar.numbers.end();
 }
@@ -3551,8 +3602,16 @@ Common::String MmfwRoom::clickSnack(int k, uint32 now) {
 	const bool flag5 = _scene == kGameCenterScene;
 	if (flag5)
 		_state.flags[5] = 1;
+	// The Pyramid Entrance's (0x4558C0, WP-171): slot 18, the snacks its
+	// doorway still wants, less one unless it is 0; slot 0 less one; and the
+	// toolbar shut only if slot 18 is 0 by now, so it stays open until then.
+	uint32 &wanted = _state.slots[kSlotPyramidSnacks];
+	const bool counts = _scene == kPyramidEntranceScene;
+	if (counts && wanted != 0)
+		wanted -= 1;
 	_state.slots[0] -= 1;
-	const bool shuts = shutToolbar();
+	const bool stays = counts && wanted != 0;
+	const char *const bar = stays ? "stays open" : shutToolbar() ? "shuts" : "is moving";
 	// The pool, context (4, 3, ...): the rest of it isn't set (Inferred: 0).
 	const int32 context[6] = { 4, 3, 0, 0, 0, 0 };
 	Common::String statement, pool = "none";
@@ -3565,8 +3624,10 @@ Common::String MmfwRoom::clickSnack(int k, uint32 now) {
 			silent.run(*this, now);
 	}
 	backToNormal(now);
-	return who + Common::String::format("label %d; %s, slot 0 now %u, the toolbar %s; pool (4, 3, -, -, -, -): %s; the normal state, the refresh",
-	                                    kSnackLabel, flag5 ? "flag 5 set" : "flag 5 as it was", _state.slots[0], shuts ? "shuts" : "is moving",
+	return who + Common::String::format("label %d; %s, slot 0 now %u, %s; pool (4, 3, -, -, -, -): %s; the normal state, the refresh",
+	                                    kSnackLabel, flag5 ? "flag 5 set" : "flag 5 as it was", _state.slots[0],
+	                                    counts ? Common::String::format("slot %u now %u, the toolbar %s", kSlotPyramidSnacks, wanted, bar).c_str() :
+	                                             Common::String::format("the toolbar %s", bar).c_str(),
 	                                    pool.c_str());
 }
 

@@ -46,6 +46,7 @@ private:
 	bool Cmd_seqPlay(int argc, const char **argv);
 	bool Cmd_sceneGo(int argc, const char **argv);
 	bool Cmd_itemGive(int argc, const char **argv);
+	bool Cmd_snackGive(int argc, const char **argv);
 	bool Cmd_room(int argc, const char **argv);
 	bool Cmd_soundList(int argc, const char **argv);
 	bool Cmd_soundPlay(int argc, const char **argv);
