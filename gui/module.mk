@@ -2,6 +2,7 @@ MODULE := gui
 
 MODULE_OBJS := \
 	about.o \
+	account.o \
 	browser.o \
 	catalog.o \
 	chooser.o \

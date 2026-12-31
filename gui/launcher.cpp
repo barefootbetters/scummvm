@@ -64,6 +64,7 @@
 #include "gui/widgets/tab.h"
 #include "gui/widgets/popup.h"
 #include "gui/widgets/grid.h"
+#include "gui/account.h"
 #include "gui/catalog.h"
 #include "gui/ThemeEval.h"
 #include "engines/advancedDetector.h"
@@ -168,6 +169,7 @@ enum {
 	kOpenSiteCmd = 'SITE',
 	kCheckUpdatesCmd = 'CKUP',
 	kCatalogCmd = 'CTLG',
+	kAccountCmd = 'ACNT',
 
 	kListSwitchCmd = 'LIST',
 	kGridSwitchCmd = 'GRID',
@@ -1416,6 +1418,10 @@ private:
 	// Opens the catalog, in a build that has one. Placed by reflowLayout, as
 	// themes have no layout for it
 	ButtonWidget *_catalogButton = nullptr;
+	// Links the TV to an account, in a build that has them; under the catalog's,
+	// as the logo leaves no room beside it
+	ButtonWidget *_accountButton = nullptr;
+	void placeTopButtons(int16 right, int16 y, int16 w, int16 h);
 	// The games on the home screen, for the catalog to show as owned
 	Common::StringArray _libraryGames;
 #endif
@@ -2129,6 +2135,11 @@ void LauncherGrid::handleCommand(CommandSender *sender, uint32 cmd, uint32 data)
 		catalog.runModal();
 		break;
 	}
+	case kAccountCmd: {
+		AccountDialog account;
+		account.runModal();
+		break;
+	}
 #endif
 #ifndef ANDROID_BACKEND
 	case kCheckUpdatesCmd:
@@ -2636,13 +2647,11 @@ void LauncherGrid::reflowLayout() {
 
 	Widget *help = findWidget(Common::String(_title + ".HelpButton").c_str());
 #ifdef ANDROID_BACKEND
-	if (_catalogButton && help) {
-		// On the help button's row, at the library's right edge, or beside the
-		// QR code when there is one (below)
-		const int16 w = g_gui.xmlEval()->getVar("Globals.Button.Width", 0);
-		_catalogButton->setPos(right - w, help->getRelY());
-		_catalogButton->setSize(w, help->getHeight());
-	}
+	// On the help button's row, at the library's right edge, or beside the QR
+	// code when there is one (below)
+	const int16 buttonW = g_gui.xmlEval()->getVar("Globals.Button.Width", 0);
+	if (help)
+		placeTopButtons(right, help->getRelY(), buttonW, help->getHeight());
 #endif
 	if (!_siteCode || !help)
 		return;
@@ -2664,8 +2673,7 @@ void LauncherGrid::reflowLayout() {
 	// is longer there, has the search row
 	const int16 textRight = codeLeft - 2 * gap;
 #ifdef ANDROID_BACKEND
-	if (_catalogButton)
-		_catalogButton->setPos(textRight - _catalogButton->getWidth(), top);
+	placeTopButtons(textRight, top, buttonW, help->getHeight());
 #endif
 	StaticTextWidget *ver = (StaticTextWidget *)findWidget(Common::String(_title + ".Version").c_str());
 	Widget *search = findWidget(Common::String(_title + ".Search").c_str());
@@ -2689,6 +2697,18 @@ void LauncherGrid::reflowLayout() {
 	}
 #endif
 }
+
+#ifdef ANDROID_BACKEND
+void LauncherGrid::placeTopButtons(int16 right, int16 y, int16 w, int16 h) {
+	for (ButtonWidget *button : { _catalogButton, _accountButton }) {
+		if (!button)
+			continue;
+		button->setPos(right - w, y);
+		button->setSize(w, h);
+		y += h + h / 4;
+	}
+}
+#endif
 
 void LauncherGrid::drawSiteCode() {
 	if (!_siteCode || _siteCodeSide <= 0)
@@ -2843,6 +2863,10 @@ void LauncherGrid::build() {
 		_siteCode->setButtonDisplay(false);
 	}
 #ifdef ANDROID_BACKEND
+	_accountButton = nullptr;
+	if (AccountDialog::isOffered())
+		// I18N: Button that opens the screen that links this TV to an account
+		_accountButton = new ButtonWidget(this, 0, 0, 1, 1, _("Account"), _("Link this TV to an account"), kAccountCmd);
 	_catalogButton = nullptr;
 	if (CatalogDialog::isOffered())
 		// I18N: Button that opens the list of games there are
