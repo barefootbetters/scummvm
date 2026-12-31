@@ -195,6 +195,7 @@ private:
 	void runPyramidCenterCheck(); // the Pyramid Center's and the Souvenir shop's (WP-170)
 	void runPyramidEntranceCheck(); // the Pyramid Entrance's (WP-171)
 	void runPyramidInteriorCheck(); // the Pyramid Interior's (WP-172)
+	void runLabelStopCheck(); // the labels played with the stop first (WP-173)
 	/** The room as runRoomScene() last drew it, the Diary's still picture (WP-163) */
 	Graphics::ManagedSurface _roomFrame;
 	/** Suspect @p suspect accused: a warning, and the main menu with the player and the save as they were (WP-160 D1) */

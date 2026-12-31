@@ -1686,6 +1686,10 @@ Common::Error TerraglyphEngine::runGen2() {
 		// stay as they were.
 		if (debugChannelSet(3, kDebugGraphics))
 			runPyramidInteriorCheck();
+		// The labels' stop (WP-173), after WP-172's lines so they stay as they
+		// were.
+		if (debugChannelSet(3, kDebugGraphics))
+			runLabelStopCheck();
 		debugC(3, kDebugScript, "self-test done");
 		// The self-test ends here, before the window's loop. An error return
 		// would open a dialog, which hangs a headless run, so stop cleanly.
@@ -6515,6 +6519,160 @@ void TerraglyphEngine::runPyramidInteriorCheck() {
 	       back.flags[27] == 1 && back.flags[29] == 1 && back.flags[30] == 1 && back.flags[31] == 1 && back.flags[32] == 1 && back.flags[kFlagLost] == 1,
 	       "the save doesn't keep the room's mark, item 7 and the flags");
 	expect(mouthsRight, "a line didn't show the rule's mouths");
+	finish();
+}
+
+void TerraglyphEngine::runLabelStopCheck() {
+	// What a label played by 0x4064F0 cuts (WP-173), after WP-172's pass, in
+	// the Game Center at rest, silent, on a clock of its own, 10 ms a tick; a
+	// new room for each part, so the idle timer never comes due. The gang but
+	// Scooby: a label during label 20's sound, a line during it, and a label
+	// during the line; then label 20 to its end, whose key 0 (0x4418A0) stops
+	// nothing. Scooby: a label his class queues, and one it doesn't. The
+	// toolbar: the Mystery Machine as the bar comes to rest; the snack box
+	// refreshed during its shake, and the shake to its key 0. No player.
+	const uint32 kNone = 0xFFFFFFFF;
+	const uint32 kLine = 0x27100006; // HD.MMA 6, Fred's wrong item line
+	const int16 kSoundLabel = 20, kOtherLabel = 4;
+	uint failed = 0;
+	const auto expect = [&failed](bool ok, const Common::String &what) {
+		if (!ok) {
+			debugC(3, kDebugGraphics, "label stop pass: FAIL, %s", what.c_str());
+			failed++;
+		}
+	};
+	const auto finish = [&]() {
+		_gameState.reset();
+		debugC(3, kDebugGraphics, "label stop pass: closed, %u failed", failed);
+	};
+	const int roomObject = _scripts ? findGameCenterRoom() : -1;
+	uint32 now = 0;
+	const auto open = [&](MmfwRoom &room) {
+		_gameState.reset();
+		_gameState.marks[kSceneGameCenter] = 1;
+		room.setSilent(true);
+		Common::String summary;
+		if (roomObject < 0 || !room.load(*_scripts, roomObject, kSceneGameCenter, summary)) {
+			expect(false, "the Game Center isn't built");
+			return false;
+		}
+		room.arrive(kSceneLevel, now);
+		room.seedRandom(173);
+		return true;
+	};
+	const auto run = [&](MmfwRoom &room, uint32 ms) {
+		for (const uint32 until = now + ms; now < until;) {
+			now += 10;
+			room.update(now);
+		}
+	};
+	const auto sound = [&](uint32 value) { return value == kNone ? Common::String("none") : describeResource(value, false); };
+	// A channel's sound and the sprites before a label, for check() after it:
+	// the sprites are still there until the next frame.
+	struct Held {
+		uint32 sound;
+		Common::String sprites;
+	};
+	const auto hold = [](const MmfwAnimPlayer &player, uint channel) {
+		Held h;
+		h.sound = player.getChannelSound(channel);
+		h.sprites = player.describeSprites();
+		return h;
+	};
+	const auto check = [&](const MmfwAnimPlayer &player, uint channel, const Held &held, bool cut, const Common::String &what) {
+		const uint32 before = held.sound, after = player.getChannelSound(channel);
+		const bool kept = player.describeSprites() == held.sprites;
+		debugC(3, kDebugGraphics, "label stop pass: %s: channel %u held %s, then %s; the sprites %s until the next frame", what.c_str(), channel,
+		       sound(before).c_str(), sound(after).c_str(), kept ? "stay" : "change");
+		expect(before != kNone && after == (cut ? kNone : before), what + (cut ? ": the sound wasn't stopped" : ": the sound was stopped"));
+		expect(kept, what + ": the sprites changed before the next frame");
+	};
+
+	for (int32 id = 2; id <= 5; id++) {
+		MmfwRoom room(*this, _gameState);
+		if (!open(room))
+			break;
+		const int k = room.findAvatar(id);
+		if (k < 0) {
+			expect(false, Common::String::format("avatar %d isn't in the Game Center", id));
+			continue;
+		}
+		const MmfwRoom::Avatar &a = room.getAvatar(k);
+		run(room, 100);
+		room.playLabel(id, kSoundLabel, now);
+		run(room, 600);
+		const Held atLabel = hold(*a.player, 0);
+		room.playLabel(id, kOtherLabel, now);
+		check(*a.player, 0, atLabel, true, a.name + ", a label");
+		room.playLabel(id, kSoundLabel, now);
+		run(room, 600);
+		MmfwScripts::Resource line;
+		line.value = kLine;
+		const Held atLine = hold(*a.player, 0);
+		room.say(id, line, now);
+		check(*a.player, 0, atLine, true, a.name + ", a line");
+		run(room, 300);
+		const bool talked = a.talking;
+		room.playLabel(id, kSoundLabel, now);
+		debugC(3, kDebugGraphics, "label stop pass: %s, a label 300 ms into the line: talking %d, then %d", a.name.c_str(), talked, a.talking);
+		expect(talked && !a.talking, a.name + ": the label didn't cut the line");
+		// Label 20 to its end: key 0 sends it to rest by 0x4064C0.
+		for (const uint32 limit = now + 3200; now < limit && a.player->getLabel() != a.restLabel;)
+			run(room, 10);
+		debugC(3, kDebugGraphics, "label stop pass: %s, label %d to its end: label %d, channel 0 given %s", a.name.c_str(), kSoundLabel, a.player->getLabel(),
+		       sound(a.player->getChannelSound(0)).c_str());
+		expect(a.player->getLabel() == a.restLabel && a.player->getChannelSound(0) != kNone, a.name + ": key 0's return to rest stopped the channel");
+		room.close();
+	}
+	{
+		MmfwRoom room(*this, _gameState);
+		const int k = open(room) ? room.findAvatar(1) : -1;
+		expect(k >= 0, "Scooby isn't in the Game Center");
+		if (k >= 0) {
+			const MmfwRoom::Avatar &a = room.getAvatar(k);
+			run(room, 100);
+			room.playLabel(1, 3, now);
+			run(room, 1000);
+			const Held atQueued = hold(*a.player, 0);
+			room.playLabel(1, 71, now);
+			check(*a.player, 0, atQueued, false, a.name + ", label 71, which the game queues");
+			const Held atUnqueued = hold(*a.player, 0);
+			room.playLabel(1, 74, now);
+			check(*a.player, 0, atUnqueued, true, a.name + ", label 74, which it doesn't");
+			room.close();
+		}
+	}
+	{
+		MmfwRoom room(*this, _gameState);
+		if (open(room) && room.getVan() && room.getSnackBox()) {
+			// Op 10 with the bar shut: it opens, then the box shakes.
+			run(room, 100);
+			room.showSnackBox();
+			run(room, 500);
+			const uint32 driving = room.getVan()->getChannelSound(1);
+			for (const uint32 limit = now + 3000; now < limit && room.isToolbarMoving();)
+				run(room, 10);
+			const uint32 parked = room.getVan()->getChannelSound(1);
+			debugC(3, kDebugGraphics, "label stop pass: the Mystery Machine: channel 1 held %s as the bar slid, then %s", sound(driving).c_str(), sound(parked).c_str());
+			expect(room.isToolbarOpen() && driving != kNone && parked == kNone, "the bar's rest didn't stop the Mystery Machine's channel");
+			run(room, 300);
+			const Held atRefresh = hold(*room.getSnackBox(), 1);
+			room.refreshToolbar();
+			check(*room.getSnackBox(), 1, atRefresh, true, "the snack box, a refresh during its shake");
+			run(room, 100);
+			room.showSnackBox();
+			run(room, 300);
+			const uint32 shaking = room.getSnackBox()->getChannelSound(1);
+			run(room, 900);
+			const uint32 still = room.getSnackBox()->getChannelSound(1);
+			debugC(3, kDebugGraphics, "label stop pass: the snack box: channel 1 held %s in the shake, then %s after its key 0; the box is %s, label %d",
+			       sound(shaking).c_str(), sound(still).c_str(), room.isSnackBoxShown() ? "shown" : "hidden", room.getSnackBox()->getLabel());
+			expect(shaking != kNone && still == kNone && room.isSnackBoxShown() && room.getSnackBox()->getLabel() == 231, "the shake's key 0 didn't stop its channel");
+			room.close();
+		} else {
+			expect(false, "the Game Center has no toolbar");
+		}
+	}
 	finish();
 }
 

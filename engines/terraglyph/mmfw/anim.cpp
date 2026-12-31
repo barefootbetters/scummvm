@@ -217,7 +217,7 @@ bool MmfwAnimPlayer::load(const MmfwScripts &sc, uint index, TerraglyphEngine &e
 	_counter = 4;
 	_sprite = _channel = -1;
 	_time = kHold;
-	_due = _ended = false;
+	_due = _ended = _hideFirst = false;
 	_label = 0;
 	_frameStep = 0;
 	clearRepeat();
@@ -234,13 +234,19 @@ void MmfwAnimPlayer::gotoLabel(int16 label) {
 	_due = true;
 }
 
-void MmfwAnimPlayer::playLabel(int16 label) {
+void MmfwAnimPlayer::playLabel(int16 label, bool showUntilFrame) {
 	if (!_loaded)
 		return;
-	for (Sprite &sp : _sprites)
-		sp.visible = false;
+	_hideFirst = showUntilFrame;
+	if (!showUntilFrame)
+		hideSprites();
 	stopSounds();
 	gotoLabel(label);
+}
+
+void MmfwAnimPlayer::hideSprites() {
+	for (Sprite &sp : _sprites)
+		sp.visible = false;
 }
 
 void MmfwAnimPlayer::registerKey(int32 key) {
@@ -285,6 +291,9 @@ void MmfwAnimPlayer::warnStep(uint k, const Common::String &what) {
 
 bool MmfwAnimPlayer::runFrame() {
 	_due = false;
+	if (_hideFirst)
+		hideSprites();
+	_hideFirst = false;
 	const uint n = _anim.getStepCount();
 	if (!_loaded || _counter >= n) {
 		_ended = true;
