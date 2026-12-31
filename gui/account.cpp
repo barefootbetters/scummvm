@@ -58,7 +58,7 @@ bool AccountDialog::isOffered() {
 }
 
 AccountDialog::AccountDialog()
-	: Dialog(0, 0, g_system->getOverlayWidth(), g_system->getOverlayHeight()), _state(kStateNone), _minutesLeft(0), _read(0), _checked(0) {
+	: Dialog(0, 0, g_system->getOverlayWidth(), g_system->getOverlayHeight()), _state(kStateNone), _minutesLeft(0), _offline(false), _read(0), _checked(0) {
 	_backgroundType = ThemeEngine::kDialogBackgroundMain;
 
 	// Placed by reflowLayout and showState, as themes have no layout for them
@@ -95,7 +95,7 @@ void AccountDialog::readInfo() {
 		else
 			fields.back() += c;
 	}
-	fields.resize(6);
+	fields.resize(7);
 
 	_state = (State)atoi(fields[0].c_str());
 	_name = fields[1].decode(Common::kUtf8);
@@ -105,6 +105,7 @@ void AccountDialog::readInfo() {
 		_address = _address.substr(_address.find("://") + 3);
 	_qrAddress = fields[4];
 	_minutesLeft = (atoi(fields[5].c_str()) + 59) / 60;
+	_offline = fields[6] == "1";
 }
 
 void AccountDialog::reflowLayout() {
@@ -164,7 +165,8 @@ void AccountDialog::showState() {
 		action = _("Sign Out");
 		break;
 	case kStateSignOutFailed:
-		text.push_back(_("This TV couldn't sign out. Check that it's online, then try again."));
+		text.push_back(_offline ? _("This TV couldn't sign out because it's offline. Check its internet connection, then try again.")
+			: _("This TV couldn't sign out because our server didn't answer. Try again in a few minutes."));
 		action = _("Sign Out");
 		break;
 	case kStateDenied:
@@ -176,7 +178,8 @@ void AccountDialog::showState() {
 		action = _("New Code");
 		break;
 	case kStateFailed:
-		text.push_back(_("Accounts aren't available right now. Check that this TV is online, then try again."));
+		text.push_back(_offline ? _("This TV is offline. Check its internet connection, then try again.")
+			: _("Accounts aren't available right now. Our server didn't answer. Try again in a few minutes."));
 		action = _("Try Again");
 		break;
 	default:
@@ -270,17 +273,17 @@ void AccountDialog::handleTickle() {
 		return;
 	_read = now;
 
-	if (_state == kStateLinked && now - _checked >= kCheckInterval) {
-		_checked = now;
-		JNI::accountAction(JNI::kAccountCheck);
-	}
-
 	const State state = _state;
 	const Common::U32String name = _name;
 	const Common::String qrAddress = _qrAddress;
 	const int minutesLeft = _minutesLeft;
+	const bool offline = _offline;
 	readInfo();
-	if (state == _state && name == _name && qrAddress == _qrAddress && minutesLeft == _minutesLeft)
+	if (_state == kStateLinked && now - _checked >= kCheckInterval) {
+		_checked = now;
+		JNI::accountAction(JNI::kAccountCheck);
+	}
+	if (state == _state && name == _name && qrAddress == _qrAddress && minutesLeft == _minutesLeft && offline == _offline)
 		return;
 	showState();
 	if (state != _state)

@@ -79,6 +79,8 @@ private:
 	Common::String _address;
 	Common::String _qrAddress;
 	int _minutesLeft;
+	/** The last failure was this TV's connection, not the server */
+	bool _offline;
 
 	ButtonWidget *_backButton;
 	StaticTextWidget *_title;

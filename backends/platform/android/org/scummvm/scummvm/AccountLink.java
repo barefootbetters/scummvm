@@ -2,6 +2,8 @@ package org.scummvm.scummvm;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
 import android.os.Build;
 import android.os.SystemClock;
 import android.security.keystore.KeyGenParameterSpec;
@@ -88,6 +90,8 @@ final class AccountLink {
 	private static String _address = "";
 	private static String _qrAddress = "";
 	private static long _expiresAt = 0;
+	// Whether the last failure was this TV's connection, not the server
+	private static boolean _offline = false;
 	// Raised by each change of state, so an answer to an older code is dropped
 	private static int _attempt = 0;
 	private static ScheduledFuture<?> _poll = null;
@@ -111,7 +115,7 @@ final class AccountLink {
 		return !BuildConfig.ACCOUNT_URL.isEmpty();
 	}
 
-	/** What the screen shows: the state, name, code, address, QR address and seconds left, one per line */
+	/** What the screen shows: the state, name, code, address, QR address, seconds left and 1 if the TV was offline, one per line */
 	static synchronized String info(Context context) {
 		if (!isOn())
 			return String.valueOf(STATE_NONE);
@@ -121,7 +125,7 @@ final class AccountLink {
 			_state = prefs.contains(PREF_TOKEN) ? STATE_LINKED : STATE_SIGNED_OUT;
 		}
 		long left = _state == STATE_WAITING ? Math.max(0, (_expiresAt - SystemClock.elapsedRealtime()) / 1000) : 0;
-		return _state + "\n" + _name + "\n" + _userCode + "\n" + _address + "\n" + _qrAddress + "\n" + left;
+		return _state + "\n" + _name + "\n" + _userCode + "\n" + _address + "\n" + _qrAddress + "\n" + left + "\n" + (_offline ? 1 : 0);
 	}
 
 	static void act(Context context, int action) {
@@ -131,6 +135,12 @@ final class AccountLink {
 		info(app);
 		switch (action) {
 		case ACTION_CHECK:
+			// Only opening the screen asks in this state, so the message has been
+			// seen. Not in check(), which can run just after a failed sign-out
+			synchronized (AccountLink.class) {
+				if (_state == STATE_SIGN_OUT_FAILED)
+					_state = STATE_LINKED;
+			}
 			_worker.execute(new Runnable() {
 				public void run() {
 					check(app);
@@ -196,6 +206,7 @@ final class AccountLink {
 			}
 		} catch (IOException | JSONException e) {
 			Log.i(ScummVM.LOG_TAG, "AccountLink: can't get a code: " + reason(e));
+			noteOffline(context, e);
 			finish(attempt, STATE_FAILED);
 		}
 	}
@@ -251,6 +262,7 @@ final class AccountLink {
 			pollIn(context, attempt, secret, interval, interval);
 		} catch (JSONException | GeneralSecurityException e) {
 			Log.w(ScummVM.LOG_TAG, "AccountLink: can't keep the link: " + reason(e));
+			noteOffline(context, e);
 			finish(attempt, STATE_FAILED);
 		}
 	}
@@ -259,11 +271,6 @@ final class AccountLink {
 	private static void check(Context context) {
 		if (!prefs(context).contains(PREF_TOKEN))
 			return;
-		synchronized (AccountLink.class) {
-			// The screen was opened again; the message has been seen
-			if (_state == STATE_SIGN_OUT_FAILED)
-				_state = STATE_LINKED;
-		}
 		String token = token(context);
 		if (token == null) {
 			forget(context);
@@ -290,20 +297,32 @@ final class AccountLink {
 				call("DELETE", "/v1/device-session", null, token);
 		} catch (Refused e) {
 			if (e.status != 401) {
-				signOutFailed(e);
+				signOutFailed(context, e);
 				return;
 			}
 		} catch (IOException | JSONException e) {
-			signOutFailed(e);
+			signOutFailed(context, e);
 			return;
 		}
 		forget(context);
 	}
 
 	// The link is kept, so the TV doesn't stay on the account unseen
-	private static synchronized void signOutFailed(Exception e) {
+	private static synchronized void signOutFailed(Context context, Exception e) {
 		Log.i(ScummVM.LOG_TAG, "AccountLink: can't sign out: " + reason(e));
+		noteOffline(context, e);
 		_state = STATE_SIGN_OUT_FAILED;
+	}
+
+	/** Any answer at all means the TV is online */
+	private static synchronized void noteOffline(Context context, Exception e) {
+		_offline = e instanceof IOException && !(e instanceof Refused) && !isOnline(context);
+	}
+
+	private static boolean isOnline(Context context) {
+		ConnectivityManager cm = (ConnectivityManager)context.getSystemService(Context.CONNECTIVITY_SERVICE);
+		NetworkCapabilities caps = cm == null ? null : cm.getNetworkCapabilities(cm.getActiveNetwork());
+		return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
 	}
 
 	private static synchronized void forget(Context context) {
