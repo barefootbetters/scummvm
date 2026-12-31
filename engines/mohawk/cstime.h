@@ -72,7 +72,7 @@ enum {
 	kCSTimeEventUnknown29 = 29,
 	kCSTimeEventUpdateConversation = 30,
 	kCSTimeEventUnknown31 = 31,
-	kCSTimeEventCharSomeNIS32 = 32,
+	kCSTimeEventCharPlayNISAndHold = 32,
 	kCSTimeEventCharResetNIS = 33,
 	kCSTimeEventSetInsertBeforeChar = 34,
 	kCSTimeEventCharPauseAmbients = 35,

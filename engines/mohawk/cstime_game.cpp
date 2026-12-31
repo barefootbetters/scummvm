@@ -105,7 +105,7 @@ uint Region::getSquareDistance(const Common::Point &pos) const {
 }
 
 CSTimeChar::CSTimeChar(MohawkEngine_CSTime *vm, CSTimeScene *scene, uint id) : _vm(vm), _scene(scene), _id(id) {
-	_resting = true;
+	_ambientsAllowed = true;
 	_flappingState = 0xffff;
 	_surfingState = 0;
 
@@ -148,10 +148,10 @@ void CSTimeChar::idle() {
 
 void CSTimeChar::setupAmbientAnims(bool onetime) {
 	CSTimeConversation *conv = _vm->getCase()->getCurrConversation();
-	if (_unknown1 == 0xffff || !_unknown2 || !_ambients.size() || !_resting || !_enabled ||
+	if (_unknown1 == 0xffff || !_unknown2 || !_ambients.size() || !_ambientsAllowed || !_enabled ||
 		(conv->getState() != (uint)~0 && conv->getSourceChar() == _id)) {
 		setupRestPos();
-		_resting = true;
+		_ambientsAllowed = true;
 		return;
 	}
 
@@ -207,6 +207,19 @@ void CSTimeChar::stopAmbients(bool restpos) {
 
 	if (restpos)
 		setupRestPos();
+}
+
+void CSTimeChar::disableAmbients() {
+	// 0x427d22 in the Windows TIME32.EXE. The next setupAmbientAnims() only
+	// puts the character at rest, and allows the ambients again.
+	stopAmbients(true);
+	_ambientsAllowed = false;
+}
+
+void CSTimeChar::restartAmbients() {
+	// 0x428b51 in the Windows TIME32.EXE.
+	_ambientsAllowed = true;
+	setupAmbientAnims(false);
 }
 
 void CSTimeChar::setupRestPos() {

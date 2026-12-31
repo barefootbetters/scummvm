@@ -570,6 +570,23 @@ void MohawkEngine_CSTime::eventIdle() {
 			}
 			break;
 
+		case kCSTimeEventCharPlayNISAndHold:
+			// This is like kCSTimeEventCharPlayNIS, but the NIS's last frame
+			// stays until the character's next NIS or the end of the scene
+			// (0x42d21c in the Windows TIME32.EXE).
+			if (_NISRunning) {
+				if (_case->getCurrScene()->getChar(event.param1)->NISIsDone()) {
+					_NISRunning = false;
+					_events.pop_front();
+					processEvent = false;
+				} else {
+					done = true;
+				}
+			} else {
+				advanceQueue = false;
+			}
+			break;
+
 		case kCSTimeEventNewScene:
 			if (_processingEvent) {
 				processEvent = false;
@@ -748,6 +765,7 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 		break;
 
 	case kCSTimeEventCharPlayNIS:
+	case kCSTimeEventCharPlayNISAndHold:
 		_case->getCurrScene()->getChar(event.param1)->playNIS(event.param2);
 		_NISRunning = true;
 		break;
@@ -896,6 +914,10 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 		_case->getCurrScene()->getChar(event.param1)->removeChr();
 		break;
 
+	case kCSTimeEventCharDisableAmbients:
+		_case->getCurrScene()->getChar(event.param1)->disableAmbients();
+		break;
+
 	case kCSTimeEventUpdateConversation:
 		// What was said or done may have changed which questions there are.
 		// While an item just received is on show, the inventory display draws
@@ -917,6 +939,14 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 
 	case kCSTimeEventCharSetupRestPos:
 		_case->getCurrScene()->getChar(event.param1)->setupRestPos();
+		break;
+
+	case kCSTimeEventCharStopAmbients:
+		_case->getCurrScene()->getChar(event.param1)->stopAmbients(true);
+		break;
+
+	case kCSTimeEventCharRestartAmbients:
+		_case->getCurrScene()->getChar(event.param1)->restartAmbients();
 		break;
 
 	case kCSTimeEventStopEnvironmentSound:
