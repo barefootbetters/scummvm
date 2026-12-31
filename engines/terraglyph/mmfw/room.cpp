@@ -1250,6 +1250,7 @@ bool MmfwRoom::load(const MmfwScripts &sc, int room, int scene, Common::String &
 	}
 	checkStatementObjects();
 	checkExitScenes();
+	checkSceneNumbers();
 	readApplicationData();
 	// The room's constructor runs the refresh once (0x401CB0).
 	refreshToolbar();
@@ -1321,6 +1322,51 @@ void MmfwRoom::checkExitScenes() const {
 				if (c.tag == 4 && !leads(c.value))
 					warning("MMFW: %s, logic statement %d %s waits for a click on the exit to scene %d, which the room doesn't have; it can't hold",
 					        _name.c_str(), st, _scripts->getObject(st).name.c_str(), c.value);
+		}
+	}
+}
+
+void MmfwRoom::checkSceneNumbers() const {
+	// The application's switch (0x402861): its table (0x403D30) has a case for
+	// each scene but 30 and 39 to 49, and ends at 51.
+	const auto hasCase = [](int32 scene) {
+		return (scene >= 0 && scene <= 29) || (scene >= 31 && scene <= 38) || scene == 50 || scene == 51;
+	};
+	for (const Exit &x : _exits) {
+		if (!hasCase(x.scene))
+			warning("MMFW: %s, an exit leads to scene %d, which the game's switch has no case for", _name.c_str(), x.scene);
+	}
+	Common::Array<int32> entrances;
+	static const uint16 kEntranceTags[] = { 4, 21 };
+	for (const uint16 tag : kEntranceTags) {
+		for (const MmfwTagged &t : _records) {
+			const int set = t.tag == tag ? _scripts->resolveObject(t.value) : -1;
+			if (set < 0 || _scripts->getTypeSize(_scripts->getObject(set).type) != 8)
+				continue;
+			for (uint k = 0; k < _scripts->getObject(set).records; k++) {
+				const int32 scene = s32At(_scripts->getRecord(set, k), 0);
+				if (tag == 4)
+					entrances.push_back(scene);
+				else if (Common::find(entrances.begin(), entrances.end(), scene) == entrances.end())
+					warning("MMFW: %s, first-time entrances %d %s names scene %d, which no entrance of the room is from; it isn't used", _name.c_str(), set,
+					        _scripts->getObject(set).name.c_str(), scene);
+			}
+		}
+	}
+	for (const MmfwTagged &t : _records) {
+		const int set = t.tag == 23 ? _scripts->resolveObject(t.value) : -1;
+		if (set < 0 || _scripts->getTypeSize(_scripts->getObject(set).type) != 8)
+			continue;
+		for (uint k = 0; k < _scripts->getObject(set).records; k++) {
+			const int sequence = _scripts->resolveObject(s32At(_scripts->getRecord(set, k), 4));
+			Common::Array<MmfwTagged> steps;
+			if (sequence < 0 || !readTagged(*_scripts, sequence, steps))
+				continue;
+			for (uint n = 0; n < steps.size(); n++) {
+				if (steps[n].tag == 9 && !hasCase(steps[n].value))
+					warning("MMFW: %s, sequence %d %s, step %u goes to scene %d, which the game's switch has no case for", _name.c_str(), sequence,
+					        _scripts->getObject(sequence).name.c_str(), n, steps[n].value);
+			}
 		}
 	}
 }
@@ -1725,8 +1771,10 @@ bool MmfwRoom::update(uint32 now) {
 			}
 		}
 	}
-	for (const Placed &p : _animations)
-		changed |= p.player->update(now);
+	for (const Placed &p : _animations) {
+		if (p.shown)
+			changed |= p.player->update(now);
+	}
 	for (const Placed &p : _clickables)
 		changed |= p.player->update(now);
 	if (_fullScreen) {
@@ -1954,9 +2002,15 @@ void MmfwRoom::buildRegions() {
 		if (toolbarBounds(id, r.rect))
 			_regions.push_back(r);
 	}
-	// Topmost first.
+	// Topmost first. On one layer the game asks the sprite made last first
+	// (0x4103E0, WP-172). The exits are made before the rest, in the order of
+	// their records, so they come last, the last record first: the Pyramid
+	// Interior's exits to 15 and 18 share a strip, which is 18's.
 	Common::sort(_regions.begin(), _regions.end(), [](const Region &a, const Region &b) {
-		return a.layer > b.layer;
+		if (a.layer != b.layer)
+			return a.layer > b.layer;
+		const bool exitA = a.kind == Region::kExit, exitB = b.kind == Region::kExit;
+		return exitA != exitB ? exitB : exitA && a.index > b.index;
 	});
 }
 
@@ -2154,8 +2208,10 @@ void MmfwRoom::compose(Graphics::ManagedSurface &frame) const {
 		draw();
 		return;
 	}
-	// The background at layer 100 (0x431890).
-	add(100, Common::Point(0, 0), _background.get(), _backgroundBlend);
+	// The background at layer 0 (0x435650, 0x431890); its 100 is the cursor's
+	// (WP-172). A still picture can sit between it and the rest: the Pyramid
+	// Interior's lit hall, at layer 1.
+	add(0, Common::Point(0, 0), _background.get(), _backgroundBlend);
 	for (const Still &s : _stills) {
 		if (s.shown)
 			add(s.layer, s.at, s.surface.get(), s.blend);
@@ -2693,6 +2749,12 @@ bool MmfwRoom::showObject(int32 id, bool show) {
 	}
 	for (Placed &p : _animations) {
 		if (p.id == id) {
+			// 0x406170 (WP-172): hidden, its runner and its sounds stop, and
+			// update() leaves it; shown again, it starts at label 1.
+			if (p.shown && !show)
+				p.player->stopSounds();
+			else if (!p.shown && show)
+				p.player->gotoLabel(1);
 			p.shown = show;
 			buildRegions();
 			return true;

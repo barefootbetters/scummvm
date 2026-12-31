@@ -208,7 +208,7 @@ public:
 
 	/** A LevelScene's one record (0x44E330, WP-156). */
 	struct LevelScene {
-		Resource background; // drawn at layer 100, its region given cursor 100 (0x431890)
+		Resource background; // drawn at layer 0, its region given cursor 100 (0x431890)
 		Resource music;      // not read by Jinx's code: Sign In's music plays on
 		Resource voices[3];  // the rollover voice of the button with each ID, kept at +0x80 to +0x88
 		int buttons;         // a ThreeStateButton object, or -1 (0x438B30)
@@ -241,7 +241,7 @@ public:
 
 	/** A SuspectsAndCluesScene's one record (0x45D520, WP-160) */
 	struct SuspectsScene {
-		Resource background;   // at layer 100
+		Resource background;   // at layer 0
 		Resource music;        // not read by the constructor: the room's plays on
 		Resource arrival;      // Shaggy's line on arrival
 		Resource finalArrival; // and with the final clue in

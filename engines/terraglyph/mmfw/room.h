@@ -497,6 +497,13 @@ private:
 	 * naming the object (WP-171). None is ever used, as in the game.
 	 */
 	void checkExitScenes() const;
+	/**
+	 * Warn of each scene in the first-time entrances (tag 21) that no entrance
+	 * (tag 4) is from, and of each exit, and each op 9 in the room's sets,
+	 * whose scene the game's switch (0x403D30) has no case for, naming the
+	 * object (WP-172).
+	 */
+	void checkSceneNumbers() const;
 	Common::String chooseEntrance(int previous, int32 &sequence);
 	bool spritesBounds(const MmfwAnimPlayer &player, const Common::Point &origin, Common::Rect &out) const;
 	bool spriteHit(const MmfwAnimPlayer &player, const Common::Point &origin, const Common::Point &p) const;
