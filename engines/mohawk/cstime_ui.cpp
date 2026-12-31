@@ -31,6 +31,7 @@
 #include "common/system.h"
 #include "common/textconsole.h"
 #include "graphics/fontman.h"
+#include "graphics/paletteman.h"
 #include "graphics/surface.h"
 
 namespace Mohawk {
@@ -227,6 +228,26 @@ void CSTimeInterface::install() {
 	_rolloverTextFeature->_drawProc = (Module::FeatureProc)&CSTimeModule::rolloverTextDrawProc;
 	_rolloverTextFeature->_timeProc = nullptr;
 	_rolloverTextFeature->_flags = kFeatureOldSortForeground; // FIXME: not in original
+}
+
+void CSTimeInterface::uninstall() {
+	// The interface's part of the original's case teardown (0x447f57 in the
+	// Windows TIME32.EXE): take down what install() and draw() put up.
+	stopTorchLight();
+	_book->uninstall();
+	_note->uninstall();
+	_inventoryDisplay->uninstall();
+
+	Feature **features[] = { &_bubbleTextFeature, &_rolloverTextFeature, &_dialogTextFeature, &_uiFeature };
+	for (uint i = 0; i < ARRAYSIZE(features); i++) {
+		if (!*features[i])
+			continue;
+		_vm->getView()->removeFeature(*features[i], true);
+		*features[i] = nullptr;
+	}
+
+	_vm->getView()->removeGroup(100);
+	_state = kCSTimeInterfaceStateNormal;
 }
 
 void CSTimeInterface::draw() {
@@ -650,6 +671,29 @@ void CSTimeInterface::clearTextLine() {
 
 void CSTimeInterface::displayTextLine(Common::String text) {
 	_rolloverText = text;
+}
+
+static void blackOutPalette(uint start, uint end) {
+	byte black[256 * 3];
+	memset(black, 0, sizeof(black));
+	g_system->getPaletteManager()->setPalette(black, start, end - start + 1);
+}
+
+void CSTimeInterface::fadeDown() {
+	// The original sets these entries at once, without stepping (0x433c98 in
+	// the Windows TIME32.EXE). They're the scene's, so the interface stays lit.
+	blackOutPalette(0x40, 0xf0);
+	if (_vm->getCase() && _vm->getCase()->getId() == 5)
+		blackOutPalette(0x34, 0x3f);
+}
+
+void CSTimeInterface::fadeToBlack(bool clearScreen) {
+	// All but the ten entries at either end, which Windows keeps
+	// (0x43541e in the Windows TIME32.EXE).
+	blackOutPalette(0x0a, 0xf5);
+	if (clearScreen)
+		_vm->_system->fillScreen(0);
+	_vm->_system->updateScreen();
 }
 
 void CSTimeInterface::clearDialogArea() {
@@ -1365,6 +1409,18 @@ void CSTimeInventoryDisplay::install() {
 	_vm->getView()->installGroup(9000, count, 0, true, 9000);
 }
 
+void CSTimeInventoryDisplay::uninstall() {
+	Common::Array<CSTimeInventoryObject *> &invObjs = _vm->getCase()->_inventoryObjs;
+	for (uint i = 0; i < invObjs.size(); i++) {
+		if (!invObjs[i]->feature)
+			continue;
+		_vm->getView()->removeFeature(invObjs[i]->feature, true);
+		invObjs[i]->feature = nullptr;
+	}
+
+	_vm->getView()->removeGroup(9000);
+}
+
 void CSTimeInventoryDisplay::draw() {
 	for (uint i = 0; i < MAX_DISPLAYED_ITEMS; i++) {
 		if (_displayedItems[i] == 0xffff)
@@ -1673,6 +1729,12 @@ void CSTimeBook::drawSmallBook() {
 	} else {
 		_smallBookFeature->resetFeature(false, nullptr, 0);
 	}
+}
+
+void CSTimeBook::uninstall() {
+	if (_state)
+		close();
+	removeFeature(_smallBookFeature);
 }
 
 void CSTimeBook::loadResources() {
@@ -2160,6 +2222,14 @@ void CSTimeCarmenNote::drawBigNoteText() {
 void CSTimeCarmenNote::closeNote() {
 	_state = 0;
 	drawSmallNote();
+}
+
+void CSTimeCarmenNote::uninstall() {
+	_state = 0;
+	if (!_feature)
+		return;
+	_vm->getView()->removeFeature(_feature, true);
+	_feature = nullptr;
 }
 
 CSTimeOptions::CSTimeOptions(MohawkEngine_CSTime *vm) : _vm(vm) {

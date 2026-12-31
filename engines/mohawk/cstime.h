@@ -25,6 +25,7 @@
 #include "mohawk/mohawk.h"
 #include "mohawk/console.h"
 #include "mohawk/cstime_graphics.h"
+#include "mohawk/cstime_signin.h"
 
 #include "common/random.h"
 #include "common/list.h"
@@ -33,6 +34,8 @@ namespace Mohawk {
 
 class CSTimeCase;
 class CSTimeInterface;
+class CSTimeSignIn;
+class CSTimeTunnel;
 class CSTimeView;
 class VideoManager;
 
@@ -121,9 +124,11 @@ struct CSTimeEvent {
 
 enum CSTimeState {
 	kCSTStateStartup,
+	kCSTStateSignIn,
 	kCSTStateNewCase,
 	kCSTStateNewScene,
-	kCSTStateNormal
+	kCSTStateNormal,
+	kCSTStateTunnel
 };
 
 class MohawkEngine_CSTime : public MohawkEngine {
@@ -147,8 +152,13 @@ public:
 	CSTimeView *getView() { return _view; }
 	CSTimeCase *getCase() { return _case; }
 	CSTimeInterface *getInterface() { return _interface; }
+	CSTimeSignIn *getSignIn() { return _signIn; }
+	CSTimeRoster *getRoster() { return _roster; }
+	// The signed-in player's record.
+	CSTimePlayer &getPlayer() { return _player; }
 
-	void loadResourceFile(const Common::Path &name);
+	Archive *loadResourceFile(const Common::Path &name);
+	void closeResourceFile(Archive *archive);
 
 	void addEvent(const CSTimeEvent &event);
 	void addEventList(const Common::Array<CSTimeEvent> &list);
@@ -166,19 +176,31 @@ private:
 	CSTimeCase *_case;
 	CSTimeInterface *_interface;
 	CSTimeView *_view;
+	CSTimeTunnel *_tunnel;
+	CSTimeSignIn *_signIn;
+	CSTimeRoster *_roster;
+	CSTimePlayer _player;
 
 	CSTimeState _state;
 
+	// The archives the current case opened, closed when it ends.
+	Common::Array<Archive *> _caseArchives;
+
 	void initCase();
 	void nextScene();
+	void startGame();
 	void endCase();
 	void update();
+	void updateTunnel();
+	void updateSignIn();
 
 	uint16 _nextSceneId;
 
 	bool _processingEvent;
 	bool _processingNIS55;
 	bool _NISRunning;
+	bool _waiting;
+	uint32 _waitEnd;
 	uint32 _lastTimeout;
 	void reset();
 

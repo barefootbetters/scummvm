@@ -128,6 +128,7 @@ private:
 	bool Cmd_ChangeScene(int argc, const char **argv);
 	bool Cmd_CaseVariable(int argc, const char **argv);
 	bool Cmd_InvItem(int argc, const char **argv);
+	bool Cmd_SignIn(int argc, const char **argv);
 };
 
 #endif
