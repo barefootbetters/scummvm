@@ -221,14 +221,12 @@ void CSTimeTunnel::runStep() {
 	case kStepNextCaseLine:
 		// 0x38.
 		playFeature(getCaseBaseId(), kTunnelLineFlags);
-		_step = kStepNoNextCase;
+		_step = kStepStartCase;
 		break;
 
-	case kStepNoNextCase:
+	case kStepStartCase:
 		// 0x3a loads the case.
-		// TODO: Cases other than 1.
-		warning("case %d isn't implemented yet", _case);
-		_vm->quitGame();
+		_vm->changeCase(_case);
 		_step = kStepDone;
 		break;
 

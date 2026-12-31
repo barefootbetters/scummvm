@@ -140,6 +140,11 @@ const Graphics::Font &CSTimeInterface::getRolloverFont() const {
 
 void CSTimeInterface::cursorInstall() {
 	_vm->getView()->loadBitmapCursors(200);
+
+	// The time tunnel and the sign-in screen set the cursor themselves, so
+	// the next shape has to be set even if it's the last case's.
+	for (uint i = 0; i < ARRAYSIZE(_cursorShapes); i++)
+		_cursorShapes[i] = 0xFFFF;
 }
 
 void CSTimeInterface::cursorIdle() {
@@ -1210,13 +1215,20 @@ void CSTimeInterface::dropItemInInventory(uint16 id) {
 }
 
 CSTimeHelp::CSTimeHelp(MohawkEngine_CSTime *vm) : _vm(vm) {
+	reset();
+}
+
+CSTimeHelp::~CSTimeHelp() {
+}
+
+void CSTimeHelp::reset() {
+	// The questions asked are the case's (0x431b8c in the Windows TIME32.EXE).
 	_state = (uint)~0;
 	_currEntry = 0xffff;
 	_currHover = 0xffff;
 	_nextToProcess = 0xffff;
-}
-
-CSTimeHelp::~CSTimeHelp() {
+	_qars.clear();
+	_askedAlready.clear();
 }
 
 void CSTimeHelp::addQaR(uint16 text, uint16 speech) {
