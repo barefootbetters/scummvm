@@ -150,6 +150,11 @@ public:
 
 	/** Start at @p label (0x406C00, 0x4064C0); the next frame runs at once */
 	void gotoLabel(int16 label);
+	/**
+	 * Stop, then start at @p label (0x4064F0): the sprites are hidden and the
+	 * channels stopped (0x423DB0, 0x406A30) before the next frame runs.
+	 */
+	void playLabel(int16 label);
 	/** A callback under @p key (0x406290): op 10 with the key fires it */
 	void registerKey(int32 key);
 	/** The next key an op 10 fired, or -1 */
@@ -176,12 +181,19 @@ public:
 	Common::Array<uint32> takeSounds();
 
 	void stopSounds();
+	/**
+	 * The sound channel @p channel was last given, or 0xFFFFFFFF once the
+	 * channel is stopped. A sound that ran to its end is still given. It is
+	 * kept while silent too, for the self-test.
+	 */
+	uint32 getChannelSound(uint channel) const { return channel < _channelSounds.size() ? _channelSounds[channel] : 0xFFFFFFFF; }
 
 private:
 	static const int32 kHold = 0x7FFFFFFF;
 
 	void execute(uint k);
 	void clearRepeat();
+	void stopChannel(uint channel);
 	bool isChannelBusy(int channel) const;
 	void warnStep(uint k, const Common::String &what);
 
@@ -192,6 +204,7 @@ private:
 	int16 _baseLayer = 0;
 	Common::Array<Sprite> _sprites;
 	Common::Array<Audio::SoundHandle> _handles;
+	Common::Array<uint32> _channelSounds;      // for getChannelSound()
 	Common::Array<bool> _warned;
 	Common::HashMap<uint32, Sprite> _pictures; // decoded, by resource
 	Common::Array<uint32> _sounds;             // played by op 9, for takeSounds()

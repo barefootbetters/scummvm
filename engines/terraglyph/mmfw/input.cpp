@@ -2023,14 +2023,15 @@ bool MmfwDiaryScene::load(const MmfwScripts &sc, TerraglyphEngine &engine, const
 }
 
 MmfwDiaryScene::Action MmfwDiaryScene::play(const char *how) {
-	// The label at the list's place, from its start (0x4064F0); the place
-	// moves on, and past the end goes back to the first (0x44A690).
+	// The label at the list's place, from its start (0x4064F0), which stops
+	// the page before it, and its voice, at the click. The place moves on,
+	// and past the end goes back to the first (0x44A690).
 	Action a;
 	a.kind = Action::kPage;
 	a.page = _place + 1;
 	a.label = _pages[_place];
 	_page = a.page;
-	_player.gotoLabel(a.label);
+	_player.playLabel(a.label);
 	_held = false;
 	_place = (_place + 1) % _pages.size();
 	a.what = Common::String::format("%s: page %u, label %d; the next is page %u", how, a.page, a.label, _place + 1);

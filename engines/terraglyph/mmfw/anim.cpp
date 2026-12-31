@@ -198,6 +198,10 @@ bool MmfwAnimPlayer::load(const MmfwScripts &sc, uint index, TerraglyphEngine &e
 		_sprites[i].layer = layer + i + 1;
 	_handles.clear();
 	_handles.resize(_anim.getChannels());
+	_channelSounds.clear();
+	_channelSounds.resize(_anim.getChannels());
+	for (uint32 &sound : _channelSounds)
+		sound = 0xFFFFFFFF;
 	_warned.clear();
 	_warned.resize(_anim.getStepCount());
 	for (uint k = 0; k < _anim.getStepCount(); k++) {
@@ -230,6 +234,15 @@ void MmfwAnimPlayer::gotoLabel(int16 label) {
 	_due = true;
 }
 
+void MmfwAnimPlayer::playLabel(int16 label) {
+	if (!_loaded)
+		return;
+	for (Sprite &sp : _sprites)
+		sp.visible = false;
+	stopSounds();
+	gotoLabel(label);
+}
+
 void MmfwAnimPlayer::registerKey(int32 key) {
 	if (Common::find(_keys.begin(), _keys.end(), key) == _keys.end())
 		_keys.push_back(key);
@@ -254,8 +267,13 @@ bool MmfwAnimPlayer::isChannelBusy(int channel) const {
 }
 
 void MmfwAnimPlayer::stopSounds() {
-	for (Audio::SoundHandle &h : _handles)
-		g_system->getMixer()->stopHandle(h);
+	for (uint i = 0; i < _handles.size(); i++)
+		stopChannel(i);
+}
+
+void MmfwAnimPlayer::stopChannel(uint channel) {
+	g_system->getMixer()->stopHandle(_handles[channel]);
+	_channelSounds[channel] = 0xFFFFFFFF;
 }
 
 void MmfwAnimPlayer::warnStep(uint k, const Common::String &what) {
@@ -374,7 +392,7 @@ void MmfwAnimPlayer::execute(uint k) {
 		// Stopped first, unless `keep` is set and it is idle (0x407240).
 		const int c = s.v[0];
 		if (!(s.v[1] != 0 && !isChannelBusy(c)))
-			g_system->getMixer()->stopHandle(_handles[c]);
+			stopChannel(c);
 		_channel = c;
 		break;
 	}
@@ -389,6 +407,7 @@ void MmfwAnimPlayer::execute(uint k) {
 			break;
 		const MmfwArchive *a = MmfwScripts::findResource(_engine->getResourceArchives(), r, false);
 		const MmfwSounds *sounds = a ? _engine->getSounds(a) : nullptr;
+		_channelSounds[_channel] = s.u;
 		if (_silent) {
 			debugC(2, kDebugAudio, "animation %s, step %u: sound %s on channel %d", _anim.getName().c_str(), k,
 			       _engine->describeResource(s.u, false).c_str(), _channel);
