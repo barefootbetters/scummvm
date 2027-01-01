@@ -1203,6 +1203,8 @@ void CSTimeInterface::dropItemInInventory(uint16 id) {
 
 	_vm->_haveInvItem[id] = 1;
 	_vm->getCase()->_inventoryObjs[id]->feature = nullptr;
+	// An item that was used up can come back, like the axe in case 4.
+	_vm->getCase()->_inventoryObjs[id]->featureDisabled = false;
 
 	_inventoryDisplay->insertItemInDisplay(id);
 
