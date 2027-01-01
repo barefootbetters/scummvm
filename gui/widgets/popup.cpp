@@ -425,10 +425,12 @@ void PopUpDialog::drawMenuEntry(int entry, bool hilite) {
 		// Draw a separator
 		g_gui.theme()->drawLineSeparator(r1);
 	} else {
+		// The selected one as a focused list shows it: a theme's hover color can
+		// be too close to the others'
 		g_gui.theme()->drawText(
 			r2,
-			name, hilite ? ThemeEngine::kStateHighlight : ThemeEngine::kStateEnabled,
-			alignment, ThemeEngine::kTextInversionNone, pad, false
+			name, ThemeEngine::kStateEnabled,
+			alignment, hilite ? ThemeEngine::kTextInversionFocus : ThemeEngine::kTextInversionNone, pad, false
 		);
 	}
 }
