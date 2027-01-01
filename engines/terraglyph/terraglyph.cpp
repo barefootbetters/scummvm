@@ -1706,7 +1706,7 @@ Common::Error TerraglyphEngine::runGen2() {
 		if (!menu.load(*_scripts, *this, summary))
 			return Common::Error(Common::kNoGameDataFoundError, "the main menu, from the scripts");
 	}
-	warning("%s: the Gen 2 game is not playable yet; its main menu, Sign In, Level, Quit, Sound, Suspects and Clues and Diary scenes, the Game Center, the Servants Chamber, the Town, the Pizzeria, the Pyramid Center and the Souvenir shop are shown, and the menu's other buttons go nowhere",
+	warning("%s: the Gen 2 game is not playable yet; its main menu, Sign In, Level, Quit, Sound, Suspects and Clues and Diary scenes, the Game Center, the Servants Chamber, the Town, the Pizzeria, the Pyramid Center, the Souvenir shop, the Pyramid Entrance and the Pyramid Interior are shown, and the menu's other buttons go nowhere",
 	        getGameId().c_str());
 	CursorMan.showMouse(true);
 	changeScene(kSceneMainMenu);
@@ -3688,8 +3688,15 @@ void TerraglyphEngine::runDiaryCheck() {
 			debugC(3, kDebugGraphics, "diary pass: 3000 ms into page %u: label %d, voice %s; screen md5 %s", a.page, scene.getPlayer().getLabel(),
 			       mid.empty() ? "none" : describeResource(mid[0], false).c_str(), diaryScreen(scene).c_str());
 			expect(a.page == 2 && mid.size() == 1 && mid[0] == kVoices[1] && !scene.isHeld(), "page 2's voice doesn't play 3000 ms in");
-			runPage(scene, clickButton(scene, MmfwDiaryScene::kButtonNextPage, "the right edge during page 2's voice"), 3,
-			        "the right edge during page 2's voice");
+			// The click stops the voice, before the next page's first frame.
+			const uint32 before = scene.getPlayer().getChannelSound(0);
+			const Action cut = clickButton(scene, MmfwDiaryScene::kButtonNextPage, "the right edge during page 2's voice");
+			const uint32 after = scene.getPlayer().getChannelSound(0);
+			debugC(3, kDebugGraphics, "diary pass: page 2's voice at the click, %u ms: %s before it, %s after it; %s", now,
+			       before == 0xFFFFFFFF ? "none" : describeResource(before, false).c_str(), after == 0xFFFFFFFF ? "stopped" : describeResource(after, false).c_str(),
+			       scene.getPlayer().describeSprites().c_str());
+			expect(before == kVoices[1] && after == 0xFFFFFFFF, "the click didn't stop page 2's voice");
+			runPage(scene, cut, 3, "the right edge during page 2's voice");
 
 			// 6. A click on the book does nothing; one off it goes back.
 			if (points) {
