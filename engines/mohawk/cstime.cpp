@@ -891,7 +891,8 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 		{
 		uint32 flags = kFeatureSortStatic | kFeatureNewNoLoop | kFeatureNewDisableOnReset;
 		_case->getCurrScene()->_objectFeatures[event.param2] = _view->installViewFeature(_case->getCurrScene()->getSceneId() + event.param2, flags, NULL);
-		// FIXME: a mess of priority stuff
+		_case->getCurrScene()->applyInsertBefore(_case->getCurrScene()->_objectFeatures[event.param2]);
+		_case->getCurrScene()->clearInsertBefore();
 		}
 		break;
 
@@ -1033,9 +1034,11 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 		break;
 
 	case kCSTimeEventSetInsertBeforeChar:
+		_case->getCurrScene()->setInsertBeforeChar(event.param1);
+		break;
+
 	case kCSTimeEventSetInsertBefore:
-		warning("ignoring insert before");
-		// FIXME
+		_case->getCurrScene()->setInsertBeforeObject(event.param1);
 		break;
 
 	case kCSTimeEventCharSomeNIS55:

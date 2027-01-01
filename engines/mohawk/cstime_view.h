@@ -89,6 +89,10 @@ public:
 
 	void removeFeature(Feature *feature, bool free) override;
 
+	// Move a feature in the drawing order, to just below or just above another.
+	void moveFeatureBelow(Feature *feature, Feature *other);
+	void moveFeatureAbove(Feature *feature, Feature *other);
+
 	// Sounds started by features' scripts.
 	void playFeatureSound(Feature *feature, uint16 soundId, uint16 syncChannel);
 	void stopFeatureSounds(uint16 featureId);

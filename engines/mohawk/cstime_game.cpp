@@ -229,14 +229,18 @@ void CSTimeChar::setupRestPos() {
 	if (!_restFeature) {
 		uint id = _enabled ? 0 : 13;
 		uint32 flags = kFeatureSortStatic | kFeatureNewNoLoop | kFeatureNewDisableOnReset;
-		Feature *feature = _vm->getView()->installViewFeature(getChrBaseId() + id, flags, nullptr);
-		// FIXME: fix priorities
-		_restFeature = feature;
+		_restFeature = _vm->getView()->installViewFeature(getChrBaseId() + id, flags, nullptr);
 	} else {
 		_restFeature->resetFeatureScript(1, 0);
 	}
 
-	// FIXME: fix more priorities
+	// 0x428cfc in the Windows TIME32.EXE. The named character comes in front
+	// of this one. The order stays set during a conversation or the help.
+	// TODO: in case 20, this also goes below the interface.
+	_vm->getView()->moveFeatureAbove(_scene->getInsertBeforeChar(), _restFeature);
+	_vm->getView()->moveFeatureBelow(_restFeature, _scene->getInsertBeforeObject());
+	if (_vm->getCase()->getCurrConversation()->getState() == (uint)~0 && _vm->getInterface()->getHelp()->getState() == (uint)~0)
+		_scene->clearInsertBefore();
 }
 
 void CSTimeChar::removeChr() {
@@ -280,7 +284,7 @@ void CSTimeChar::playNIS(uint16 id) {
 	removeChr();
 	uint32 flags = kFeatureSortStatic | kFeatureNewNoLoop;
 	_NIS = _vm->getView()->installViewFeature(getChrTypeScriptBase() + id + _ambients.size(), flags, nullptr);
-	// FIXME: fix priorities
+	_scene->applyInsertBefore(_NIS);
 }
 
 bool CSTimeChar::NISIsDone() {
@@ -304,7 +308,7 @@ void CSTimeChar::playSimultaneousAnim(uint16 id) {
 			continue;
 		uint32 flags = kFeatureSortStatic | kFeatureNewNoLoop;
 		_simultaneousAnims[i] = _vm->getView()->installViewFeature(getChrTypeScriptBase() + id + _ambients.size(), flags, nullptr);
-		// FIXME: fix priorities
+		_scene->applyInsertBefore(_simultaneousAnims[i]);
 		return;
 	}
 
@@ -355,10 +359,19 @@ void CSTimeChar::interruptFlapping() {
 
 void CSTimeChar::installAmbientAnim(uint id, uint32 flags) {
 	Feature *feature = _vm->getView()->installViewFeature(getChrTypeScriptBase() + id, flags, nullptr);
-	// FIXME: fix priorities
 
 	_ambients[id].feature = feature;
 	_ambients[id].nextTime = _vm->_system->getMillis() + _ambients[id].delay;
+
+	// 0x428446 in the Windows TIME32.EXE. The ambients are drawn in order.
+	for (uint i = id + 1; i < _ambients.size(); i++) {
+		if (_ambients[i].feature) {
+			_vm->getView()->moveFeatureBelow(feature, _ambients[i].feature);
+			break;
+		}
+	}
+	_scene->applyInsertBefore(feature);
+	_scene->clearInsertBefore();
 }
 
 uint16 CSTimeChar::getChrTypeScriptBase() {
@@ -413,7 +426,16 @@ void CSTimeChar::setupTalk() {
 			_talkFeature2 = _vm->getView()->installViewFeature(getChrBaseId() + 10, flags, nullptr);
 		}
 	}
-	// FIXME: fix priorities
+
+	// 0x428ebc in the Windows TIME32.EXE. Installing them in this order has
+	// already put the features of this character in the right order.
+	// TODO: in case 20, the first one also goes below the interface.
+	CSTimeView *view = _vm->getView();
+	Feature *top = _talkFeature2 ? _talkFeature2 : _talkFeature3;
+	view->moveFeatureAbove(_scene->getInsertBeforeChar(), top);
+	Feature *object = _scene->getInsertBeforeObject();
+	view->moveFeatureBelow(_talkFeature, object);
+	view->moveFeatureBelow(top, object);
 }
 
 void CSTimeChar::idleTalk() {
@@ -846,6 +868,7 @@ CSTimeScene *CSTimeCase::getCurrScene() {
 }
 
 CSTimeScene::CSTimeScene(MohawkEngine_CSTime *vm, CSTimeCase *case_, uint id) : _vm(vm), _case(case_), _id(id) {
+	clearInsertBefore();
 	_visitCount = 0;
 	_activeChar = nullptr;
 	_currHotspot = 0xffff;
@@ -967,6 +990,28 @@ void CSTimeScene::buildScene() {
 		Feature *feature = _vm->getView()->installViewFeature(resourceId + i, flags, nullptr);
 		_objectFeatures.push_back(feature);
 	}
+}
+
+Feature *CSTimeScene::getInsertBeforeChar() {
+	if (_insertBeforeChar >= _chars.size())
+		return nullptr;
+	return _chars[_insertBeforeChar]->getRestFeature();
+}
+
+Feature *CSTimeScene::getInsertBeforeObject() {
+	if (_insertBeforeObject >= _objectFeatures.size())
+		return nullptr;
+	return _objectFeatures[_insertBeforeObject];
+}
+
+void CSTimeScene::clearInsertBefore() {
+	_insertBeforeChar = 0xffff;
+	_insertBeforeObject = 0xffff;
+}
+
+void CSTimeScene::applyInsertBefore(Feature *feature) {
+	_vm->getView()->moveFeatureBelow(feature, getInsertBeforeChar());
+	_vm->getView()->moveFeatureBelow(feature, getInsertBeforeObject());
 }
 
 void CSTimeScene::leave() {

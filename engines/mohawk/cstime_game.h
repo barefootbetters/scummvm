@@ -69,6 +69,7 @@ public:
 	void removeSimultaneousAnims();
 	void startFlapping(uint16 id);
 	void interruptFlapping();
+	Feature *getRestFeature() { return _restFeature; }
 
 	uint16 _unknown1, _unknown2, _unknown3;
 	Common::Array<CSTimeAmbient> _ambients;
@@ -231,6 +232,15 @@ public:
 	uint16 getHelperId() { return _helperId; }
 	uint getId() { return _id; }
 
+	// The character or object that the next feature of a character goes
+	// below (or for some features, above) in the drawing order.
+	void setInsertBeforeChar(uint16 id) { _insertBeforeChar = id; }
+	void setInsertBeforeObject(uint16 id) { _insertBeforeObject = id; }
+	Feature *getInsertBeforeChar();
+	Feature *getInsertBeforeObject();
+	void clearInsertBefore();
+	void applyInsertBefore(Feature *feature);
+
 	uint _visitCount;
 	CSTimeChar *_activeChar;
 
@@ -243,6 +253,8 @@ protected:
 
 	uint16 _currHotspot;
 	uint16 _hoverHotspot;
+	uint16 _insertBeforeChar;
+	uint16 _insertBeforeObject;
 
 	void load();
 	void cursorOverHotspot(uint id);
