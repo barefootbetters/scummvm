@@ -46,6 +46,37 @@ public:
 		TS_ASSERT_EQUALS(Date(2028, 1, 1).dayNumber() - Date(2027, 12, 31).dayNumber(), 1);
 	}
 
+	void test_from_day_number() {
+		check(Date::fromDayNumber(0), 1970, 1, 1);
+		// Every day of a stretch with leap years, and with 2100, which isn't one
+		for (int year = 2026; year <= 2101; year += year == 2030 ? 69 : 1) {
+			for (int day = Date(year, 1, 1).dayNumber(); day < Date(year + 1, 1, 1).dayNumber(); ++day) {
+				const Date date = Date::fromDayNumber(day);
+				TS_ASSERT(date.isValid());
+				TS_ASSERT_EQUALS(date.year, year);
+				TS_ASSERT_EQUALS(date.dayNumber(), day);
+			}
+		}
+	}
+
+	void test_next_dates() {
+		GUI::HolidayThemes themes;
+		loadYear(themes);
+		Date first, last;
+		const GUI::HolidayTheme &easter = themes.getThemes()[3];
+		easter.getNextDates(Date(2027, 1, 1), first, last);
+		check(first, 2027, 2, 28);
+		check(last, 2027, 4, 4);
+		// Still this year's on its last day, and next year's the day after
+		easter.getNextDates(Date(2027, 4, 4), first, last);
+		check(last, 2027, 4, 4);
+		easter.getNextDates(Date(2027, 4, 5), first, last);
+		check(first, 2028, 3, 19);
+		check(last, 2028, 4, 23);
+		themes.getThemes()[1].getNextDates(Date(2027, 12, 31), first, last);
+		check(last, 2028, 2, 29);
+	}
+
 	void test_parse_date() {
 		check(Date::parse("2026-12-25"), 2026, 12, 25);
 		TS_ASSERT(Date::parse("2028-02-29").isValid());

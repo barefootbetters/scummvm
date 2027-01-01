@@ -55,6 +55,18 @@ int HolidayDate::dayNumber() const {
 	return era * 146097 + yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear - 719468;
 }
 
+HolidayDate HolidayDate::fromDayNumber(int number) {
+	// A year early at worst, as a year has at least 365 days
+	HolidayDate date(1970 + number / 366, 1, 1);
+	while (HolidayDate(date.year + 1, 1, 1).dayNumber() <= number)
+		++date.year;
+	int left = number - date.dayNumber();
+	for (; left >= daysInMonth(date.year, date.month); ++date.month)
+		left -= daysInMonth(date.year, date.month);
+	date.day += left;
+	return date;
+}
+
 bool HolidayDate::isValid() const {
 	return year >= 1583 && year <= 9999 && month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth(year, month);
 }

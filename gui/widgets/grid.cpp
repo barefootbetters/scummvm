@@ -528,7 +528,7 @@ void GridItemTray::handleMouseMoved(int x, int y, int button) {
 
 // Load an image file by String name, provide additional render dimensions for SVG images.
 // TODO: Add BMP support, and add scaling of non-vector images.
-Common::SharedPtr<Graphics::ManagedSurface> loadSurfaceFromFile(const Common::String &name, int renderWidth = 0, int renderHeight = 0) {
+Common::SharedPtr<Graphics::ManagedSurface> loadSurfaceFromFile(const Common::String &name, int renderWidth, int renderHeight) {
 	Common::Path path(name);
 	Common::SharedPtr<Graphics::ManagedSurface> surf;
 	if (name.hasSuffix(".png")) {

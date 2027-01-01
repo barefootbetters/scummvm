@@ -254,7 +254,7 @@ bool loadHolidayThemes(HolidayThemes &themes) {
 }
 
 HolidayLook::HolidayLook()
-	: _entered(false), _host(nullptr), _libraryShown(false), _bandTop(0), _bandBottom(1),
+	: _entered(false), _previewStyle(kHolidayStyleFaith), _host(nullptr), _libraryShown(false), _bandTop(0), _bandBottom(1),
 	  _filmLeft(0), _filmRight(0), _filmSize(0),
 	  _lastCheck(0), _lastSprites(0), _spritesStart(0), _lastMusic(0),
 	  _arrived(false), _newDay(false), _day(0), _lastTick(0), _birthdayJingleDay(0), _jinglePlayed(false), _music(nullptr) {
@@ -272,11 +272,20 @@ HolidayLook::~HolidayLook() {
 
 const HolidayVariant *HolidayLook::pickVariant(Common::String &key) const {
 	key.clear();
-	const HolidayStyle style = currentStyle();
+	const bool previewing = !_previewId.empty();
+	const HolidayStyle style = previewing ? _previewStyle : currentStyle();
 	if (style == kHolidayStyleBasic)
 		return nullptr;
-	const HolidayTheme *theme = _themes.findTheme(today());
-	if (!theme || !HolidaySettings::isThemeOn(theme->id))
+	const HolidayTheme *theme = nullptr;
+	if (previewing) {
+		for (const HolidayTheme &candidate : _themes.getThemes()) {
+			if (candidate.id == _previewId)
+				theme = &candidate;
+		}
+	} else {
+		theme = _themes.findTheme(today());
+	}
+	if (!theme || (!previewing && !HolidaySettings::isThemeOn(theme->id)))
 		return nullptr;
 	key = theme->id + (style == kHolidayStyleFaith ? "/faith" : "/secular");
 	return style == kHolidayStyleFaith ? &theme->faith : &theme->secular;
@@ -342,6 +351,21 @@ void HolidayLook::refresh() {
 	dressTheme();
 	g_gui.scheduleFullRedraw();
 	updateMusic();
+}
+
+void HolidayLook::preview(const Common::String &id, HolidayStyle style) {
+	_previewId = id;
+	_previewStyle = style;
+	refresh();
+}
+
+void HolidayLook::stopPreview() {
+	_previewId.clear();
+	refresh();
+}
+
+HolidayDate HolidayLook::getDate() const {
+	return today();
 }
 
 void HolidayLook::dressTheme() {
