@@ -279,7 +279,8 @@ void CatalogDialog::handleCommand(CommandSender *sender, uint32 cmd, uint32 data
 		break;
 	}
 	case kCatalogRequestCmd:
-		g_system->openUrl(ConfMan.get("app_wish"));
+		// The page counts these answers as the TV app's, as it does with ?game=
+		g_system->openUrl(ConfMan.get("app_wish") + "?from=tv");
 		break;
 	case kCatalogRetryCmd:
 		JNI::refreshCatalog(true);
