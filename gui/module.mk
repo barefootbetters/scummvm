@@ -3,6 +3,8 @@ MODULE := gui
 MODULE_OBJS := \
 	about.o \
 	account.o \
+	birthday_dialog.o \
+	birthdays.o \
 	browser.o \
 	catalog.o \
 	chooser.o \

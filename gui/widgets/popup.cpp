@@ -90,7 +90,8 @@ void PopUpDialog::open() {
 			_entriesPerColumn++;
 
 		_h = _entriesPerColumn * _lineHeight + 2;
-		_w = 2 * _w + 10;
+		// Short entries, such as numbers, need the room for the padding too
+		_w = MAX<int>(_boss->getWidth(), 2 * (_w + _leftPadding + _rightPadding) + 10);
 
 		if (!(_w & 1))
 			_w++;
@@ -425,10 +426,12 @@ void PopUpDialog::drawMenuEntry(int entry, bool hilite) {
 		// Draw a separator
 		g_gui.theme()->drawLineSeparator(r1);
 	} else {
+		// The selected one as a focused list shows it: a theme's hover color can
+		// be too close to the others'
 		g_gui.theme()->drawText(
 			r2,
-			name, hilite ? ThemeEngine::kStateHighlight : ThemeEngine::kStateEnabled,
-			alignment, ThemeEngine::kTextInversionNone, pad, false
+			name, ThemeEngine::kStateEnabled,
+			alignment, hilite ? ThemeEngine::kTextInversionFocus : ThemeEngine::kTextInversionNone, pad, false
 		);
 	}
 }

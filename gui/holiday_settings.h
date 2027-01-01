@@ -88,7 +88,6 @@ struct HolidayEffect {
 	Sprite getSprite(int index, uint32 milliseconds) const;
 };
 
-/** One holiday theme in one style. Files are in the holiday folder; "" is none. */
 /**
  * Pictures that pass beside the library like two strips of film. The left one
  * climbs and starts with the first picture at its top. The right one comes
@@ -110,6 +109,7 @@ struct HolidayFilm {
 	int getPicture(bool rightStrip, int place, uint32 milliseconds, int count, float &offset) const;
 };
 
+/** One holiday theme in one style. Files are in the holiday folder; "" is none. */
 struct HolidayVariant {
 	Common::U32String name;
 	Common::String thumbnail;
@@ -121,6 +121,17 @@ struct HolidayVariant {
 	Common::String music;
 	Common::Array<HolidayEffect> effects;
 	HolidayFilm film;
+};
+
+/**
+ * What a birthday adds to any theme. The balloon and the banner are in grays,
+ * which the day's theme colors.
+ */
+struct BirthdayLook {
+	Common::String balloon; ///< Also the badge on the home screen
+	Common::String banner;  ///< Its left and right quarters are its ends; the middle stretches
+	Common::String cake;
+	Common::String jingle;
 };
 
 struct HolidayTheme {
@@ -145,6 +156,7 @@ public:
 
 	/** The app's usual look: what its skin's colors are, and its jingle. */
 	const HolidayVariant &getBasic() const { return _basic; }
+	const BirthdayLook &getBirthday() const { return _birthday; }
 	/** How solid the library's panel is over a theme's background, from 0 to 1 */
 	float getPanelOpacity() const { return _panelOpacity; }
 
@@ -154,6 +166,7 @@ public:
 private:
 	Common::Array<HolidayTheme> _themes;
 	HolidayVariant _basic;
+	BirthdayLook _birthday;
 	float _panelOpacity = 1.0f;
 	/** The theme whose pictures stand for the other styles */
 	Common::String _previewTheme;

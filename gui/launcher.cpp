@@ -39,6 +39,7 @@
 
 #include "gui/about.h"
 #include "gui/diskspace.h"
+#include "gui/birthday_dialog.h"
 #include "gui/browser.h"
 #include "gui/chooser.h"
 #include "gui/dlcsdialog.h"
@@ -316,6 +317,10 @@ LauncherDialog::~LauncherDialog() {
 }
 
 void LauncherDialog::build() {
+	_birthdayBadge = new GraphicsWidget(this, 0, 0, 1, 1);
+	_birthdayBadge->setVisible(false);
+	_birthdayBadgeKey.clear();
+
 #ifndef DISABLE_FANCY_THEMES
 	if (g_gui.xmlEval()->getVar("Globals.ShowSearchPic") == 1 && g_gui.theme()->supportsImages()) {
 		_grpChooserDesc = nullptr;
@@ -1106,6 +1111,72 @@ void LauncherDialog::handleCommand(CommandSender *sender, uint32 cmd, uint32 dat
 	}
 }
 
+/** The part of the logo that's seen: its picture can have a clear margin. */
+static Common::Rect visibleLogo(const Widget *logo) {
+	const Common::Rect whole(logo->getRelX(), logo->getRelY(), logo->getRelX() + logo->getWidth(), logo->getRelY() + logo->getHeight());
+	const Common::SharedPtr<Graphics::ManagedSurface> picture = g_gui.theme()->getImageSurface(ThemeEngine::kImageLogo);
+	if (!picture || !picture->getPixels())
+		return whole;
+	int left = picture->w, right = -1;
+	for (int y = 0; y < picture->h; ++y) {
+		for (int x = 0; x < picture->w; ++x) {
+			byte a, r, g, b;
+			picture->format.colorToARGB(picture->getPixel(x, y), a, r, g, b);
+			if (a) {
+				left = MIN(left, x);
+				right = MAX(right, x);
+			}
+		}
+	}
+	if (right < left)
+		return whole;
+	const int x = logo->getRelX() + (logo->getWidth() - picture->w) / 2;
+	return Common::Rect(x + left, whole.top, x + right + 1, whole.bottom);
+}
+
+void LauncherDialog::handleTickle() {
+	Dialog::handleTickle();
+	if (g_gui.holidayLook().takeBirthdayGreeting()) {
+		BirthdayGreeting greeting(g_gui.holidayLook().birthdayNames());
+		greeting.runModal();
+	}
+	if (g_system->getMillis() - _birthdayChecked >= 250)
+		updateBirthdayBadge();
+}
+
+void LauncherDialog::updateBirthdayBadge() {
+	_birthdayChecked = g_system->getMillis();
+	const HolidayLook &look = g_gui.holidayLook();
+	const Common::String key = look.birthdayNames().empty() ? Common::String() : "on " + look.getKey();
+	if (key == _birthdayBadgeKey)
+		return;
+	_birthdayBadgeKey = key;
+
+	const Widget *logo = findWidget(Common::String(_title + ".Logo").c_str());
+	const Widget *help = findWidget(Common::String(_title + ".HelpButton").c_str());
+	Common::SharedPtr<Graphics::ManagedSurface> balloon;
+	if (!key.empty() && logo && help) {
+		// Right of the logo, and no wider than what else is there allows
+		const Common::Rect seen = visibleLogo(logo);
+		const int gap = help->getHeight() / 4;
+		const int x = seen.right + gap, y = help->getRelY();
+		const int h = MIN<int>(seen.bottom - y, help->getHeight() * 5 / 2);
+		int right = _w;
+		for (Widget *w = _firstWidget; w; w = w->next()) {
+			if (w != _birthdayBadge && w != logo && w->isVisible() && w->getRelX() + w->getWidth() > x &&
+					w->getRelY() < y + h && w->getRelY() + w->getHeight() > y)
+				right = MIN<int>(right, w->getRelX());
+		}
+		balloon = drawBalloon(right - gap - x, h, look.getColor("focus"));
+		_birthdayBadge->setPos(x, y);
+	}
+	_birthdayBadge->setVisible(balloon != nullptr);
+	_birthdayBadge->clearGfx();
+	if (balloon)
+		_birthdayBadge->setGfx(balloon);
+	g_gui.scheduleTopDialogRedraw();
+}
+
 void LauncherDialog::reflowLayout() {
 	if (getType() == kLauncherDisplayGrid && !g_gui.xmlEval()->getVar("Globals.GridSupported", 0)) {
 		setResult(kSwitchLauncherDialog);
@@ -1199,6 +1270,8 @@ void LauncherDialog::reflowLayout() {
 #endif
 
 	Dialog::reflowLayout();
+	// The badge's place depends on the others'
+	_birthdayBadgeKey = "?";
 }
 
 #ifndef DISABLE_LAUNCHERDISPLAY_GRID
@@ -2742,12 +2815,8 @@ void LauncherGrid::reflowLayout() {
 
 // Today's date as a packaged app's home screen shows it: "31 December 2026"
 static Common::U32String launcherDate(const TimeDate &now) {
-	const Common::U32String months[] = {
-		_("January"), _("February"), _("March"), _("April"), _("May"), _("June"),
-		_("July"), _("August"), _("September"), _("October"), _("November"), _("December")
-	};
 	// I18N: Today's date. %d is the day, %S the month's name, and the last %d the year
-	return Common::U32String::format(_("%d %S %d"), now.tm_mday, months[now.tm_mon % 12].c_str(), now.tm_year + 1900);
+	return Common::U32String::format(_("%d %S %d"), now.tm_mday, monthName(now.tm_mon % 12 + 1).c_str(), now.tm_year + 1900);
 }
 
 void LauncherGrid::updateDate() {
@@ -2762,23 +2831,6 @@ void LauncherGrid::updateDate() {
 }
 
 #ifdef ANDROID_BACKEND
-// The logo's left edge as it's seen: its picture can have a clear margin
-static int16 logoLeft(const Widget *logo) {
-	const Common::SharedPtr<Graphics::ManagedSurface> picture = g_gui.theme()->getImageSurface(ThemeEngine::kImageLogo);
-	if (!picture || !picture->getPixels())
-		return logo->getRelX();
-	const int16 left = logo->getRelX() + (logo->getWidth() - picture->w) / 2;
-	for (int x = 0; x < picture->w; ++x) {
-		for (int y = 0; y < picture->h; ++y) {
-			byte a, r, g, b;
-			picture->format.colorToARGB(picture->getPixel(x, y), a, r, g, b);
-			if (a)
-				return left + x;
-		}
-	}
-	return left;
-}
-
 void LauncherGrid::placePlayUser() {
 	const Widget *help = findWidget(Common::String(_title + ".HelpButton").c_str());
 	if (!_playUserButton || !help)
@@ -2787,7 +2839,7 @@ void LauncherGrid::placePlayUser() {
 	const Widget *logo = findWidget(Common::String(_title + ".Logo").c_str());
 	const int16 h = help->getHeight();
 	const int16 gap = h / 4;
-	const int16 right = (logo ? logoLeft(logo) : _w / 2) - gap;
+	const int16 right = (logo ? visibleLogo(logo).left : _w / 2) - gap;
 	const int16 x = help->getRelX();
 	const int16 w = g_gui.getStringWidth(_playUserButton->getLabel()) + 2 * h;
 	_playUserButton->setPos(x, help->getRelY() + h + gap);
