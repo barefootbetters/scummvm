@@ -90,7 +90,8 @@ void PopUpDialog::open() {
 			_entriesPerColumn++;
 
 		_h = _entriesPerColumn * _lineHeight + 2;
-		_w = 2 * _w + 10;
+		// Short entries, such as numbers, need the room for the padding too
+		_w = MAX<int>(_boss->getWidth(), 2 * (_w + _leftPadding + _rightPadding) + 10);
 
 		if (!(_w & 1))
 			_w++;
