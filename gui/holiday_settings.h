@@ -120,7 +120,7 @@ struct HolidayVariant {
 	Common::String jingle;
 	Common::String music;
 	Common::Array<HolidayEffect> effects;
-	HolidayFilm film; ///< The same in both styles
+	HolidayFilm film;
 };
 
 struct HolidayTheme {

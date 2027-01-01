@@ -118,6 +118,25 @@ HolidayEffect readEffect(const Common::JSONValue *object) {
 	return effect;
 }
 
+const uint kMostFilmPictures = 100;
+
+HolidayFilm readFilm(const Common::JSONValue *look) {
+	HolidayFilm film;
+	const Common::JSONValue *object = readObject(look, "film");
+	if (!object)
+		return film;
+	film.shown = (int)readNumber(object, "shown", 5, 2, 10);
+	film.secondsEach = readNumber(object, "secondsEach", 4, 2, 60);
+	const Common::JSONObject &fields = object->asObject();
+	if (fields.contains("images") && fields["images"]->isArray()) {
+		for (const Common::JSONValue *entry : fields["images"]->asArray()) {
+			if (film.images.size() < kMostFilmPictures && entry->isString() && isFileName(entry->asString()))
+				film.images.push_back(entry->asString());
+		}
+	}
+	return film;
+}
+
 /** Anything left out or badly written is left at the Basic look. */
 void readLook(const Common::JSONValue *object, HolidayVariant &variant) {
 	variant.name = Common::U32String(readString(object, "name"), Common::kUtf8);
@@ -127,6 +146,7 @@ void readLook(const Common::JSONValue *object, HolidayVariant &variant) {
 	variant.corner = readFile(object, "corner");
 	variant.jingle = readFile(object, "jingle");
 	variant.music = readFile(object, "music");
+	variant.film = readFilm(object);
 
 	if (const Common::JSONValue *colors = readObject(object, "colors")) {
 		for (const auto &entry : colors->asObject()) {
@@ -145,25 +165,6 @@ void readLook(const Common::JSONValue *object, HolidayVariant &variant) {
 				variant.effects.push_back(effect);
 		}
 	}
-}
-
-const uint kMostFilmPictures = 100;
-
-HolidayFilm readFilm(const Common::JSONValue *theme) {
-	HolidayFilm film;
-	const Common::JSONValue *object = readObject(theme, "film");
-	if (!object)
-		return film;
-	film.shown = (int)readNumber(object, "shown", 5, 2, 10);
-	film.secondsEach = readNumber(object, "secondsEach", 4, 2, 60);
-	const Common::JSONObject &fields = object->asObject();
-	if (fields.contains("images") && fields["images"]->isArray()) {
-		for (const Common::JSONValue *entry : fields["images"]->asArray()) {
-			if (film.images.size() < kMostFilmPictures && entry->isString() && isFileName(entry->asString()))
-				film.images.push_back(entry->asString());
-		}
-	}
-	return film;
 }
 
 bool readVariant(const Common::JSONValue *theme, const char *key, HolidayVariant &variant) {
@@ -252,7 +253,6 @@ bool HolidayThemes::parse(const Common::String &json, Common::String &error) {
 			return false;
 		}
 		theme.priority = (int)readNumber(entry, "priority", 1, 0, 1000);
-		theme.secular.film = theme.faith.film = readFilm(entry);
 		themes.push_back(theme);
 	}
 

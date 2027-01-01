@@ -57,13 +57,13 @@ public:
 		GUI::HolidayThemes themes;
 		Common::String error;
 		TS_ASSERT(themes.parse("{\"themes\":[{\"id\":\"a\",\"from\":\"02-01\",\"to\":\"02-29\","
-			"\"film\":{\"images\":[\"1.png\",\"../2.png\",3,\"2.png\",\"3.png\"],\"shown\":2,\"secondsEach\":0},"
-			"\"secular\":{\"name\":\"A\"},\"faith\":{\"name\":\"A\"}}]}", error));
+			"\"secular\":{\"name\":\"A\"},\"faith\":{\"name\":\"A\","
+			"\"film\":{\"images\":[\"1.png\",\"../2.png\",3,\"2.png\",\"3.png\"],\"shown\":2,\"secondsEach\":0}}}]}", error));
 		const GUI::HolidayFilm &film = themes.getThemes()[0].faith.film;
 		TS_ASSERT_EQUALS(film.images.size(), 3u);
 		TS_ASSERT_EQUALS(film.images[1], "2.png");
 		TS_ASSERT_EQUALS(film.secondsEach, 2);
-		TS_ASSERT_EQUALS(themes.getThemes()[0].secular.film.images.size(), 3u);
+		TS_ASSERT_EQUALS(themes.getThemes()[0].secular.film.images.size(), 0u);
 
 		// The left strip starts with the first picture, the right one with the last
 		float offset;
