@@ -126,6 +126,10 @@ public:
 	static Common::String accountInfo();
 	/** Starts an action in the background; accountInfo() tells how it went */
 	static void accountAction(AccountAction action);
+	/** The Google account picked for this app, or empty (PlayUser.java) */
+	static Common::String playUser();
+	/** Opens Android's account chooser, and waits until it closes */
+	static void choosePlayUser();
 	/** Shows the receive-games dialog; returns the folder the games are saved in, or empty */
 	static Common::String receiveGames();
 	/** Shows a page, as a PNG, to a phone or computer that can print it; waits until the player closes the dialog */
@@ -203,6 +207,8 @@ private:
 	static jmethodID _MID_refreshCatalog;
 	static jmethodID _MID_accountInfo;
 	static jmethodID _MID_accountAction;
+	static jmethodID _MID_playUser;
+	static jmethodID _MID_choosePlayUser;
 	static jmethodID _MID_receiveGames;
 	static jmethodID _MID_printPage;
 	static jmethodID _MID_hasGameCode;

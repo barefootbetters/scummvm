@@ -109,6 +109,8 @@ jmethodID JNI::_MID_catalogState = 0;
 jmethodID JNI::_MID_refreshCatalog = 0;
 jmethodID JNI::_MID_accountInfo = 0;
 jmethodID JNI::_MID_accountAction = 0;
+jmethodID JNI::_MID_playUser = 0;
+jmethodID JNI::_MID_choosePlayUser = 0;
 jmethodID JNI::_MID_receiveGames = 0;
 jmethodID JNI::_MID_printPage = 0;
 jmethodID JNI::_MID_hasGameCode = 0;
@@ -735,6 +737,42 @@ void JNI::accountAction(AccountAction action) {
 	}
 }
 
+Common::String JNI::playUser() {
+	JNIEnv *env = JNI::getEnv();
+	jstring nameObj = (jstring)env->CallObjectMethod(_jobj, _MID_playUser);
+
+	if (env->ExceptionCheck()) {
+		LOGE("Failed to ask for the Google Play user");
+
+		env->ExceptionDescribe();
+		env->ExceptionClear();
+		return Common::String();
+	}
+
+	Common::String name;
+	if (nameObj) {
+		const char *nameP = env->GetStringUTFChars(nameObj, 0);
+		if (nameP != 0) {
+			name = Common::String(nameP);
+			env->ReleaseStringUTFChars(nameObj, nameP);
+		}
+		env->DeleteLocalRef(nameObj);
+	}
+	return name;
+}
+
+void JNI::choosePlayUser() {
+	JNIEnv *env = JNI::getEnv();
+	env->CallVoidMethod(_jobj, _MID_choosePlayUser);
+
+	if (env->ExceptionCheck()) {
+		LOGE("Failed to open the account chooser");
+
+		env->ExceptionDescribe();
+		env->ExceptionClear();
+	}
+}
+
 void JNI::printPage(const byte *png, uint32 size, const Common::Rect &dest, const Common::Rect &paper, int dpi) {
 	JNIEnv *env = JNI::getEnv();
 
@@ -1049,6 +1087,8 @@ void JNI::create(JNIEnv *env, jobject self, jobject asset_manager,
 	FIND_METHOD(, refreshCatalog, "(Z)V");
 	FIND_METHOD(, accountInfo, "()Ljava/lang/String;");
 	FIND_METHOD(, accountAction, "(I)V");
+	FIND_METHOD(, playUser, "()Ljava/lang/String;");
+	FIND_METHOD(, choosePlayUser, "()V");
 	FIND_METHOD(, receiveGames, "()Ljava/lang/String;");
 	FIND_METHOD(, printPage, "([BIIIIIII)V");
 	FIND_METHOD(, hasGameCode, "()Z");
