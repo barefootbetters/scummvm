@@ -813,7 +813,7 @@ blitManagedSurface(const Graphics::ManagedSurface *source, const Common::Point &
 
 template<typename PixelType>
 void VectorRendererSpec<PixelType>::
-applyScreenShading(GUI::ThemeEngine::ShadingStyle shadingStyle) {
+applyScreenShading(GUI::ThemeEngine::ShadingStyle shadingStyle, bool keepAlpha) {
 	int pixels = _activeSurface->w * _activeSurface->h;
 	PixelType *ptr = (PixelType *)_activeSurface->getPixels();
 	uint8 r, g, b;
@@ -823,6 +823,23 @@ applyScreenShading(GUI::ThemeEngine::ShadingStyle shadingStyle) {
 	const uint32 colorMask = ~((1 << _format.rShift) | (1 << _format.gShift) | (1 << _format.bShift) // R/G/B components
 			| (_format.aLoss == 8 ? 0 : (1 << _format.aShift)) // Alpha component
 			| ~(_alphaMask | _redMask | _greenMask | _blueMask)); // All unused bits
+
+	if (keepAlpha) {
+		// Something behind the overlay shows through it, and is shaded too
+		for (; pixels--; ++ptr) {
+			uint8 a;
+			_format.colorToARGB(*ptr, a, r, g, b);
+			if (shadingStyle == GUI::ThemeEngine::kShadingDim) {
+				// Half black over the pixel
+				const uint alpha = 128 + a / 2;
+				*ptr = _format.ARGBToColor(alpha, r * a / (2 * alpha), g * a / (2 * alpha), b * a / (2 * alpha));
+			} else if (shadingStyle == GUI::ThemeEngine::kShadingLuminance) {
+				lum = (r >> 2) + (g >> 1) + (b >> 3);
+				*ptr = _format.ARGBToColor(a, lum, lum, lum);
+			}
+		}
+		return;
+	}
 
 	if (shadingStyle == GUI::ThemeEngine::kShadingDim) {
 

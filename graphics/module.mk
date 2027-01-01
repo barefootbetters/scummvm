@@ -1,6 +1,7 @@
 MODULE := graphics
 
 MODULE_OBJS := \
+	backdrop.o \
 	big5.o \
 	blit/blit.o \
 	blit/blit-alpha.o \

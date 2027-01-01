@@ -26,7 +26,9 @@ MODULE_OBJS := \
 	guided_play.o \
 	guided_preview.o \
 	helpdialog.o \
+	holiday_calendar.o \
 	holiday_dialog.o \
+	holiday_look.o \
 	holiday_settings.o \
 	imagealbum-dialog.o \
 	launcher.o \

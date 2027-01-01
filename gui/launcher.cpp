@@ -2989,6 +2989,7 @@ void LauncherGrid::build() {
 #endif
 
 	// Add list with game titles
+	_backgroundType = ThemeEngine::kDialogBackgroundLibrary;
 	_grid = new GridWidget(this, "LauncherGrid.IconArea");
 	_grid->setMultiSelectEnabled(true);
 	_grid->setFilterMatcher(LauncherFilterMatcher, this);

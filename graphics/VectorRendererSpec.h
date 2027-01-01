@@ -90,7 +90,7 @@ public:
 	void blitSurface(const Graphics::ManagedSurface *source, const Common::Rect &r) override;
 	void blitManagedSurface(const Graphics::ManagedSurface *source, const Common::Point &p, Graphics::AlphaType alphaType) override;
 
-	void applyScreenShading(GUI::ThemeEngine::ShadingStyle shadingStyle) override;
+	void applyScreenShading(GUI::ThemeEngine::ShadingStyle shadingStyle, bool keepAlpha = false) override;
 
 protected:
 

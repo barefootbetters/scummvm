@@ -23,8 +23,12 @@
 #define GUI_HOLIDAY_SETTINGS_H
 
 #include "common/array.h"
+#include "common/hash-str.h"
+#include "common/hashmap.h"
 #include "common/str.h"
 #include "common/ustr.h"
+
+#include "gui/holiday_calendar.h"
 
 namespace GUI {
 
@@ -38,15 +42,68 @@ enum HolidayStyle {
 /** The style until the player picks one. */
 const HolidayStyle kDefaultHolidayStyle = kHolidayStyleFaith;
 
-/** One holiday theme in one style. */
+struct HolidayColor {
+	byte r, g, b;
+
+	HolidayColor() : r(0), g(0), b(0) {}
+	HolidayColor(byte red, byte green, byte blue) : r(red), g(green), b(blue) {}
+	bool operator==(const HolidayColor &other) const { return r == other.r && g == other.g && b == other.b; }
+};
+
+/** How well one color reads on another, from 1 to 21, as WCAG counts it. Body text needs 4.5. */
+float contrastOf(const HolidayColor &a, const HolidayColor &b);
+HolidayColor blendColors(const HolidayColor &under, const HolidayColor &over, float opacity);
+/** The text color, or black or white if it can't be read on all of these. */
+HolidayColor readableOn(const HolidayColor &text, const Common::Array<HolidayColor> &surfaces);
+/**
+ * How solid a color has to be so that text on it reads over anything between
+ * two colors. At least @p opacity.
+ */
+float solidEnough(const HolidayColor &color, const HolidayColor &text, const HolidayColor &darkest, const HolidayColor &brightest, float opacity);
+
+/** Colors by the part of the launcher they're for, such as "panel". */
+typedef Common::HashMap<Common::String, HolidayColor> HolidayColors;
+
+/**
+ * A picture that drifts behind the library, in many copies, such as snow.
+ * Places and sizes are in parts of the screen's height and width.
+ */
+struct HolidayEffect {
+	Common::String image;
+	int count;
+	float left, top, right, bottom; ///< Where the copies are, from 0 to 1
+	float minSize, maxSize;         ///< The width of a copy, in screen heights
+	float speedX, speedY;           ///< In screen widths and heights a second
+	float sway, swaySeconds;        ///< How far a copy sways, in screen widths, and how long that takes
+	float minOpacity, maxOpacity;
+	float fadeSeconds;              ///< From faint to clear and back, or 0 for a steady picture
+
+	/** One copy at a moment. */
+	struct Sprite {
+		float x, y;  ///< Its centre
+		float size;
+		float opacity;
+	};
+	Sprite getSprite(int index, uint32 milliseconds) const;
+};
+
+/** One holiday theme in one style. Files are in the holiday folder; "" is none. */
 struct HolidayVariant {
 	Common::U32String name;
-	/** In the holiday folder; may be empty */
 	Common::String thumbnail;
+	HolidayColors colors;
+	Common::String background;
+	Common::String frame;
+	Common::String corner;
+	Common::String jingle;
+	Common::String music;
+	Common::Array<HolidayEffect> effects;
 };
 
 struct HolidayTheme {
 	Common::String id;
+	HolidayAnchor from, to;
+	int priority;
 	HolidayVariant secular;
 	HolidayVariant faith;
 };
@@ -60,12 +117,21 @@ public:
 	bool empty() const { return _themes.empty(); }
 	const Common::Array<HolidayTheme> &getThemes() const { return _themes; }
 
+	/** The theme whose dates have a day in them, or null. The highest priority wins. */
+	const HolidayTheme *findTheme(const HolidayDate &date) const;
+
+	/** The app's usual look: what its skin's colors are, and its jingle. */
+	const HolidayVariant &getBasic() const { return _basic; }
+	/** How solid the library's panel is over a theme's background, from 0 to 1 */
+	float getPanelOpacity() const { return _panelOpacity; }
+
 	/** The picture that stands for a style, or "" */
 	Common::String getPreview(HolidayStyle style) const;
 
 private:
 	Common::Array<HolidayTheme> _themes;
-	Common::String _basicThumbnail;
+	HolidayVariant _basic;
+	float _panelOpacity = 1.0f;
 	/** The theme whose pictures stand for the other styles */
 	Common::String _previewTheme;
 };

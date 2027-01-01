@@ -83,7 +83,7 @@ OpenGLGraphicsManager::OpenGLGraphicsManager()
 	  _cursorHotspotX(0), _cursorHotspotY(0), _cursorScaleX(0), _cursorScaleY(0),
 	  _cursorHotspotXScaled(0), _cursorHotspotYScaled(0), _cursorWidthScaled(0), _cursorHeightScaled(0),
 	  _cursorKeyColor(0), _cursorUseKey(true), _cursorPaletteEnabled(false), _shakeOffsetScaled(),
-	  _sidePanelSurface(nullptr), _sidePanelNoteSurface(nullptr), _sidePanelNoteEndTime(0),
+	  _backdropSurface(nullptr), _sidePanelSurface(nullptr), _sidePanelNoteSurface(nullptr), _sidePanelNoteEndTime(0),
 	  _sidePanelPosition(0.0f), _sidePanelSlideFrom(0.0f), _sidePanelSlideTo(0.0f),
 	  _sidePanelSlideStart(0), _sidePanelSliding(false)
 #if !USE_FORCED_GLES
@@ -103,6 +103,7 @@ OpenGLGraphicsManager::OpenGLGraphicsManager()
 	memset(_gamePalette, 0, sizeof(_gamePalette));
 	OpenGLContext.reset();
 	registerSidePanelHost();
+	registerBackdropHost();
 }
 
 OpenGLGraphicsManager::~OpenGLGraphicsManager() {
@@ -113,6 +114,10 @@ OpenGLGraphicsManager::~OpenGLGraphicsManager() {
 	delete _overlay;
 	delete _cursor;
 	delete _cursorMask;
+	delete _backdropSurface;
+	for (Surface *picture : _backdropPictures) {
+		delete picture;
+	}
 	delete _sidePanelSurface;
 	delete _sidePanelNoteSurface;
 #ifdef USE_OSD
@@ -871,6 +876,10 @@ void OpenGLGraphicsManager::updateScreen() {
 		_targetBuffer->enableScissorTest(false);
 		renderSidePanel();
 		_targetBuffer->enableScissorTest(!_overlayVisible || overlayOnGame);
+	}
+
+	if (_overlayVisible && !overlayOnGame && _backdropSurface) {
+		renderBackdrop();
 	}
 
 	// Third step: Draw the overlay if visible.
@@ -1754,6 +1763,14 @@ void OpenGLGraphicsManager::notifyContextCreate(ContextType type,
 		_cursorMask->recreate();
 	}
 
+	if (_backdropSurface) {
+		_backdropSurface->recreate();
+	}
+
+	for (Surface *picture : _backdropPictures) {
+		picture->recreate();
+	}
+
 	if (_sidePanelSurface) {
 		_sidePanelSurface->recreate();
 	}
@@ -1799,6 +1816,14 @@ void OpenGLGraphicsManager::notifyContextDestroy() {
 
 	if (_cursorMask) {
 		_cursorMask->destroy();
+	}
+
+	if (_backdropSurface) {
+		_backdropSurface->destroy();
+	}
+
+	for (Surface *picture : _backdropPictures) {
+		picture->destroy();
 	}
 
 	if (_sidePanelSurface) {
@@ -2068,6 +2093,61 @@ void OpenGLGraphicsManager::recalculateDisplayAreas() {
 
 	// Force a redraw to assure screen is properly redrawn.
 	_forceRedraw = true;
+}
+
+//
+// Backdrop
+//
+
+void OpenGLGraphicsManager::setBackdrop(const Graphics::Surface *background, const Common::Array<const Graphics::Surface *> &pictures) {
+	_backdropSprites.clear();
+	for (Surface *picture : _backdropPictures) {
+		delete picture;
+	}
+	_backdropPictures.clear();
+
+	if (background) {
+		setPanelSurface(_backdropSurface, *background);
+		for (const Graphics::Surface *picture : pictures) {
+			Surface *surface = nullptr;
+			setPanelSurface(surface, *picture);
+			_backdropPictures.push_back(surface);
+		}
+	} else if (_backdropSurface) {
+		delete _backdropSurface;
+		_backdropSurface = nullptr;
+		_forceRedraw = true;
+	}
+}
+
+void OpenGLGraphicsManager::setBackdropSprites(const Common::Array<Graphics::BackdropSprite> &sprites) {
+	if (sprites.empty() && _backdropSprites.empty())
+		return;
+	_backdropSprites = sprites;
+	_forceRedraw = true;
+}
+
+void OpenGLGraphicsManager::renderBackdrop() {
+	// Fill the window, and let what doesn't fit go past its edges
+	const float scale = MAX(_windowWidth / (float)_backdropSurface->getWidth(), _windowHeight / (float)_backdropSurface->getHeight());
+	const float width = _backdropSurface->getWidth() * scale, height = _backdropSurface->getHeight() * scale;
+
+	_backdropSurface->updateGLTexture();
+	_targetBuffer->enableBlend(Framebuffer::kBlendModeOpaque);
+	_pipeline->drawTexture(_backdropSurface->getGLTexture(), (_windowWidth - width) / 2, (_windowHeight - height) / 2, width, height);
+
+	_targetBuffer->enableBlend(Framebuffer::kBlendModeTraditionalTransparency);
+	for (const Graphics::BackdropSprite &sprite : _backdropSprites) {
+		if (sprite.picture >= _backdropPictures.size() || sprite.opacity <= 0.0f)
+			continue;
+		Surface *picture = _backdropPictures[sprite.picture];
+		const float w = sprite.size * _windowHeight;
+		const float h = w * picture->getHeight() / picture->getWidth();
+		picture->updateGLTexture();
+		_pipeline->setColor(1.0f, 1.0f, 1.0f, sprite.opacity);
+		_pipeline->drawTexture(picture->getGLTexture(), sprite.x * _windowWidth - w / 2, sprite.y * _windowHeight - h / 2, w, h);
+	}
+	_pipeline->setColor(1.0f, 1.0f, 1.0f, 1.0f);
 }
 
 //

@@ -33,6 +33,7 @@
 
 #include "gui/gui-manager.h"
 #include "gui/dialog.h"
+#include "gui/holiday_look.h"
 #include "gui/ThemeEngine.h"
 #include "gui/ThemeEval.h"
 #include "gui/Tooltip.h"
@@ -67,6 +68,7 @@ GuiManager::GuiManager() : CommandSender(nullptr), _redrawStatus(kRedrawDisabled
 	_pointerMovedSinceNavigation(false), _selectClicked(false), _handlingKeyRepeat(false),
 	_heldKey(Common::KEYCODE_INVALID) {
 	_theme = nullptr;
+	_holidayLook = nullptr;
 	_useStdCursor = false;
 
 	_system = g_system;
@@ -118,6 +120,7 @@ GuiManager::GuiManager() : CommandSender(nullptr), _redrawStatus(kRedrawDisabled
 }
 
 GuiManager::~GuiManager() {
+	delete _holidayLook;
 	delete _theme;
 	delete _wm;
 }
@@ -448,6 +451,8 @@ bool GuiManager::loadNewTheme(Common::String id, ThemeEngine::GraphicsMode gfx, 
 	//
 	_theme = newTheme;
 	_useStdCursor = !_theme->ownCursor();
+	if (_holidayLook)
+		_holidayLook->dressTheme();
 
 	// If _stateIsSaved is set, we know that a Theme is already initialized,
 	// thus we initialize the new theme properly
@@ -710,6 +715,10 @@ void GuiManager::runLoop() {
 		if (_useStdCursor)
 			setupCursor();
 
+		if (!_holidayLook)
+			_holidayLook = new HolidayLook();
+		_holidayLook->enter();
+
 //		_theme->refresh();
 
 		_redrawStatus = kRedrawFull;
@@ -726,6 +735,7 @@ void GuiManager::runLoop() {
 		// to re-allocate buffers in case of a scaler change.
 
 		activeDialog->handleTickle();
+		_holidayLook->tick();
 
 		if (_useStdCursor)
 			animateCursor();
@@ -842,6 +852,7 @@ void GuiManager::runLoop() {
 	}
 
 	if (didSaveState) {
+		_holidayLook->leave();
 		_theme->disable();
 		restoreState();
 		_useStdCursor = false;
