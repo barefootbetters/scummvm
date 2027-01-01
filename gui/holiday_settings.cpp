@@ -34,6 +34,7 @@ namespace GUI {
 namespace {
 
 const char *const kStyleKey = "holiday_style";
+const char *const kSideArtKey = "holiday_side_art";
 const char *const kBirthdaysKey = "holiday_birthdays";
 /** The ids of the switched-off holidays, separated by commas */
 const char *const kOffKey = "holiday_off";
@@ -147,6 +148,10 @@ void readLook(const Common::JSONValue *object, HolidayVariant &variant) {
 	variant.jingle = readFile(object, "jingle");
 	variant.music = readFile(object, "music");
 	variant.film = readFilm(object);
+	if (const Common::JSONValue *art = readObject(object, "sideArt")) {
+		variant.sideArtLeft = readFile(art, "left");
+		variant.sideArtRight = readFile(art, "right");
+	}
 
 	if (const Common::JSONValue *colors = readObject(object, "colors")) {
 		for (const auto &entry : colors->asObject()) {
@@ -389,6 +394,17 @@ HolidayStyle HolidaySettings::getStyle() {
 
 void HolidaySettings::setStyle(HolidayStyle style) {
 	save(kStyleKey, kStyleValues[style]);
+}
+
+bool HolidaySettings::getSideArt() {
+	// One never set is empty, which parseBool takes for off
+	const Common::String value = ConfMan.get(kSideArtKey, Common::ConfigManager::kApplicationDomain);
+	bool on = true;
+	return value.empty() || !Common::parseBool(value, on) || on;
+}
+
+void HolidaySettings::setSideArt(bool on) {
+	save(kSideArtKey, on ? "true" : "false");
 }
 
 bool HolidaySettings::getBirthdays() {

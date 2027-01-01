@@ -48,6 +48,7 @@ enum {
 	kPreviewHolidaysCmd = 'HPRE',
 	kChooseHolidaysCmd = 'HCHO',
 	kHolidaySwitchCmd = 'HSWI',
+	kSideArtCmd = 'HSID',
 	kBirthdaysCmd = 'HBIR',
 	kFamilyBirthdaysCmd = 'HFAM'
 };
@@ -169,11 +170,14 @@ HolidayDialog::HolidayDialog()
 	_previewButton = new ButtonWidget(this, 0, 0, 1, 1, _("Preview the holidays"), Common::U32String(), kPreviewHolidaysCmd);
 	// I18N: Button that opens a list of holidays to switch on or off
 	_holidaysButton = new ButtonWidget(this, 0, 0, 1, 1, _("Choose holidays"), Common::U32String(), kChooseHolidaysCmd);
+	// I18N: Whether the holiday theme also fills the empty space left and right of a game
+	_sideArt = new CheckboxWidget(this, 0, 0, 1, 1, _("Show beside games"), Common::U32String(), kSideArtCmd);
 	_birthdays = new CheckboxWidget(this, 0, 0, 1, 1, _("Celebrate birthdays"), Common::U32String(), kBirthdaysCmd);
 	// I18N: Button that opens the list of birthdays in the family
 	_familyButton = new ButtonWidget(this, 0, 0, 1, 1, _("Family birthdays"), Common::U32String(), kFamilyBirthdaysCmd);
 
 	_styleGroup->setValue(HolidaySettings::getStyle());
+	_sideArt->setState(HolidaySettings::getSideArt());
 	_birthdays->setState(HolidaySettings::getBirthdays());
 	updateControls();
 }
@@ -223,6 +227,10 @@ void HolidayDialog::reflowLayout() {
 	_holidaysButton->setSize(area.width(), buttonH);
 	y += buttonH + gap;
 
+	_sideArt->setPos(area.left, y + (buttonH - switchHeight()) / 2);
+	_sideArt->setSize(cardW, switchHeight());
+	y += buttonH + gap / 2;
+
 	_birthdays->setPos(area.left, y + (buttonH - switchHeight()) / 2);
 	_birthdays->setSize(cardW, switchHeight());
 	y += buttonH + gap / 2;
@@ -235,6 +243,7 @@ void HolidayDialog::reflowLayout() {
 
 void HolidayDialog::updateControls() {
 	_holidaysButton->setVisible(_styleGroup->getValue() != kHolidayStyleBasic);
+	_sideArt->setVisible(_styleGroup->getValue() != kHolidayStyleBasic);
 	_familyButton->setVisible(_birthdays->getState());
 	g_gui.scheduleTopDialogRedraw();
 }
@@ -249,6 +258,9 @@ void HolidayDialog::handleCommand(CommandSender *sender, uint32 cmd, uint32 data
 		HolidaySettings::setStyle((HolidayStyle)data);
 		g_gui.holidayLook().refresh();
 		updateControls();
+		break;
+	case kSideArtCmd:
+		HolidaySettings::setSideArt(_sideArt->getState());
 		break;
 	case kBirthdaysCmd:
 		HolidaySettings::setBirthdays(_birthdays->getState());

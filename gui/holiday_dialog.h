@@ -63,6 +63,7 @@ private:
 	Common::Array<HolidayStyleWidget *> _styles;
 	ButtonWidget *_previewButton;
 	ButtonWidget *_holidaysButton;
+	CheckboxWidget *_sideArt;
 	CheckboxWidget *_birthdays;
 	ButtonWidget *_familyButton;
 };

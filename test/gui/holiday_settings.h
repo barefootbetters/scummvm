@@ -82,6 +82,17 @@ public:
 		TS_ASSERT_EQUALS(film.getPicture(true, 0, 6000, 3, offset), 2);
 	}
 
+	void test_side_art_files() {
+		GUI::HolidayThemes themes;
+		Common::String error;
+		TS_ASSERT(themes.parse("{\"themes\":[{\"id\":\"a\",\"from\":\"02-01\",\"to\":\"02-29\","
+			"\"secular\":{\"name\":\"A\"},\"faith\":{\"name\":\"A\","
+			"\"sideArt\":{\"left\":\"1.png\",\"right\":\"../2.png\"}}}]}", error));
+		TS_ASSERT_EQUALS(themes.getThemes()[0].faith.sideArtLeft, "1.png");
+		TS_ASSERT_EQUALS(themes.getThemes()[0].faith.sideArtRight, "");
+		TS_ASSERT_EQUALS(themes.getThemes()[0].secular.sideArtLeft, "");
+	}
+
 	void test_bad_themes() {
 		static const char *const bad[] = {
 			"", "nonsense", "[]", "{}", "{\"themes\":[]}", "{\"themes\":[3]}",
@@ -115,6 +126,17 @@ public:
 		}
 		ConfMan.set("holiday_style", "unknown", Common::ConfigManager::kApplicationDomain);
 		TS_ASSERT_EQUALS(GUI::HolidaySettings::getStyle(), GUI::kDefaultHolidayStyle);
+	}
+
+	void test_side_art() {
+		// On until it's switched off
+		TS_ASSERT(GUI::HolidaySettings::getSideArt());
+		GUI::HolidaySettings::setSideArt(false);
+		restart();
+		TS_ASSERT(!GUI::HolidaySettings::getSideArt());
+		GUI::HolidaySettings::setSideArt(true);
+		restart();
+		TS_ASSERT(GUI::HolidaySettings::getSideArt());
 	}
 
 	void test_birthdays() {

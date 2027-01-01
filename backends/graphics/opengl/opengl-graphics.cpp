@@ -63,6 +63,7 @@
 #include "common/text-to-speech.h"
 
 #include "graphics/guided_layout.h"
+#include "graphics/side_art.h"
 
 #if !USE_FORCED_GLES
 #include "backends/graphics/opengl/pipelines/libretro/parser.h"
@@ -83,7 +84,7 @@ OpenGLGraphicsManager::OpenGLGraphicsManager()
 	  _cursorHotspotX(0), _cursorHotspotY(0), _cursorScaleX(0), _cursorScaleY(0),
 	  _cursorHotspotXScaled(0), _cursorHotspotYScaled(0), _cursorWidthScaled(0), _cursorHeightScaled(0),
 	  _cursorKeyColor(0), _cursorUseKey(true), _cursorPaletteEnabled(false), _shakeOffsetScaled(),
-	  _backdropSurface(nullptr), _sidePanelSurface(nullptr), _sidePanelNoteSurface(nullptr), _sidePanelNoteEndTime(0),
+	  _backdropSurface(nullptr), _sideArt{ nullptr, nullptr }, _sidePanelSurface(nullptr), _sidePanelNoteSurface(nullptr), _sidePanelNoteEndTime(0),
 	  _sidePanelPosition(0.0f), _sidePanelSlideFrom(0.0f), _sidePanelSlideTo(0.0f),
 	  _sidePanelSlideStart(0), _sidePanelSliding(false)
 #if !USE_FORCED_GLES
@@ -114,6 +115,9 @@ OpenGLGraphicsManager::~OpenGLGraphicsManager() {
 	delete _overlay;
 	delete _cursor;
 	delete _cursorMask;
+	for (Surface *picture : _sideArt) {
+		delete picture;
+	}
 	delete _backdropSurface;
 	for (Surface *picture : _backdropPictures) {
 		delete picture;
@@ -870,6 +874,19 @@ void OpenGLGraphicsManager::updateScreen() {
 		_libretroPipeline->finishScaling();
 	}
 #endif
+
+	// So do the pictures beside the game. An engine that draws right on the
+	// window may use all of it.
+	if (_sideArt[0] || _sideArt[1]) {
+#if defined(USE_OPENGL_GAME) || defined(USE_OPENGL_SHADERS)
+		if (!_renderer3d || _renderer3d->hasTexture())
+#endif
+		{
+			_targetBuffer->enableScissorTest(false);
+			renderSideArt();
+			_targetBuffer->enableScissorTest(!_overlayVisible || overlayOnGame);
+		}
+	}
 
 	// The side panel goes beside the game, and under the GUI.
 	if (_sidePanelPosition > 0.0f) {
@@ -1771,6 +1788,12 @@ void OpenGLGraphicsManager::notifyContextCreate(ContextType type,
 		picture->recreate();
 	}
 
+	for (Surface *picture : _sideArt) {
+		if (picture) {
+			picture->recreate();
+		}
+	}
+
 	if (_sidePanelSurface) {
 		_sidePanelSurface->recreate();
 	}
@@ -1824,6 +1847,12 @@ void OpenGLGraphicsManager::notifyContextDestroy() {
 
 	for (Surface *picture : _backdropPictures) {
 		picture->destroy();
+	}
+
+	for (Surface *picture : _sideArt) {
+		if (picture) {
+			picture->destroy();
+		}
 	}
 
 	if (_sidePanelSurface) {
@@ -2156,6 +2185,53 @@ void OpenGLGraphicsManager::renderBackdrop() {
 		const GLfloat texcoords[4 * 2] = { whole[0], upper, whole[2], upper, whole[4], lower, whole[6], lower };
 		_pipeline->setColor(1.0f, 1.0f, 1.0f, sprite.opacity);
 		_pipeline->drawTexture(picture->getGLTexture(), coordinates, texcoords);
+	}
+	_pipeline->setColor(1.0f, 1.0f, 1.0f, 1.0f);
+}
+
+void OpenGLGraphicsManager::setSideArt(const Graphics::Surface *left, const Graphics::Surface *right) {
+	const Graphics::Surface *pictures[] = { left, right };
+	for (int i = 0; i < 2; ++i) {
+		if (pictures[i]) {
+			setPanelSurface(_sideArt[i], *pictures[i]);
+		} else if (_sideArt[i]) {
+			delete _sideArt[i];
+			_sideArt[i] = nullptr;
+			_forceRedraw = true;
+		}
+	}
+}
+
+void OpenGLGraphicsManager::renderSideArt() {
+	// It's gone by the time a side panel has come in
+	const float light = 1.0f - _sidePanelPosition;
+	if (light <= 0.0f || _rotationMode != Common::kRotationNormal || getWidth() == 0 || getHeight() == 0)
+		return;
+
+	const int shakeX = _gameScreenShakeXOffset * _gameDrawRect.width() / getWidth();
+	Common::Rect game(_gameDrawRect);
+	game.translate(-shakeX, 0);
+
+	_targetBuffer->enableBlend(Framebuffer::kBlendModeOpaque);
+	_pipeline->setColor(light, light, light, 1.0f);
+	for (int i = 0; i < 2; ++i) {
+		if (!_sideArt[i])
+			continue;
+		const Graphics::SideArtPlace place = Graphics::placeSideArt(_windowWidth, _windowHeight, game, shakeX,
+			_sideArt[i]->getWidth(), _sideArt[i]->getHeight(), i == 1);
+		if (place.screen.isEmpty())
+			continue;
+		_sideArt[i]->updateGLTexture();
+		const Texture &texture = _sideArt[i]->getGLTexture();
+		const GLfloat *whole = texture.getTexCoords();
+		const GLfloat width = whole[2] - whole[0], height = whole[5] - whole[1];
+		const GLfloat left = whole[0] + width * place.left, right = whole[0] + width * place.right;
+		const GLfloat top = whole[1] + height * place.top, bottom = whole[1] + height * place.bottom;
+		const Common::Rect &to = place.screen;
+		const GLfloat coordinates[4 * 2] = { (GLfloat)to.left, (GLfloat)to.top, (GLfloat)to.right, (GLfloat)to.top,
+			(GLfloat)to.left, (GLfloat)to.bottom, (GLfloat)to.right, (GLfloat)to.bottom };
+		const GLfloat texcoords[4 * 2] = { left, top, right, top, left, bottom, right, bottom };
+		_pipeline->drawTexture(texture, coordinates, texcoords);
 	}
 	_pipeline->setColor(1.0f, 1.0f, 1.0f, 1.0f);
 }
