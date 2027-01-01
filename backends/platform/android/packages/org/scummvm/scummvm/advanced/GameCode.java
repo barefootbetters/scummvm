@@ -22,6 +22,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import org.json.JSONObject;
+import org.scummvm.scummvm.PlayUser;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -128,6 +129,7 @@ public final class GameCode {
 		if (email == null || email.isEmpty()) {
 			onClosed.run();
 		} else {
+			PlayUser.remember(activity, email);
 			showPinDialog(activity, email, onClosed);
 		}
 		return true;

@@ -110,6 +110,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeSet;
+import java.util.concurrent.CountDownLatch;
 
 public class ScummVMActivity extends Activity {
 	/* Establish whether the hover events are available */
@@ -1022,6 +1023,32 @@ public class ScummVMActivity extends Activity {
 		@Override
 		protected void accountAction(int action) {
 			AccountLink.act(ScummVMActivity.this, action);
+		}
+
+		@Override
+		protected String playUser() {
+			return PlayUser.name(ScummVMActivity.this);
+		}
+
+		@Override
+		protected void choosePlayUser() {
+			// Called on ScummVM's thread, which waits here until the chooser
+			// closes, as for the game code dialog
+			final CountDownLatch closed = new CountDownLatch(1);
+			runOnUiThread(new Runnable() {
+				public void run() {
+					PlayUser.choose(ScummVMActivity.this, new Runnable() {
+						public void run() {
+							closed.countDown();
+						}
+					});
+				}
+			});
+			try {
+				closed.await();
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
 		}
 
 		@Override
@@ -3280,6 +3307,9 @@ public class ScummVMActivity extends Activity {
 	public void onActivityResult(int requestCode, int resultCode, Intent resultData) {
 		// The game code's account chooser (CL-011) opens the PIN entry
 		if (GameCode.onActivityResult(this, requestCode, resultCode, resultData)) {
+			return;
+		}
+		if (PlayUser.onActivityResult(this, requestCode, resultCode, resultData)) {
 			return;
 		}
 		//noinspection SynchronizeOnNonFinalField

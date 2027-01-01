@@ -70,6 +70,7 @@
 #include "engines/advancedDetector.h"
 
 #include "graphics/cursorman.h"
+#include "graphics/managed_surface.h"
 #include "graphics/surface.h"
 #ifdef USE_CLOUD
 #include "backends/cloud/cloudmanager.h"
@@ -170,6 +171,7 @@ enum {
 	kCheckUpdatesCmd = 'CKUP',
 	kCatalogCmd = 'CTLG',
 	kAccountCmd = 'ACNT',
+	kPlayUserCmd = 'PLUS',
 
 	kListSwitchCmd = 'LIST',
 	kGridSwitchCmd = 'GRID',
@@ -1414,6 +1416,14 @@ private:
 
 	void drawSiteCode();
 
+	// A packaged app: today's date, beside the help button. Placed by
+	// reflowLayout, as themes have no layout for it
+	StaticTextWidget *_dateLabel = nullptr;
+	int _dateShown = 0;
+	uint32 _dateChecked = 0;
+	void updateDate();
+	void placeTopLeft();
+
 #ifdef ANDROID_BACKEND
 	// Opens the catalog, in a build that has one. Placed by reflowLayout, as
 	// themes have no layout for it
@@ -1422,6 +1432,9 @@ private:
 	// as the logo leaves no room beside it
 	ButtonWidget *_accountButton = nullptr;
 	void placeTopButtons(int16 right, int16 y, int16 w, int16 h);
+	// A packaged app: the Google Play user, or a way to pick one. Under the date
+	ButtonWidget *_playUserButton = nullptr;
+	void updatePlayUser();
 	// The games on the home screen, for the catalog to show as owned
 	Common::StringArray _libraryGames;
 #endif
@@ -2140,6 +2153,10 @@ void LauncherGrid::handleCommand(CommandSender *sender, uint32 cmd, uint32 data)
 		account.runModal();
 		break;
 	}
+	case kPlayUserCmd:
+		JNI::choosePlayUser();
+		updatePlayUser();
+		break;
 #endif
 #ifndef ANDROID_BACKEND
 	case kCheckUpdatesCmd:
@@ -2569,12 +2586,17 @@ void LauncherGrid::addGame() {
 	debug(1, "CL-010: Add Game closed; the package list %s", stamp != _availableStamp ? "changed" : "is unchanged");
 	updateListing();
 	_grid->reflowLayout();
+	// Entering one also picks the Google Play user
+	updatePlayUser();
 	g_gui.scheduleTopDialogRedraw();
 }
 #endif
 
 void LauncherGrid::handleTickle() {
 	LauncherDialog::handleTickle();
+	// A TV can stay on this screen past midnight
+	if (_dateLabel && g_system->getMillis() - _dateChecked >= 1000)
+		updateDate();
 	// The QR code's picture is set once the dialog shows, as a button drops
 	// pictures set while it's hidden
 	if (_siteCode && _siteCodeDrawn != _siteCodeSide)
@@ -2645,6 +2667,8 @@ void LauncherGrid::reflowLayout() {
 		_storageLabel->setSize(MAX<int16>(right - x, 1), _gridItemSizeLabel->getHeight());
 	}
 
+	placeTopLeft();
+
 	Widget *help = findWidget(Common::String(_title + ".HelpButton").c_str());
 #ifdef ANDROID_BACKEND
 	// On the help button's row, at the library's right edge, or beside the QR
@@ -2698,7 +2722,79 @@ void LauncherGrid::reflowLayout() {
 #endif
 }
 
+// Today's date as a packaged app's home screen shows it: "31 December 2026"
+static Common::U32String launcherDate(const TimeDate &now) {
+	const Common::U32String months[] = {
+		_("January"), _("February"), _("March"), _("April"), _("May"), _("June"),
+		_("July"), _("August"), _("September"), _("October"), _("November"), _("December")
+	};
+	// I18N: Today's date. %d is the day, %S the month's name, and the last %d the year
+	return Common::U32String::format(_("%d %S %d"), now.tm_mday, months[now.tm_mon % 12].c_str(), now.tm_year + 1900);
+}
+
+void LauncherGrid::updateDate() {
+	_dateChecked = g_system->getMillis();
+	TimeDate now;
+	g_system->getTimeAndDate(now, true);
+	const int day = now.tm_year * 10000 + now.tm_mon * 100 + now.tm_mday;
+	if (!_dateLabel || day == _dateShown)
+		return;
+	_dateShown = day;
+	_dateLabel->setLabel(launcherDate(now));
+}
+
+// The logo's left edge as it's seen: its picture can have a clear margin
+static int16 logoLeft(const Widget *logo) {
+	const Common::SharedPtr<Graphics::ManagedSurface> picture = g_gui.theme()->getImageSurface(ThemeEngine::kImageLogo);
+	if (!picture || !picture->getPixels())
+		return logo->getRelX();
+	const int16 left = logo->getRelX() + (logo->getWidth() - picture->w) / 2;
+	for (int x = 0; x < picture->w; ++x) {
+		for (int y = 0; y < picture->h; ++y) {
+			byte a, r, g, b;
+			picture->format.colorToARGB(picture->getPixel(x, y), a, r, g, b);
+			if (a)
+				return left + x;
+		}
+	}
+	return left;
+}
+
+void LauncherGrid::placeTopLeft() {
+	const Widget *help = findWidget(Common::String(_title + ".HelpButton").c_str());
+	if (!_dateLabel || !help)
+		return;
+	// Left of the logo, or of the middle without one
+	const Widget *logo = findWidget(Common::String(_title + ".Logo").c_str());
+	const int16 h = help->getHeight();
+	const int16 gap = h / 4;
+	const int16 right = (logo ? logoLeft(logo) : _w / 2) - gap;
+	const int16 dateX = help->getRelX() + help->getWidth() + 2 * gap;
+	_dateLabel->setPos(dateX, help->getRelY());
+	_dateLabel->setSize(MAX<int16>(right - dateX, 1), h);
 #ifdef ANDROID_BACKEND
+	if (_playUserButton) {
+		const int16 x = help->getRelX();
+		const int16 w = g_gui.getStringWidth(_playUserButton->getLabel()) + 2 * h;
+		_playUserButton->setPos(x, help->getRelY() + h + gap);
+		_playUserButton->setSize(CLIP<int16>(right - x, 1, w), h);
+	}
+#endif
+}
+
+#ifdef ANDROID_BACKEND
+void LauncherGrid::updatePlayUser() {
+	if (!_playUserButton)
+		return;
+	const Common::String name = JNI::playUser();
+	// I18N: Button that picks which Google account the home screen shows
+	_playUserButton->setLabel(name.empty() ? _("Choose Google Play User")
+		// I18N: The Google Play user. %s is their email address
+		: Common::U32String::format(_("Google Play: %s"), name.c_str()));
+	placeTopLeft();
+	g_gui.scheduleTopDialogRedraw();
+}
+
 void LauncherGrid::placeTopButtons(int16 right, int16 y, int16 w, int16 h) {
 	for (ButtonWidget *button : { _catalogButton, _accountButton }) {
 		if (!button)
@@ -2862,7 +2958,18 @@ void LauncherGrid::build() {
 		_siteCode = new PicButtonWidget(this, 0, 0, 1, 1, Common::U32String::format(_("Scan with a phone, or click to open %s"), shown.c_str()), kOpenSiteCmd);
 		_siteCode->setButtonDisplay(false);
 	}
+	_dateLabel = nullptr;
+	_dateShown = 0;
+	if (!packagedAppName().empty()) {
+		_dateLabel = new StaticTextWidget(this, 0, 0, 1, 1, Common::U32String(), Graphics::kTextAlignLeft);
+		updateDate();
+	}
 #ifdef ANDROID_BACKEND
+	_playUserButton = nullptr;
+	if (!packagedAppName().empty()) {
+		_playUserButton = new ButtonWidget(this, 0, 0, 1, 1, Common::U32String(), _("Choose which Google Play user is shown here"), kPlayUserCmd);
+		updatePlayUser();
+	}
 	_accountButton = nullptr;
 	if (AccountDialog::isOffered())
 		// I18N: Button that opens the screen that links this TV to an account
