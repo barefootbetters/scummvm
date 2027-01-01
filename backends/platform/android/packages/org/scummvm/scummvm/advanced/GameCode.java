@@ -394,7 +394,7 @@ public final class GameCode {
 		return games;
 	}
 
-	private static final class Reply {
+	static final class Reply {
 		final int status;
 		final String body;
 
@@ -405,7 +405,7 @@ public final class GameCode {
 	}
 
 	/** A JSON POST to the game server. */
-	private static Reply post(String path, String json) throws Exception {
+	static Reply post(String path, String json) throws Exception {
 		HttpsURLConnection c = (HttpsURLConnection) new URL("https://" + HOST + path).openConnection();
 		try {
 			c.setRequestMethod("POST");
@@ -542,7 +542,7 @@ public final class GameCode {
 	}
 
 	/** The key in the stored manifest URL, or null. */
-	private static String storedKey(Context context) {
+	static String storedKey(Context context) {
 		String url = Packages.prefs(context).getString(Packages.PREF_MANIFEST_URL, null);
 		return url != null && url.startsWith(MANIFEST_PREFIX)
 			? normalize(url.substring(MANIFEST_PREFIX.length())) : null;

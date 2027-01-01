@@ -93,6 +93,8 @@
 
 #include "graphics/cursorman.h"
 
+#include "gui/share_idea.h"
+
 const char *android_log_tag = "ScummVM";
 
 // This replaces the bionic libc assert functions with something that
@@ -354,6 +356,16 @@ static void registerPackagedDefaults() {
 //         Upon calling launcherDialog() the transient domain configuration options are cleared!
 //       According to comments in main.cpp:
 //         "Those that affect the graphics mode and the others (like bootparam etc.) should not blindly be passed to the first game launched from the launcher."
+/** Hands ideas shared from a game's menu to the app, on a device with a game code (CL-015). */
+class AndroidIdeaKeeper final : public GUI::IdeaKeeper {
+public:
+	bool isReady() const override { return JNI::hasGameCode(); }
+
+	bool keep(const Common::String &json, const byte *png, uint32 size) override {
+		return JNI::keepIdea(json, png, size);
+	}
+};
+
 void OSystem_Android::initBackend() {
 	ENTER();
 
@@ -531,6 +543,8 @@ void OSystem_Android::initBackend() {
 
 	if (JNI::isTV())
 		_printingManager = createAndroidTVPrintingManager();
+
+	GUI::setIdeaKeeper(new AndroidIdeaKeeper());
 
 	BaseBackend::initBackend();
 }

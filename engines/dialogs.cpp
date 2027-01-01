@@ -40,6 +40,7 @@
 #include "gui/widgets/scrollcontainer.h"
 
 #include "gui/guided_play.h"
+#include "gui/share_idea.h"
 
 #include "graphics/font.h"
 
@@ -101,6 +102,10 @@ MainMenuDialog::MainMenuDialog(Engine *engine)
 	new GUI::ButtonWidget(this, "GlobalMenu.Load", _("~L~oad"), Common::U32String(), kLoadCmd);
 	new GUI::ButtonWidget(this, "GlobalMenu.Save", _("~S~ave"), Common::U32String(), kSaveCmd);
 
+	// Only on a device set up to share ideas, and in a theme with a place for it
+	if (GUI::canShareIdea() && g_gui.xmlEval()->getWidgetData("GlobalMenu.ShareIdea", x, y, w, h))
+		new GUI::ButtonWidget(this, "GlobalMenu.ShareIdea", _("Share an Idea"), Common::U32String(), kShareIdeaCmd);
+
 	new GUI::ButtonWidget(this, "GlobalMenu.Options", _("~O~ptions"), Common::U32String(), kOptionsCmd);
 
 	// The help button is disabled by default.
@@ -148,6 +153,12 @@ void MainMenuDialog::handleCommand(GUI::CommandSender *sender, uint32 cmd, uint3
 		GUI::GuidedPlay::requestBrowse();
 		close();
 		break;
+	case kShareIdeaCmd: {
+		GUI::ShareIdeaDialog dialog(_gamePointer);
+		if (dialog.runModal())
+			close();
+		break;
+	}
 	case kLoadCmd:
 		load();
 		break;
@@ -192,6 +203,11 @@ void MainMenuDialog::handleCommand(GUI::CommandSender *sender, uint32 cmd, uint3
 	default:
 		GUI::Dialog::handleCommand(sender, cmd, data);
 	}
+}
+
+void MainMenuDialog::open() {
+	_gamePointer = GUI::ShareIdeaDialog::findPointer();
+	Dialog::open();
 }
 
 void MainMenuDialog::reflowLayout() {
