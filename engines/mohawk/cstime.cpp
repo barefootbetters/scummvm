@@ -226,7 +226,10 @@ void MohawkEngine_CSTime::update() {
 
 			// TODO: This is always run, even if not in-game.
 			//pauseCurrentNIS();
-			//stopSound();
+			// The sound the queue waits for ends (0x42e5e4 in the Windows
+			// TIME32.EXE).
+			if (_playingSound)
+				_sound->stopSound(_events.front().param2);
 			// FIXME: There's some more stuff here.
 			break;
 
@@ -570,6 +573,23 @@ void MohawkEngine_CSTime::eventIdle() {
 			}
 			break;
 
+		case kCSTimeEventCharPlayNISAndHold:
+			// This is like kCSTimeEventCharPlayNIS, but the NIS's last frame
+			// stays until the character's next NIS or the end of the scene
+			// (0x42d21c in the Windows TIME32.EXE).
+			if (_NISRunning) {
+				if (_case->getCurrScene()->getChar(event.param1)->NISIsDone()) {
+					_NISRunning = false;
+					_events.pop_front();
+					processEvent = false;
+				} else {
+					done = true;
+				}
+			} else {
+				advanceQueue = false;
+			}
+			break;
+
 		case kCSTimeEventNewScene:
 			if (_processingEvent) {
 				processEvent = false;
@@ -641,11 +661,28 @@ void MohawkEngine_CSTime::eventIdle() {
 			break;
 
 		case kCSTimeEventPlaySound:
+		case kCSTimeEventSpeech:
 			// The queue waits until the sound ends (0x42d21c in the Windows
 			// TIME32.EXE).
 			if (_playingSound) {
 				if (!_sound->isPlaying(event.param2)) {
 					_playingSound = false;
+					_events.pop_front();
+					processEvent = false;
+				} else {
+					done = true;
+				}
+			} else {
+				advanceQueue = false;
+			}
+			break;
+
+		case kCSTimeEventWaitForClick:
+			// The queue waits until mouseClicked() is called (0x42d21c in the
+			// Windows TIME32.EXE).
+			if (_waiting) {
+				if (_clicked) {
+					_waiting = false;
 					_events.pop_front();
 					processEvent = false;
 				} else {
@@ -714,7 +751,8 @@ void MohawkEngine_CSTime::resetTimeout() {
 }
 
 void MohawkEngine_CSTime::mouseClicked() {
-	// TODO
+	// 0x42e208 in the Windows TIME32.EXE. This ends kCSTimeEventWaitForClick.
+	_clicked = true;
 }
 
 bool MohawkEngine_CSTime::NISIsRunning() {
@@ -729,6 +767,7 @@ void MohawkEngine_CSTime::reset() {
 	_processingNIS55 = false;
 	_playingSound = false;
 	_waiting = false;
+	_clicked = false;
 	_waitEnd = 0;
 	_lastTimeout = 0xffffffff;
 	_processingEvent = false;
@@ -748,6 +787,7 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 		break;
 
 	case kCSTimeEventCharPlayNIS:
+	case kCSTimeEventCharPlayNISAndHold:
 		_case->getCurrScene()->getChar(event.param1)->playNIS(event.param2);
 		_NISRunning = true;
 		break;
@@ -806,6 +846,11 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 		newEvent.type = kCSTimeEventUnknown69;
 		insertEventAtFront(newEvent);
 		}
+		break;
+
+	case kCSTimeEventSetCaseVariable:
+		// param2 is the variable, and param1 its value.
+		_caseVariable[event.param2] = event.param1;
 		break;
 
 	case kCSTimeEventDropItemInInventory:
@@ -891,10 +936,34 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 		_case->getCurrScene()->getChar(event.param1)->removeChr();
 		break;
 
+	case kCSTimeEventCharDisableAmbients:
+		_case->getCurrScene()->getChar(event.param1)->disableAmbients();
+		break;
+
+	case kCSTimeEventUpdateConversation:
+		// What was said or done may have changed which questions there are.
+		// While an item just received is on show, the inventory display draws
+		// them once it's done.
+		_case->getCurrConversation()->selectItemsToDisplay();
+		if (_interface->getInventoryDisplay()->getState() != 4)
+			_case->getCurrConversation()->display();
+		break;
+
 	case kCSTimeEventWait:
 		// param2 is in milliseconds. eventIdle() holds the queue until then.
 		_waitEnd = _system->getMillis() + (int16)event.param2;
 		_waiting = true;
+		break;
+
+	case kCSTimeEventSpeech:
+		// A line from someone who isn't in the scene. param2 is both its text
+		// and its sound.
+		_interface->drawTextIdToBubble(event.param2);
+		_sound->playSound(event.param2);
+		_playingSound = true;
+
+		insertEventAtFront(CSTimeEvent(kCSTimeEventUpdateBubble, 0xffff, 0xffff));
+		insertEventAtFront(CSTimeEvent(kCSTimeEventUnknown69, 0xffff, 0xffff));
 		break;
 
 	case kCSTimeEventCharSetState:
@@ -905,13 +974,50 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 		_case->getCurrScene()->getChar(event.param1)->setupRestPos();
 		break;
 
+	case kCSTimeEventCharStopAmbients:
+		_case->getCurrScene()->getChar(event.param1)->stopAmbients(true);
+		break;
+
+	case kCSTimeEventCharRestartAmbients:
+		_case->getCurrScene()->getChar(event.param1)->restartAmbients();
+		break;
+
 	case kCSTimeEventStopEnvironmentSound:
 		warning("ignoring stop environment sound");
 		// FIXME
 		break;
 
+	case kCSTimeEventWaitForClick:
+		// eventIdle() holds the queue until the click.
+		_clicked = false;
+		_waiting = true;
+		break;
+
+	case kCSTimeEventStartMusic:
+		warning("ignoring start music");
+		// FIXME
+		break;
+
+	case kCSTimeEventStopMusic:
+		warning("ignoring stop music");
+		// FIXME
+		break;
+
 	case kCSTimeEventSetMusic:
 		warning("ignoring set music");
+		// FIXME
+		break;
+
+	case kCSTimeEventSymbolsTalk:
+	case kCSTimeEventSymbolsOfferItem:
+		// Case 16's Shoshoni are talked to in symbols.
+		warning("ignoring symbols");
+		// FIXME
+		break;
+
+	case kCSTimeEventShowSailingPuzzle:
+		// Case 11's sea voyage.
+		warning("ignoring sailing puzzle");
 		// FIXME
 		break;
 
@@ -933,6 +1039,10 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 	case kCSTimeEventCharSomeNIS55:
 		_processingNIS55 = true;
 		_case->getCurrScene()->getChar(event.param1)->playNIS(event.param2);
+		break;
+
+	case kCSTimeEventShowTextLine:
+		_interface->showTextLine(event.param2 != 0);
 		break;
 
 	case kCSTimeEventUpdateBubble:

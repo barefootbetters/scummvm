@@ -678,6 +678,14 @@ void CSTimeInterface::displayTextLine(Common::String text) {
 	_rolloverText = text;
 }
 
+void CSTimeInterface::showTextLine(bool show) {
+	// The text may still change while the line is hidden (the original's flag
+	// at +0x5e of the interface, which its draw proc reads at 0x432aec in the
+	// Windows TIME32.EXE).
+	// The view doesn't draw a feature that has no draw proc.
+	_rolloverTextFeature->_drawProc = show ? (Module::FeatureProc)&CSTimeModule::rolloverTextDrawProc : nullptr;
+}
+
 static void blackOutPalette(uint start, uint end) {
 	byte black[256 * 3];
 	memset(black, 0, sizeof(black));
@@ -1602,7 +1610,7 @@ void CSTimeInventoryDisplay::mouseUp(Common::Point &pos) {
 			continue;
 		if (!_itemRect[i].contains(pos))
 			continue;
-		// TODO: instead, stupid hack for case 11, scene 3, inv obj 1 (kCSTimeEventUnknown39, 0xffff, 0xffff)
+		// TODO: instead, stupid hack for case 11, scene 3, inv obj 1 (kCSTimeEventShowSailingPuzzle, 0xffff, 0xffff)
 		// TODO: instead, stupid hack for case 18, scene not 3, inv obj 4 (kCSTimeEventCondition, 1, 29)
 		CSTimeEvent event;
 		event.param1 = _vm->getCase()->getCurrScene()->getHelperId();

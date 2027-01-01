@@ -68,18 +68,18 @@ enum {
 	kCSTimeEventUnknown25 = 25,
 	kCSTimeEventUnknown26 = 26,
 	kCSTimeEventRemoveChar = 27,
-	kCSTimeEventUnknown28 = 28,
-	kCSTimeEventUnknown29 = 29,
-	kCSTimeEventUnknown30 = 30,
+	kCSTimeEventSymbolsTalk = 28,
+	kCSTimeEventSymbolsOfferItem = 29,
+	kCSTimeEventUpdateConversation = 30,
 	kCSTimeEventUnknown31 = 31,
-	kCSTimeEventCharSomeNIS32 = 32,
+	kCSTimeEventCharPlayNISAndHold = 32,
 	kCSTimeEventCharResetNIS = 33,
 	kCSTimeEventSetInsertBeforeChar = 34,
 	kCSTimeEventCharPauseAmbients = 35,
 	kCSTimeEventCharUnauseAmbients = 36,
 	kCSTimeEventCharDisableAmbients = 37,
 	kCSTimeEventStopAmbientAnims = 38,
-	kCSTimeEventUnknown39 = 39,
+	kCSTimeEventShowSailingPuzzle = 39,
 	kCSTimeEventWait = 40,
 	kCSTimeEventSpeech = 41,
 	kCSTimeEventCharSetState = 42,
@@ -96,7 +96,7 @@ enum {
 	kCSTimeEventSetInsertBefore = 53,
 	kCSTimeEventSetEnvironmentSound = 54,
 	kCSTimeEventCharSomeNIS55 = 55,
-	kCSTimeEventUnknown56 = 56,
+	kCSTimeEventShowTextLine = 56,
 	kCSTimeEventUpdateBubble = 57,
 	kCSTimeEventCharSurfAndFlap = 58,
 	kCSTimeEventInitScene = 59,
@@ -210,6 +210,7 @@ private:
 	bool _playingSound;
 	bool _NISRunning;
 	bool _waiting;
+	bool _clicked;
 	uint32 _waitEnd;
 	uint32 _lastTimeout;
 	void reset();

@@ -99,7 +99,7 @@ private:
 	void enter(uint size, uint caseSize);
 	void leave();
 	uint16 getCaseBaseId() const;
-	uint16 getBriefingCase() const;
+	Common::String getBriefingMovie() const;
 	void setPalette(uint16 id);
 	void playFeature(uint16 id, uint32 flags);
 	void playAgentLine();

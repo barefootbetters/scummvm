@@ -55,6 +55,8 @@ public:
 	void setupAmbientAnims(bool onetime);
 	void idleAmbients();
 	void stopAmbients(bool restpos);
+	void disableAmbients();
+	void restartAmbients();
 	void setupRestPos();
 	void removeChr();
 	uint16 getChrBaseId();
@@ -89,7 +91,7 @@ protected:
 	uint _nextCue;
 	uint32 _lastTime1, _lastTime2, _lastTime3;
 
-	bool _resting;
+	bool _ambientsAllowed;
 	byte _waveStatus;
 	byte _surfingState;
 
