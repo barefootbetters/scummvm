@@ -121,6 +121,7 @@ struct HolidayVariant {
 	Common::String music;
 	Common::Array<HolidayEffect> effects;
 	HolidayFilm film;
+	Common::String sideArtLeft, sideArtRight; ///< Beside a game that leaves room
 };
 
 /**
@@ -177,6 +178,10 @@ namespace HolidaySettings {
 
 HolidayStyle getStyle();
 void setStyle(HolidayStyle style);
+
+/** Whether the theme also shows in the empty space beside a game. */
+bool getSideArt();
+void setSideArt(bool on);
 
 bool getBirthdays();
 void setBirthdays(bool on);

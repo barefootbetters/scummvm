@@ -62,6 +62,7 @@ private:
 	RadiobuttonGroup *_styleGroup;
 	Common::Array<HolidayStyleWidget *> _styles;
 	ButtonWidget *_holidaysButton;
+	CheckboxWidget *_sideArt;
 	CheckboxWidget *_birthdays;
 	ButtonWidget *_familyButton;
 };

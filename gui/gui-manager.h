@@ -110,7 +110,7 @@ public:
 	void scheduleTopDialogRedraw();
 	void scheduleFullRedraw();
 
-	HolidayLook &holidayLook() { return *_holidayLook; }
+	HolidayLook &holidayLook();
 
 	bool isActive() const	{ return ! _dialogStack.empty(); }
 
@@ -259,7 +259,7 @@ protected:
 	bool _handlingKeyRepeat;
 	Common::KeyCode _heldKey;
 
-	HolidayLook *_holidayLook; ///< Made when the GUI first shows
+	HolidayLook *_holidayLook; ///< Made when it is first needed
 
 	// Each UI sound's file, read once; empty when it isn't there
 	Common::Array<byte> _uiSoundData[kUiSoundCount];

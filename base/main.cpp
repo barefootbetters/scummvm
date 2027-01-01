@@ -55,6 +55,7 @@
 
 #include "gui/gui-manager.h"
 #include "gui/guided_play.h"
+#include "gui/holiday_look.h"
 #include "gui/error.h"
 #include "gui/message.h"
 
@@ -327,10 +328,13 @@ static Common::Error runGame(const Plugin *enginePlugin, OSystem &system, const 
 
 	// Offer the side panel, if there is a guide for this game
 	GUI::GuidedPlay::startGame();
+	// And the holiday's pictures in the space beside it
+	g_gui.holidayLook().startGame();
 
 	// Run the engine
 	Common::Error result = engine->run();
 
+	g_gui.holidayLook().endGame();
 	GUI::GuidedPlay::endGame();
 
 	// Make sure we do not return to the launcher if this is not possible.

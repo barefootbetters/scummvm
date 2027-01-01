@@ -41,6 +41,8 @@ struct BackdropSprite {
  * A graphics backend that can show a picture behind the GUI, wherever the
  * GUI's overlay is see-through, with small pictures that move over it. They
  * move without the GUI having to draw anything again.
+ *
+ * It can also show still pictures in the empty space beside a running game.
  */
 class BackdropHost {
 public:
@@ -56,6 +58,14 @@ public:
 	virtual void setBackdrop(const Surface *background, const Common::Array<const Surface *> &pictures) = 0;
 
 	virtual void setBackdropSprites(const Common::Array<BackdropSprite> &sprites) = 0;
+
+	/**
+	 * Show pictures to the left and the right of the game, where there is
+	 * room, until they are set to null. Either can be left out. They are never
+	 * over the game's picture, and give way to a side panel. The backend
+	 * copies them. @see placeSideArt
+	 */
+	virtual void setSideArt(const Surface *left, const Surface *right) = 0;
 
 protected:
 	void registerBackdropHost() { _current = this; }

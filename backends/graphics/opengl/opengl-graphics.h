@@ -147,6 +147,7 @@ public:
 	// BackdropHost interface
 	void setBackdrop(const Graphics::Surface *background, const Common::Array<const Graphics::Surface *> &pictures) override;
 	void setBackdropSprites(const Common::Array<Graphics::BackdropSprite> &sprites) override;
+	void setSideArt(const Graphics::Surface *left, const Graphics::Surface *right) override;
 
 	// SidePanelHost interface
 	Common::Rect getSidePanelRect() const override;
@@ -390,11 +391,14 @@ protected:
 	bool isGameFiltered() const;
 
 	void renderBackdrop();
+	void renderSideArt();
 
 	/** The picture behind the GUI, or nullptr without one. */
 	Surface *_backdropSurface;
 	Common::Array<Surface *> _backdropPictures;
 	Common::Array<Graphics::BackdropSprite> _backdropSprites;
+	/** What is left and right of the game, or nullptr. */
+	Surface *_sideArt[2];
 
 	void renderSidePanel();
 	void renderSidePanelNote();

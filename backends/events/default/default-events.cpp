@@ -35,6 +35,7 @@
 #include "engines/engine.h"
 #include "gui/debugger.h"
 #include "gui/guided_play.h"
+#include "gui/holiday_look.h"
 #include "gui/message.h"
 
 DefaultEventManager::DefaultEventManager(Common::EventSource *boss) :
@@ -89,6 +90,7 @@ bool DefaultEventManager::pollEvent(Common::Event &event) {
 
 	// The side panel, in a game that has one. It may run a loop of its own.
 	GUI::GuidedPlay::poll();
+	GUI::HolidayLook::pollGame();
 
 	if (_eventQueue.empty()) {
 		return false;
