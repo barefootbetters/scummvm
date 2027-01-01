@@ -1416,13 +1416,12 @@ private:
 
 	void drawSiteCode();
 
-	// A packaged app: today's date, beside the help button. Placed by
+	// A packaged app: today's date, small in the bottom right corner. Placed by
 	// reflowLayout, as themes have no layout for it
 	StaticTextWidget *_dateLabel = nullptr;
 	int _dateShown = 0;
 	uint32 _dateChecked = 0;
 	void updateDate();
-	void placeTopLeft();
 
 #ifdef ANDROID_BACKEND
 	// Opens the catalog, in a build that has one. Placed by reflowLayout, as
@@ -1432,8 +1431,9 @@ private:
 	// as the logo leaves no room beside it
 	ButtonWidget *_accountButton = nullptr;
 	void placeTopButtons(int16 right, int16 y, int16 w, int16 h);
-	// A packaged app: the Google Play user, or a way to pick one. Under the date
+	// A packaged app: the Google Play user, or a way to pick one. Under the help button
 	ButtonWidget *_playUserButton = nullptr;
+	void placePlayUser();
 	void updatePlayUser();
 	// The games on the home screen, for the catalog to show as owned
 	Common::StringArray _libraryGames;
@@ -2667,10 +2667,20 @@ void LauncherGrid::reflowLayout() {
 		_storageLabel->setSize(MAX<int16>(right - x, 1), _gridItemSizeLabel->getHeight());
 	}
 
-	placeTopLeft();
+	if (_dateLabel) {
+		// Under the storage line, down to the bottom of the list and grid buttons
+		const int16 h = g_gui.getFontHeight(ThemeEngine::kFontStyleTooltip) + 2;
+		const Widget *grid = findWidget(Common::String(_title + ".GridSwitch").c_str());
+		const int16 numberBottom = _gridItemSizeLabel->getRelY() + _gridItemSizeLabel->getHeight();
+		const int16 bottom = MIN<int16>(MAX<int16>(numberBottom + h, grid ? grid->getRelY() + grid->getHeight() : 0), _h);
+		const int16 x = _gridItemSizeLabel->getRelX() + _gridItemSizeLabel->getWidth();
+		_dateLabel->setPos(x, bottom - h);
+		_dateLabel->setSize(MAX<int16>(right - x, 1), h);
+	}
 
 	Widget *help = findWidget(Common::String(_title + ".HelpButton").c_str());
 #ifdef ANDROID_BACKEND
+	placePlayUser();
 	// On the help button's row, at the library's right edge, or beside the QR
 	// code when there is one (below)
 	const int16 buttonW = g_gui.xmlEval()->getVar("Globals.Button.Width", 0);
@@ -2743,6 +2753,7 @@ void LauncherGrid::updateDate() {
 	_dateLabel->setLabel(launcherDate(now));
 }
 
+#ifdef ANDROID_BACKEND
 // The logo's left edge as it's seen: its picture can have a clear margin
 static int16 logoLeft(const Widget *logo) {
 	const Common::SharedPtr<Graphics::ManagedSurface> picture = g_gui.theme()->getImageSurface(ThemeEngine::kImageLogo);
@@ -2760,29 +2771,21 @@ static int16 logoLeft(const Widget *logo) {
 	return left;
 }
 
-void LauncherGrid::placeTopLeft() {
+void LauncherGrid::placePlayUser() {
 	const Widget *help = findWidget(Common::String(_title + ".HelpButton").c_str());
-	if (!_dateLabel || !help)
+	if (!_playUserButton || !help)
 		return;
 	// Left of the logo, or of the middle without one
 	const Widget *logo = findWidget(Common::String(_title + ".Logo").c_str());
 	const int16 h = help->getHeight();
 	const int16 gap = h / 4;
 	const int16 right = (logo ? logoLeft(logo) : _w / 2) - gap;
-	const int16 dateX = help->getRelX() + help->getWidth() + 2 * gap;
-	_dateLabel->setPos(dateX, help->getRelY());
-	_dateLabel->setSize(MAX<int16>(right - dateX, 1), h);
-#ifdef ANDROID_BACKEND
-	if (_playUserButton) {
-		const int16 x = help->getRelX();
-		const int16 w = g_gui.getStringWidth(_playUserButton->getLabel()) + 2 * h;
-		_playUserButton->setPos(x, help->getRelY() + h + gap);
-		_playUserButton->setSize(CLIP<int16>(right - x, 1, w), h);
-	}
-#endif
+	const int16 x = help->getRelX();
+	const int16 w = g_gui.getStringWidth(_playUserButton->getLabel()) + 2 * h;
+	_playUserButton->setPos(x, help->getRelY() + h + gap);
+	_playUserButton->setSize(CLIP<int16>(right - x, 1, w), h);
 }
 
-#ifdef ANDROID_BACKEND
 void LauncherGrid::updatePlayUser() {
 	if (!_playUserButton)
 		return;
@@ -2791,7 +2794,7 @@ void LauncherGrid::updatePlayUser() {
 	_playUserButton->setLabel(name.empty() ? _("Choose Google Play User")
 		// I18N: The Google Play user. %s is their email address
 		: Common::U32String::format(_("Google Play: %s"), name.c_str()));
-	placeTopLeft();
+	placePlayUser();
 	g_gui.scheduleTopDialogRedraw();
 }
 
@@ -2961,7 +2964,7 @@ void LauncherGrid::build() {
 	_dateLabel = nullptr;
 	_dateShown = 0;
 	if (!packagedAppName().empty()) {
-		_dateLabel = new StaticTextWidget(this, 0, 0, 1, 1, Common::U32String(), Graphics::kTextAlignLeft);
+		_dateLabel = new StaticTextWidget(this, 0, 0, 1, 1, Common::U32String(), Graphics::kTextAlignRight, Common::U32String(), ThemeEngine::kFontStyleTooltip);
 		updateDate();
 	}
 #ifdef ANDROID_BACKEND
