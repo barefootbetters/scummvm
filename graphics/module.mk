@@ -60,6 +60,7 @@ MODULE_OBJS := \
 	scalerplugin.o \
 	scaler/downscaler.o \
 	scaler/thumbnail_intern.o \
+	side_art.o \
 	side_panel.o \
 	screen.o \
 	scaler/normal.o \

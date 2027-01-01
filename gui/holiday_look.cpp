@@ -62,6 +62,12 @@ const int kDuckedMusicVolume = kMusicVolume / 5;
 const int kMusicFadeTime = 1200;
 const int kMusicDuckTime = 300;
 
+/**
+ * How much of their light the pictures beside a game keep, however bright
+ * they are, so that the eye stays on the game.
+ */
+const float kSideArtLight = 0.55f;
+
 /** Blend a color into a pixel that may be see-through itself. */
 uint32 blendPixel(const Graphics::PixelFormat &format, uint32 pixel, const HolidayColor &color, uint alpha) {
 	uint8 a, r, g, b;
@@ -253,10 +259,12 @@ bool loadHolidayThemes(HolidayThemes &themes) {
 	return false;
 }
 
+HolidayLook *HolidayLook::_besideGame = nullptr;
+
 HolidayLook::HolidayLook()
 	: _entered(false), _host(nullptr), _libraryShown(false), _bandTop(0), _bandBottom(1),
 	  _filmLeft(0), _filmRight(0), _filmSize(0),
-	  _lastCheck(0), _lastSprites(0), _spritesStart(0), _lastMusic(0),
+	  _lastCheck(0), _lastSprites(0), _spritesStart(0), _lastMusic(0), _sideArtHost(nullptr),
 	  _arrived(false), _newDay(false), _day(0), _lastTick(0), _birthdayJingleDay(0), _jinglePlayed(false), _music(nullptr) {
 	_offered = loadHolidayThemes(_themes);
 	// Without the file's text, as the log must not have names in it
@@ -265,6 +273,7 @@ HolidayLook::HolidayLook()
 }
 
 HolidayLook::~HolidayLook() {
+	endGame();
 	clearBackdrop();
 	g_system->getMixer()->stopHandle(_musicHandle);
 	delete _music;
@@ -627,6 +636,63 @@ void HolidayLook::drawTileFrame(Graphics::ManagedSurface &surface, const Common:
 	draw(2, 0, right, card.top, card);
 	draw(0, 2, card.left, bottom, card);
 	draw(2, 2, right, bottom, card);
+}
+
+// Beside a game
+
+void HolidayLook::startGame() {
+	endGame();
+	if (!_offered || !Graphics::BackdropHost::current() || !HolidaySettings::getSideArt())
+		return;
+	Common::String key;
+	const HolidayVariant *variant = pickVariant(key);
+	if (!variant)
+		return;
+
+	const Common::String names[] = { variant->sideArtLeft, variant->sideArtRight };
+	for (int i = 0; i < 2; ++i) {
+		_sideArt[i] = loadPicture(names[i]);
+		if (!_sideArt[i])
+			continue;
+		Graphics::Surface &picture = *_sideArt[i];
+		for (int y = 0; y < picture.h; ++y) {
+			uint32 *pixel = (uint32 *)picture.getBasePtr(0, y);
+			for (int x = 0; x < picture.w; ++x, ++pixel) {
+				uint8 a, r, g, b;
+				picture.format.colorToARGB(*pixel, a, r, g, b);
+				// What is see-through is as black as the space is without art
+				const float light = kSideArtLight * a / 255;
+				*pixel = picture.format.RGBToColor((uint8)(r * light), (uint8)(g * light), (uint8)(b * light));
+			}
+		}
+	}
+	if (_sideArt[0] || _sideArt[1]) {
+		_besideGame = this;
+		sendSideArt();
+	}
+}
+
+void HolidayLook::endGame() {
+	if (_besideGame != this)
+		return;
+	_besideGame = nullptr;
+	// A backend that was replaced took them with it
+	if (_sideArtHost && _sideArtHost == Graphics::BackdropHost::current())
+		_sideArtHost->setSideArt(nullptr, nullptr);
+	_sideArtHost = nullptr;
+	_sideArt[0].reset();
+	_sideArt[1].reset();
+}
+
+void HolidayLook::sendSideArt() {
+	_sideArtHost = Graphics::BackdropHost::current();
+	if (_sideArtHost)
+		_sideArtHost->setSideArt(_sideArt[0].get(), _sideArt[1].get());
+}
+
+void HolidayLook::pollGame() {
+	if (_besideGame && _besideGame->_sideArtHost != Graphics::BackdropHost::current())
+		_besideGame->sendSideArt();
 }
 
 // Sound

@@ -125,6 +125,12 @@ GuiManager::~GuiManager() {
 	delete _wm;
 }
 
+HolidayLook &GuiManager::holidayLook() {
+	if (!_holidayLook)
+		_holidayLook = new HolidayLook();
+	return *_holidayLook;
+}
+
 static const char *const uiSoundFiles[GuiManager::kUiSoundCount] = {
 	"tvapp-ui-tick.wav",
 	"tvapp-ui-drawer-open.wav",
@@ -715,9 +721,7 @@ void GuiManager::runLoop() {
 		if (_useStdCursor)
 			setupCursor();
 
-		if (!_holidayLook)
-			_holidayLook = new HolidayLook();
-		_holidayLook->enter();
+		holidayLook().enter();
 
 //		_theme->refresh();
 

@@ -68,6 +68,17 @@ public:
 	/** Give a newly loaded skin the theme's colors. */
 	void dressTheme();
 
+	// Beside a game
+
+	/**
+	 * A game starts: put the day's pictures beside it. They stay until it
+	 * ends, whatever day that is.
+	 */
+	void startGame();
+	void endGame();
+	/** Often while a game runs: a game may have brought a new graphics backend. */
+	static void pollGame();
+
 	// Birthdays
 
 	BirthdayList &birthdays() { return _birthdays; }
@@ -106,6 +117,7 @@ private:
 	const HolidayVariant *pickVariant(Common::String &key) const;
 	void sendBackdrop();
 	void clearBackdrop();
+	void sendSideArt();
 	void moveSprites(uint32 now);
 	void playJingle();
 	void updateMusic();
@@ -134,6 +146,10 @@ private:
 	float _bandTop, _bandBottom;   ///< The header's end and the footer's start, in screen heights
 	float _filmLeft, _filmRight, _filmSize; ///< The strips' centres, and their width in screen heights, or 0
 	uint32 _lastCheck, _lastSprites, _spritesStart, _lastMusic;
+
+	Picture _sideArt[2];
+	static HolidayLook *_besideGame; ///< This, while it has pictures beside a game
+	Graphics::BackdropHost *_sideArtHost;
 
 	BirthdayList _birthdays;
 	bool _arrived;        ///< The player has just opened the app, or come back to it
