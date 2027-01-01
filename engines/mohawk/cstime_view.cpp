@@ -237,6 +237,31 @@ void CSTimeView::removeFeature(Feature *feature, bool free) {
 	View::removeFeature(feature, free);
 }
 
+void CSTimeView::moveFeatureBelow(Feature *feature, Feature *other) {
+	// 0x45aa32 in the Windows TIME32.EXE, with 0 as its second argument. It
+	// does nothing if either feature isn't there.
+	if (!feature || !other || feature == other)
+		return;
+
+	removeFeature(feature, false);
+	feature->_prev = other->_prev;
+	feature->_next = other;
+	feature->_prev->_next = feature;
+	other->_prev = feature;
+}
+
+void CSTimeView::moveFeatureAbove(Feature *feature, Feature *other) {
+	// 0x45aa32, with 1 as its second argument.
+	if (!feature || !other || feature == other)
+		return;
+
+	removeFeature(feature, false);
+	feature->_prev = other;
+	feature->_next = other->_next;
+	feature->_next->_prev = feature;
+	other->_next = feature;
+}
+
 void CSTimeView::playFeatureSound(Feature *feature, uint16 soundId, uint16 syncChannel) {
 	// As in the original, a sound on sync channel 1 plays on the feature's
 	// own sound channel (its id), and any other on its id with the top bit
