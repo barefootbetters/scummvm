@@ -76,13 +76,17 @@ bool readColor(const Common::String &text, HolidayColor &color) {
 }
 
 /** Only a plain name, so that a theme can't reach out of its folder. */
-Common::String readFile(const Common::JSONValue *object, const char *key) {
-	const Common::String name = readString(object, key);
+bool isFileName(const Common::String &name) {
 	for (const char c : name) {
 		if (!Common::isAlnum(c) && c != '-' && c != '_' && c != '.')
-			return Common::String();
+			return false;
 	}
-	return name;
+	return !name.empty();
+}
+
+Common::String readFile(const Common::JSONValue *object, const char *key) {
+	const Common::String name = readString(object, key);
+	return isFileName(name) ? name : Common::String();
 }
 
 /**
@@ -114,6 +118,25 @@ HolidayEffect readEffect(const Common::JSONValue *object) {
 	return effect;
 }
 
+const uint kMostFilmPictures = 100;
+
+HolidayFilm readFilm(const Common::JSONValue *look) {
+	HolidayFilm film;
+	const Common::JSONValue *object = readObject(look, "film");
+	if (!object)
+		return film;
+	film.shown = (int)readNumber(object, "shown", 5, 2, 10);
+	film.secondsEach = readNumber(object, "secondsEach", 4, 2, 60);
+	const Common::JSONObject &fields = object->asObject();
+	if (fields.contains("images") && fields["images"]->isArray()) {
+		for (const Common::JSONValue *entry : fields["images"]->asArray()) {
+			if (film.images.size() < kMostFilmPictures && entry->isString() && isFileName(entry->asString()))
+				film.images.push_back(entry->asString());
+		}
+	}
+	return film;
+}
+
 /** Anything left out or badly written is left at the Basic look. */
 void readLook(const Common::JSONValue *object, HolidayVariant &variant) {
 	variant.name = Common::U32String(readString(object, "name"), Common::kUtf8);
@@ -123,6 +146,7 @@ void readLook(const Common::JSONValue *object, HolidayVariant &variant) {
 	variant.corner = readFile(object, "corner");
 	variant.jingle = readFile(object, "jingle");
 	variant.music = readFile(object, "music");
+	variant.film = readFilm(object);
 
 	if (const Common::JSONValue *colors = readObject(object, "colors")) {
 		for (const auto &entry : colors->asObject()) {
@@ -291,10 +315,10 @@ HolidayColor readableOn(const HolidayColor &text, const Common::Array<HolidayCol
 	return best;
 }
 
-float solidEnough(const HolidayColor &color, const HolidayColor &text, const HolidayColor &darkest, const HolidayColor &brightest, float opacity) {
+float solidEnough(const HolidayColor &color, const HolidayColor &text, const HolidayColor &darkest, const HolidayColor &brightest, float opacity, float contrast) {
 	for (; opacity < 1; opacity += 0.02f) {
-		if (contrastOf(text, blendColors(darkest, color, opacity)) >= kReadable &&
-				contrastOf(text, blendColors(brightest, color, opacity)) >= kReadable)
+		if (contrastOf(text, blendColors(darkest, color, opacity)) >= contrast &&
+				contrastOf(text, blendColors(brightest, color, opacity)) >= contrast)
 			return opacity;
 	}
 	return 1;
@@ -331,6 +355,14 @@ HolidayEffect::Sprite HolidayEffect::getSprite(int index, uint32 milliseconds) c
 		sprite.opacity = minOpacity + (maxOpacity - minOpacity) * wave;
 	}
 	return sprite;
+}
+
+int HolidayFilm::getPicture(bool rightStrip, int place, uint32 milliseconds, int count, float &offset) const {
+	const uint32 each = MAX<uint32>((uint32)(secondsEach * 1000), 1);
+	const int passed = (milliseconds / each) % count;
+	offset = place - (milliseconds % each) / (float)each;
+	const int index = (passed + place) % count;
+	return rightStrip ? count - 1 - index : index;
 }
 
 HolidayStyle HolidaySettings::getStyle() {

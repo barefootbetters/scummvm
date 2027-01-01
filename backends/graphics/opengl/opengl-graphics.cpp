@@ -2143,9 +2143,19 @@ void OpenGLGraphicsManager::renderBackdrop() {
 		Surface *picture = _backdropPictures[sprite.picture];
 		const float w = sprite.size * _windowHeight;
 		const float h = w * picture->getHeight() / picture->getWidth();
+		const float left = sprite.x * _windowWidth - w / 2, top = sprite.y * _windowHeight - h / 2;
+		// The part that shows
+		const float from = MAX(top, sprite.top * _windowHeight), to = MIN(top + h, sprite.bottom * _windowHeight);
+		if (from >= to)
+			continue;
 		picture->updateGLTexture();
+		const GLfloat *whole = picture->getGLTexture().getTexCoords();
+		const GLfloat upper = whole[1] + (whole[5] - whole[1]) * (from - top) / h;
+		const GLfloat lower = whole[1] + (whole[5] - whole[1]) * (to - top) / h;
+		const GLfloat coordinates[4 * 2] = { left, from, left + w, from, left, to, left + w, to };
+		const GLfloat texcoords[4 * 2] = { whole[0], upper, whole[2], upper, whole[4], lower, whole[6], lower };
 		_pipeline->setColor(1.0f, 1.0f, 1.0f, sprite.opacity);
-		_pipeline->drawTexture(picture->getGLTexture(), sprite.x * _windowWidth - w / 2, sprite.y * _windowHeight - h / 2, w, h);
+		_pipeline->drawTexture(picture->getGLTexture(), coordinates, texcoords);
 	}
 	_pipeline->setColor(1.0f, 1.0f, 1.0f, 1.0f);
 }

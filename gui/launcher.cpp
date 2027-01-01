@@ -48,6 +48,7 @@
 #include "gui/massadd.h"
 #include "gui/message.h"
 #include "gui/gui-manager.h"
+#include "gui/holiday_look.h"
 #include "gui/options.h"
 #include "gui/qrcode.h"
 #ifdef ENABLE_EVENTRECORDER
@@ -2594,6 +2595,13 @@ void LauncherGrid::addGame() {
 
 void LauncherGrid::handleTickle() {
 	LauncherDialog::handleTickle();
+	// A holiday can have strips of pictures beside the library
+	const int margin = g_gui.holidayLook().filmMargin(_grid->getHeight());
+	if (margin != _grid->_sideMargin) {
+		_grid->_sideMargin = margin;
+		reflowLayout();
+		g_gui.scheduleTopDialogRedraw();
+	}
 	// A TV can stay on this screen past midnight
 	if (_dateLabel && g_system->getMillis() - _dateChecked >= 1000)
 		updateDate();
@@ -2658,7 +2666,7 @@ void LauncherGrid::reflowLayout() {
 	LauncherDialog::reflowLayout();
 	if (!_gridItemSizeLabel || !_grid)
 		return;
-	const int16 right = _grid->getRelX() + _grid->getWidth();
+	const int16 right = _grid->getRelX() + _grid->getWidth() + _grid->_sideMargin;
 	if (_storageLabel) {
 		// From the slider's number to the library's right edge, on its row
 		const int16 gap = _gridItemSizeLabel->getHeight();
@@ -2717,7 +2725,7 @@ void LauncherGrid::reflowLayout() {
 		if (search)
 			row = search;
 #endif
-		const int16 w = MIN<int16>(g_gui.getStringWidth(ver->getLabel()) + gap, MAX<int16>(textRight - _grid->getRelX(), 1));
+		const int16 w = MIN<int16>(g_gui.getStringWidth(ver->getLabel()) + gap, MAX<int16>(textRight - _grid->getRelX() + _grid->_sideMargin, 1));
 		ver->setPos(textRight - w, row->getRelY() + (row->getHeight() - ver->getHeight()) / 2);
 		ver->setSize(w, ver->getHeight());
 		ver->setAlign(Graphics::kTextAlignRight);
