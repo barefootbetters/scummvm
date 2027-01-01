@@ -1208,4 +1208,619 @@ void CSTimeCase3::pumpWater(bool comment) {
 	vars[kCase3JustPumped] = 1;
 }
 
+// What the case variables hold (0x4e3624 in the Windows TIME32.EXE). The
+// case's data sets most of them, to 0xffff.
+enum {
+	// The crewmen who are done with their work, and come to the shore.
+	kCase4IvorReady = 1,
+	kCase4OlafReady = 2,
+	kCase4TyrkirReady = 3,
+	kCase4BoulderRolled = 4,
+	kCase4TyrkirSeen = 5,
+	// The vote on the shore, the Thing.
+	kCase4Thing = 7,
+	// The grapes on each riverstone, from the nearest to Tyrkir on.
+	kCase4GrapesOnStone1 = 8,
+	kCase4GrapesOnStone2 = 9,
+	kCase4GrapesOnStone3 = 10,
+	kCase4TriedForGrapes = 11,
+	kCase4SilverTaken = 12
+};
+
+enum {
+	kCase4ThingNotHeld = 0,
+	kCase4ThingTied = 1,
+	kCase4ThingSettled = 2
+};
+
+enum {
+	kCase4BattleAxe = 1,
+	kCase4Grapes = 2,
+	kCase4Silver = 3
+};
+
+enum {
+	kCase4ConvIvor = 0,
+	kCase4ConvLeif = 1,
+	kCase4ConvOlaf = 2,
+	kCase4ConvTyrkir = 3,
+	kCase4ConvThing = 4,
+	kCase4ConvJoinVote = 5,
+	// Leif's questions about the days of the week.
+	kCase4ConvFirstQuestion = 6,
+	kCase4ConvLastQuestion = 9
+};
+
+// On the shore, in scene 7.
+enum {
+	kCase4CharLeif = 2,
+	kCase4CharIvor = 3,
+	kCase4CharOlaf = 4,
+	kCase4CharTyrkir = 5
+};
+
+enum {
+	kCase4HotspotLeif = 1,
+	kCase4HotspotIvor = 2,
+	kCase4HotspotOlaf = 3,
+	kCase4HotspotTyrkir = 4,
+	kCase4HotspotCrew = 9
+};
+
+// On the riverbank, in scene 4.
+enum {
+	kCase4HotspotTyrkirInRiver = 1,
+	kCase4HotspotStone1 = 2,
+	kCase4HotspotStone2 = 3,
+	kCase4HotspotStone3 = 4,
+	kCase4HotspotRiverNote = 5,
+	kCase4HotspotSilver = 6,
+	kCase4HotspotRockPile = 7,
+	kCase4HotspotWater = 10
+};
+
+CSTimeCase4::CSTimeCase4(MohawkEngine_CSTime *vm) : CSTimeCase(vm, 4) {
+}
+
+CSTimeCase4::~CSTimeCase4() {
+}
+
+uint16 CSTimeCase4::getSceneResourceId(uint sceneId) {
+	// The riverbank has its own set of art after the first visit (0x41dd9d).
+	if (sceneId == 4 && _scenes[3]->_visitCount != 1)
+		return 28000;
+
+	return CSTimeCase::getSceneResourceId(sceneId);
+}
+
+bool CSTimeCase4::checkConvCondition(uint16 conditionId) {
+	// 0x41bc70.
+	if (conditionId != 1)
+		return true;
+
+	// Have two of the crew turned us down, and is someone still at work?
+	uint refusals = 0;
+	if (_conversations[kCase4ConvIvor]->getAsked(2, 0))
+		refusals++;
+	if (_conversations[kCase4ConvOlaf]->getAsked(2, 0))
+		refusals++;
+	if (_conversations[kCase4ConvTyrkir]->getAsked(2, 0))
+		refusals++;
+
+	return refusals >= 2 && !crewIsReady();
+}
+
+bool CSTimeCase4::checkAmbientCondition(uint16 charId, uint16 ambientId) {
+	// 0x41c0b2.
+	const uint16 *vars = _vm->_caseVariable;
+
+	switch (_currScene) {
+	case 1:
+		return ambientId != 1;
+
+	case 2:
+		// The second character in the settlement is the crew at the shore,
+		// in the distance.
+		if (charId != 1)
+			break;
+		switch (ambientId) {
+		case 1:
+			return vars[kCase4IvorReady] && vars[kCase4Thing] != kCase4ThingSettled;
+		case 2:
+			return vars[kCase4Thing] != kCase4ThingSettled;
+		case 3:
+			return vars[kCase4OlafReady] && !vars[kCase4TyrkirReady] && vars[kCase4Thing] != kCase4ThingSettled;
+		case 4:
+			return vars[kCase4TyrkirReady] && !vars[kCase4OlafReady] && vars[kCase4Thing] != kCase4ThingSettled;
+		case 5:
+			return vars[kCase4TyrkirReady] && vars[kCase4OlafReady] && vars[kCase4Thing] != kCase4ThingSettled;
+		default:
+			break;
+		}
+		break;
+
+	case 4:
+		// The silver's glint.
+		if (charId == 2 && ambientId == 0)
+			return getCurrScene()->getHotspot(kCase4HotspotSilver).state == 1;
+		break;
+
+	default:
+		break;
+	}
+
+	return true;
+}
+
+bool CSTimeCase4::checkObjectCondition(uint16 objectId) {
+	// 0x41c226.
+	const uint16 *vars = _vm->_caseVariable;
+	CSTimeCarmenNote *note = _vm->getInterface()->getCarmenNote();
+	CSTimeScene *scene = getCurrScene();
+
+	switch (_currScene) {
+	case 1:
+		// Leif's ship, until the scene's opening takes it away.
+		if (objectId == 0)
+			return scene->getHotspot(2).state != 1;
+		return false;
+
+	case 2:
+		if (objectId == 0)
+			return !note->havePiece(0);
+		if (objectId == 1)
+			return false;
+		break;
+
+	case 3:
+		if (objectId == 0)
+			return !_vm->_haveInvItem[kCase4BattleAxe];
+		if (objectId == 1)
+			return !note->havePiece(1);
+		break;
+
+	case 4:
+		switch (objectId) {
+		case 0:
+			return !vars[kCase4TyrkirSeen];
+		case 1:
+			return !note->havePiece(2);
+		case 2:
+			return scene->getHotspot(kCase4HotspotRockPile).state > 0;
+		case 3:
+			return scene->getHotspot(kCase4HotspotSilver).state > 0;
+		case 4:
+			return scene->getHotspot(kCase4HotspotRockPile).state != 1;
+		case 7:
+			return vars[kCase4GrapesOnStone3] && !vars[kCase4TyrkirReady];
+		case 8:
+			// Tyrkir on the second stone.
+			return scene->getHotspot(kCase4HotspotRockPile).state != 1 &&
+				scene->getHotspot(kCase4HotspotStone1).state != 1 && !vars[kCase4TyrkirReady];
+		default:
+			return false;
+		}
+
+	case 5:
+		switch (objectId) {
+		case 0:
+			return scene->getHotspot(2).state > 0;
+		case 1:
+			return vars[kCase4BoulderRolled] != 0;
+		case 2:
+			if (!vars[kCase4BoulderRolled])
+				return false;
+			// The Good Guide stands on the rock.
+			scene->getChar(0)->_enabled = false;
+			return true;
+		case 3:
+			return scene->getHotspot(3).state > 0;
+		default:
+			break;
+		}
+		break;
+
+	case 6:
+		// The boulder and the stump.
+		if (objectId < 2)
+			return !vars[kCase4BoulderRolled];
+		break;
+
+	case 7:
+		if (objectId < 2)
+			return false;
+		break;
+
+	case 8:
+	case 9:
+		return false;
+
+	default:
+		break;
+	}
+
+	return true;
+}
+
+void CSTimeCase4::selectHelpStrings() {
+	// 0x41bd61.
+	const uint16 *vars = _vm->_caseVariable;
+	CSTimeHelp *help = _vm->getInterface()->getHelp();
+	bool cuffsAreOn = _vm->getInterface()->getInventoryDisplay()->getCuffsState();
+	bool settled = vars[kCase4Thing] == kCase4ThingSettled;
+	bool atShip = _currScene == 7 || _currScene == 8;
+
+	if (!crewIsReady()) {
+		// Should talk to Leif, and then to his crew.
+		if (hasTalkedTo(kCase4ConvLeif) || _conversations[kCase4ConvLeif]->getAsked(3, 0))
+			help->addQaR(11, 51);
+		else
+			help->addQaR(10, 50);
+	} else if (!atShip && !settled) {
+		// Should go back to the shore.
+		help->addQaR(12, 52);
+	}
+
+	// Who each crewman is, what he needs, and that we have it.
+	if (!vars[kCase4OlafReady]) {
+		if (!hasTalkedTo(kCase4ConvOlaf)) {
+			if (_currScene == 6)
+				help->addQaR(22, 63);
+		} else if (!_vm->_haveInvItem[kCase4BattleAxe]) {
+			help->addQaR(13, 53);
+		} else {
+			help->addQaR(14, 54);
+		}
+	}
+
+	if (!vars[kCase4IvorReady]) {
+		if (!hasTalkedTo(kCase4ConvIvor)) {
+			if (_currScene == 3)
+				help->addQaR(23, 64);
+		} else if (!_vm->_haveInvItem[kCase4Silver]) {
+			help->addQaR(15, 55);
+		} else {
+			help->addQaR(16, 56);
+		}
+	}
+
+	if (!vars[kCase4TyrkirReady]) {
+		if (!hasTalkedTo(kCase4ConvTyrkir)) {
+			if (_currScene == 4)
+				help->addQaR(24, 65);
+		} else if (!_vm->_haveInvItem[kCase4Grapes]) {
+			help->addQaR(17, 57);
+		} else {
+			help->addQaR(18, 58);
+		}
+	}
+
+	if (settled) {
+		// The raid waits for the note.
+		if (!cuffsAreOn)
+			help->addQaR(20, 61);
+		else if (!atShip)
+			help->addQaR(26, 67);
+	}
+
+	if (_currScene == 7 && vars[kCase4Thing] == kCase4ThingTied && cuffsAreOn)
+		help->addQaR(21, 62);
+	if (_currScene == 8)
+		help->addQaR(25, 66);
+
+	help->addQaR(99, 0);
+}
+
+void CSTimeCase4::handleConditionalEvent(const CSTimeEvent &event) {
+	// 0x41c54e. (Events are added at the front backwards, so read each part
+	// from the bottom up.)
+	uint16 *vars = _vm->_caseVariable;
+	uint16 helper = getCurrScene()->getHelperId();
+	bool cuffsAreOn = _vm->getInterface()->getInventoryDisplay()->getCuffsState();
+
+	switch (event.param2) {
+	case 1:
+		// Walking to the shore: who's there.
+		if (vars[kCase4Thing] == kCase4ThingSettled)
+			break;
+		if (vars[kCase4IvorReady])
+			setCrewmanAshore(kCase4CharIvor, kCase4HotspotIvor, true);
+		if (vars[kCase4OlafReady])
+			setCrewmanAshore(kCase4CharOlaf, kCase4HotspotOlaf, true);
+		if (vars[kCase4TyrkirReady])
+			setCrewmanAshore(kCase4CharTyrkir, kCase4HotspotTyrkir, true);
+		// TODO: The music changes to 22101 once everyone's there.
+		_scenes[6]->getChar(kCase4CharLeif)->_enabled = crewIsReady();
+		break;
+
+	case 2:
+		// Taking the silver brings down the rocks, which makes a way across
+		// the river and uncovers the note.
+		if (vars[kCase4SilverTaken])
+			break;
+		vars[kCase4SilverTaken] = 1;
+		insertEvent(kCSTimeEventEnableHotspot, event.param1, kCase4HotspotRiverNote);
+		insertEvent(kCSTimeEventEnableHotspot, event.param1, kCase4HotspotStone1);
+		insertEvent(kCSTimeEventEnableHotspot, event.param1, kCase4HotspotStone2);
+		insertEvent(kCSTimeEventEnableHotspot, event.param1, kCase4HotspotStone3);
+		insertEvent(kCSTimeEventAddFeature, event.param1, 4);
+		insertEvent(kCSTimeEventCharPlayNIS, 2, 0);
+		insertEvent(kCSTimeEventSetInsertBeforeChar, helper, 0xffff);
+		insertEvent(kCSTimeEventUnknown26, 2, 0xffff);
+		insertEvent(kCSTimeEventDisableHotspot, 2, kCase4HotspotRockPile);
+		insertEvent(kCSTimeEventDisableFeature, 2, 2);
+		break;
+
+	case 3:
+		// Clicking on the grapes. They're too high without Olaf's rock.
+		if (!vars[kCase4BoulderRolled]) {
+			vars[kCase4TriedForGrapes] = 1;
+			talk(helper, 18351);
+			insertEvent(kCSTimeEventCharPlayNIS, helper, 5);
+			talk(helper, 18302);
+		} else {
+			talk(event.param1, 18353);
+			insertEvent(kCSTimeEventDropItemInInventory, event.param1, kCase4Grapes);
+			insertEvent(kCSTimeEventCharPlayNIS, event.param1, 6);
+			insertEvent(kCSTimeEventDisableFeature, event.param1, 0);
+			insertEvent(kCSTimeEventDisableHotspot, event.param1, 2);
+			if (!vars[kCase4TriedForGrapes])
+				talk(event.param1, 18302);
+		}
+		break;
+
+	case 4:
+		// Talking to Leif on the shore.
+		if (!crewIsReady()) {
+			insertEvent(kCSTimeEventStartConversation, kCase4CharLeif, kCase4ConvLeif);
+		} else {
+			// Everyone says again what he wants.
+			insertEvent(kCSTimeEventStartConversation, helper, kCase4ConvJoinVote);
+			talk(kCase4CharTyrkir, 23152);
+			talk(kCase4CharOlaf, 22952);
+			talk(kCase4CharIvor, 22552);
+			insertEvent(kCSTimeEventSetInsertBeforeChar, kCase4CharLeif, 22552);
+			talk(kCase4CharLeif, 22752);
+		}
+		break;
+
+	case 5:
+		// The vote, without us. It's a tie.
+		talk(kCase4CharLeif, 22756);
+		insertEvent(kCSTimeEventCharSetupRestPos, kCase4CharOlaf, 22756);
+		insertEvent(kCSTimeEventCharPlayNIS, kCase4CharLeif, 0);
+		insertEvent(kCSTimeEventRemoveChar, kCase4CharOlaf, 0);
+		talk(kCase4CharLeif, 22754);
+		insertEvent(kCSTimeEventCharSetupRestPos, kCase4CharTyrkir, 22754);
+		insertEvent(kCSTimeEventCharPlayNIS, kCase4CharIvor, 0);
+		insertEvent(kCSTimeEventSetInsertBeforeChar, kCase4CharLeif, 0);
+		insertEvent(kCSTimeEventRemoveChar, kCase4CharTyrkir, 0);
+		talk(kCase4CharLeif, 22755);
+		talk(kCase4CharLeif, 22753);
+		break;
+
+	case 6:
+		// We'd like to vote. Leif wants to know whether we're Norsemen.
+		insertEvent(kCSTimeEventStartConversation, kCase4CharLeif, kCase4ConvFirstQuestion);
+		talk(kCase4CharLeif, 22762);
+		talk(kCase4CharLeif, 22758);
+		talk(helper, 22354);
+		talk(kCase4CharLeif, 22757);
+		break;
+
+	case 7:
+		// The second question is one of the other three.
+		insertEvent(kCSTimeEventStartConversation, kCase4CharLeif,
+			_vm->_rnd->getRandomNumberRng(kCase4ConvFirstQuestion + 1, kCase4ConvLastQuestion));
+		break;
+
+	case 8:
+		// Both answers were right. The vote, with us.
+		winVote(event.param1);
+		break;
+
+	case 9:
+		// Talking to the Good Guide on the shore.
+		if (vars[kCase4Thing] == kCase4ThingTied)
+			insertEvent(kCSTimeEventStartConversation, helper, kCase4ConvThing);
+		else
+			insertEvent(kCSTimeEventStartHelp, event.param1, event.param2);
+		break;
+
+	case 10:
+		throwGrapes(event.param1);
+		break;
+
+	case 11:
+		// Arriving at the shore.
+		if (vars[kCase4Thing] == kCase4ThingNotHeld) {
+			if (crewIsReady()) {
+				// The Thing starts.
+				vars[kCase4Thing] = kCase4ThingTied;
+				insertEvent(kCSTimeEventCondition, event.param1, 5);
+				talk(kCase4CharOlaf, 22951);
+				talk(kCase4CharTyrkir, 23151);
+				talk(kCase4CharLeif, 22751);
+			}
+			insertEvent(kCSTimeEventHelperSetupRestPos, event.param1, event.param2);
+		}
+		if (vars[kCase4Thing] != kCase4ThingSettled) {
+			insertEvent(kCSTimeEventHelperSetupRestPos, event.param1, event.param2);
+		} else if (cuffsAreOn) {
+			// The boat's ready, and so is the note.
+			insertEvent(kCSTimeEventNewScene, event.param1, 9);
+			talk(helper, 22362);
+		}
+		insertEvent(kCSTimeEventInitScene, event.param1, event.param2);
+		insertEvent(kCSTimeEventCharSetupRestPos, kCase4CharLeif, event.param2);
+		insertEvent(kCSTimeEventRemoveChar, kCase4CharLeif, event.param2);
+		if (vars[kCase4Thing] == kCase4ThingSettled)
+			insertEvent(kCSTimeEventAddFeature, 2, 1);
+		break;
+
+	case 12:
+		// Leaving the shore. After the vote, nobody's there to come back to.
+		if (vars[kCase4Thing] == kCase4ThingSettled) {
+			setCrewmanAshore(kCase4CharIvor, kCase4HotspotIvor, false);
+			setCrewmanAshore(kCase4CharOlaf, kCase4HotspotOlaf, false);
+			setCrewmanAshore(kCase4CharTyrkir, kCase4HotspotTyrkir, false);
+			setCrewmanAshore(kCase4CharLeif, kCase4HotspotLeif, false);
+		}
+		insertEvent(kCSTimeEventNewScene, event.param1, 2);
+		talk(kCase4CharLeif, 22702);
+		break;
+
+	case 13:
+		// Clicking on the crew.
+		talk(kCase4CharLeif, crewIsReady() ? 22703 : 22701);
+		break;
+
+	case 14:
+		// Walking to the settlement, before we've offered to help or after.
+		if (!_conversations[kCase4ConvLeif]->getAsked(1, 2)) {
+			talk(helper, 10353);
+		} else {
+			insertEvent(kCSTimeEventNewScene, event.param1, 2);
+			talk(kCase4CharLeif, 22702);
+		}
+		break;
+
+	case 15:
+		// The boulder has rolled down the hill. Olaf carves his runes there.
+		insertEvent(kCSTimeEventEnableHotspot, event.param1, 3);
+		insertEvent(kCSTimeEventEnableHotspot, event.param1, 0);
+		insertEvent(kCSTimeEventAddFeature, event.param1, 3);
+		insertEvent(kCSTimeEventCharPlayNIS, 1, 1);
+		insertEvent(kCSTimeEventUnknown26, 1, 1);
+		talk(1, 18551);
+		insertEvent(kCSTimeEventUnknown25, 1, 18551);
+		break;
+
+	case 16:
+		// The settlement, after the vote.
+		if (vars[kCase4Thing] == kCase4ThingSettled)
+			insertEvent(kCSTimeEventAddFeature, event.param1, 1);
+		break;
+
+	case 17:
+		// Ivor has left his forge.
+		// TODO: The settlement's environment sound changes to 26100.
+		break;
+
+	default:
+		error("unknown Conditional Event type %d for case 4", event.param2);
+	}
+}
+
+void CSTimeCase4::insertEvent(uint16 type, uint16 param1, uint16 param2) {
+	_vm->insertEventAtFront(CSTimeEvent(type, param1, param2));
+}
+
+void CSTimeCase4::talk(uint16 charId, uint16 speech) {
+	insertEvent(kCSTimeEventCharStartFlapping, charId, speech);
+}
+
+bool CSTimeCase4::crewIsReady() {
+	return _vm->_caseVariable[kCase4IvorReady] && _vm->_caseVariable[kCase4OlafReady] &&
+		_vm->_caseVariable[kCase4TyrkirReady];
+}
+
+bool CSTimeCase4::hasTalkedTo(uint conversation) {
+	// Each of the first three lines starts with a question of its own.
+	return _conversations[conversation]->getAsked(0, 0) || _conversations[conversation]->getAsked(1, 0) ||
+		_conversations[conversation]->getAsked(2, 0);
+}
+
+void CSTimeCase4::setCrewmanAshore(uint16 charId, uint16 hotspotId, bool ashore) {
+	_scenes[6]->getHotspot(hotspotId).state = ashore ? 1 : 0;
+	_scenes[6]->getChar(charId)->_unknown2 = ashore ? 1 : 0;
+}
+
+void CSTimeCase4::throwGrapes(uint16 charId) {
+	// Grapes on a riverstone. Tyrkir jumps to the second stone for the ones
+	// there, and from it to the third. Those on the first stone he only eats.
+	uint16 *vars = _vm->_caseVariable;
+	bool onFirstRock = getCurrScene()->getHotspot(kCase4HotspotStone1).state == 1;
+
+	if (vars[kCase4TyrkirReady])
+		return;
+
+	if (vars[kCase4GrapesOnStone1]) {
+		insertEvent(kCSTimeEventCharPlayNIS, charId, 3);
+		vars[kCase4GrapesOnStone1] = 0;
+		return;
+	}
+
+	if (vars[kCase4GrapesOnStone3] && (!onFirstRock || vars[kCase4GrapesOnStone2])) {
+		// He gets to the bank.
+		vars[kCase4GrapesOnStone3] = 0;
+		insertEvent(kCSTimeEventSetCaseVariable, 1, kCase4TyrkirReady);
+		insertEvent(kCSTimeEventCharPlayNIS, 1, 5);
+		insertEvent(kCSTimeEventSetInsertBeforeChar, 0, 0xffff);
+		insertEvent(kCSTimeEventDisableFeature, 0, 8);
+		insertEvent(kCSTimeEventDisableFeature, 0, 7);
+	}
+
+	if (vars[kCase4GrapesOnStone2]) {
+		vars[kCase4GrapesOnStone2] = 0;
+		insertEvent(kCSTimeEventAddFeature, charId, 8);
+		insertEvent(kCSTimeEventDisableHotspot, charId, kCase4HotspotStone1);
+		insertEvent(kCSTimeEventDisableHotspot, charId, kCase4HotspotWater);
+		if (onFirstRock) {
+			insertEvent(kCSTimeEventCharPlayNIS, 1, 4);
+		} else {
+			insertEvent(kCSTimeEventCharPlayNIS, 1, 6);
+			insertEvent(kCSTimeEventDisableFeature, 1, 8);
+		}
+		insertEvent(kCSTimeEventDisableHotspot, 1, kCase4HotspotTyrkirInRiver);
+		insertEvent(kCSTimeEventUnknown26, 1, 1);
+	}
+
+	// Grapes he can't reach yet stay on the stone.
+	if (vars[kCase4GrapesOnStone3])
+		insertEvent(kCSTimeEventAddFeature, charId, 7);
+}
+
+void CSTimeCase4::winVote(uint16 sceneChar) {
+	uint16 helper = getCurrScene()->getHelperId();
+
+	if (_vm->getInterface()->getInventoryDisplay()->getCuffsState()) {
+		insertEvent(kCSTimeEventNewScene, sceneChar, 9);
+	} else {
+		// We still need the rest of the note.
+		talk(helper, 22361);
+		insertEvent(kCSTimeEventEnableHotspot, helper, kCase4HotspotCrew);
+	}
+
+	insertEvent(kCSTimeEventUnknown26, kCase4CharIvor, 9);
+	insertEvent(kCSTimeEventUnknown26, kCase4CharTyrkir, 9);
+	insertEvent(kCSTimeEventUnknown26, kCase4CharOlaf, 9);
+	insertEvent(kCSTimeEventDisableHotspot, kCase4CharOlaf, kCase4HotspotLeif);
+	insertEvent(kCSTimeEventDisableHotspot, kCase4CharOlaf, kCase4HotspotIvor);
+	insertEvent(kCSTimeEventDisableHotspot, kCase4CharOlaf, kCase4HotspotOlaf);
+	insertEvent(kCSTimeEventDisableHotspot, kCase4CharOlaf, kCase4HotspotTyrkir);
+	insertEvent(kCSTimeEventAddFeature, kCase4CharOlaf, 1);
+	insertEvent(kCSTimeEventCharPlayNIS, kCase4CharLeif, 1);
+	insertEvent(kCSTimeEventUnknown26, kCase4CharLeif, 1);
+	insertEvent(kCSTimeEventRemoveChar, kCase4CharIvor, 1);
+	insertEvent(kCSTimeEventRemoveChar, kCase4CharOlaf, 1);
+	insertEvent(kCSTimeEventRemoveChar, kCase4CharTyrkir, 1);
+	talk(kCase4CharLeif, 22767);
+	insertEvent(kCSTimeEventCharSetupRestPos, kCase4CharLeif, 22767);
+	insertEvent(kCSTimeEventCharSetupRestPos, kCase4CharOlaf, 22767);
+	insertEvent(kCSTimeEventCharPlayNIS, helper, 7);
+	insertEvent(kCSTimeEventRemoveChar, kCase4CharOlaf, 7);
+	insertEvent(kCSTimeEventRemoveChar, kCase4CharLeif, 7);
+	talk(kCase4CharLeif, 22754);
+	insertEvent(kCSTimeEventCharSetupRestPos, kCase4CharTyrkir, 22754);
+	insertEvent(kCSTimeEventCharPlayNIS, kCase4CharIvor, 0);
+	insertEvent(kCSTimeEventSetInsertBeforeChar, kCase4CharLeif, 0);
+	insertEvent(kCSTimeEventRemoveChar, kCase4CharTyrkir, 0);
+	talk(kCase4CharLeif, 22755);
+	talk(kCase4CharLeif, 22753);
+	talk(kCase4CharLeif, 22761);
+
+	_vm->_caseVariable[kCase4Thing] = kCase4ThingSettled;
+}
+
 } // End of namespace Mohawk

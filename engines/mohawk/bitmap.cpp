@@ -608,6 +608,14 @@ void MohawkBitmap::drawRLE8(Graphics::Surface *surface, bool isLE) {
 	for (uint16 i = 0; i < _header.height; i++) {
 		uint16 rowByteCount = isLE ? _data->readUint16LE() : _data->readUint16BE();
 		int32 startPos = _data->pos();
+
+		// Two images in case 4 of 'Where in Time is Carmen Sandiego?' have
+		// junk in the middle of their data. The rest of the image stays blank.
+		if (_data->eos() || startPos + rowByteCount > _data->size()) {
+			warning("Mohawk bitmap (%dx%d) is damaged from row %d on", _header.width, _header.height, i);
+			break;
+		}
+
 		byte *dst = (byte *)surface->getBasePtr(0, i);
 		int16 remaining = _header.width;
 

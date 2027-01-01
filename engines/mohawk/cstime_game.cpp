@@ -369,6 +369,9 @@ uint16 CSTimeChar::getChrTypeScriptBase() {
 
 void CSTimeChar::playFlapWave(uint16 id) {
 	_playingWaveId = id;
+	// A sound without cues leaves the list as it is.
+	_cueList.pointCount = 0;
+	_cueList.points.clear();
 	_vm->_sound->playSound(id, Audio::Mixer::kMaxChannelVolume, false, &_cueList);
 	_nextCue = 0;
 	_waveStatus = 'b';

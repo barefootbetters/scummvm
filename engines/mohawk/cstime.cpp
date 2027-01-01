@@ -374,6 +374,8 @@ CSTimeCase *MohawkEngine_CSTime::createCase(uint16 id) {
 		return new CSTimeCase1(this);
 	case 3:
 		return new CSTimeCase3(this);
+	case 4:
+		return new CSTimeCase4(this);
 	default:
 		return nullptr;
 	}
