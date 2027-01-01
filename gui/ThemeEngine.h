@@ -35,6 +35,8 @@
 #include "graphics/font.h"
 #include "graphics/pixelformat.h"
 
+#include "gui/holiday_settings.h"
+
 
 #define SCUMMVM_THEME_VERSION_STR "SCUMMVM_STX0.9.25"
 
@@ -210,6 +212,20 @@ private:
 	int _fontSize[kTextDataMAX];
 };
 
+/** Draws parts of the GUI in place of the skin. */
+class ThemeDecorator {
+public:
+	virtual ~ThemeDecorator() {}
+	/** The background of a screen-filling dialog. */
+	virtual void drawMain(Graphics::ManagedSurface &surface, const Common::Rect &area, bool library) = 0;
+	/** The panel that the library's covers are on. */
+	virtual void drawPanel(Graphics::ManagedSurface &surface, const Common::Rect &panel) = 0;
+	/** A frame just inside the edge of a cover's card. */
+	virtual void drawTileFrame(Graphics::ManagedSurface &surface, const Common::Rect &card, int thickness, const Common::Rect &clip) = 0;
+	/** Whether the background is behind the overlay, which is see-through then. */
+	virtual bool showsBehindOverlay() const = 0;
+};
+
 class ThemeEngine {
 protected:
 	typedef Common::HashMap<Common::String, Common::SharedPtr<Graphics::ManagedSurface> > ImagesMap;
@@ -243,6 +259,7 @@ public:
 	/// Dialog background type
 	enum DialogBackground {
 		kDialogBackgroundMain,
+		kDialogBackgroundLibrary,       ///< As kDialogBackgroundMain, for the game library
 		kDialogBackgroundSpecial,
 		kDialogBackgroundPlain,
 		kDialogBackgroundTooltip,
@@ -717,6 +734,17 @@ public:
 	 */
 	void restoreBackground(Common::Rect r);
 
+	/**
+	 * Change the skin's colors: each one in @p skin that @p theme has too, by
+	 * its name. Text that couldn't be read then turns black or white. An empty
+	 * @p theme gives the skin its own colors back.
+	 */
+	void setHolidayColors(const HolidayColors &skin, const HolidayColors &theme);
+	/** Let something else draw the backgrounds, or null for the skin. Not owned. */
+	void setDecorator(ThemeDecorator *decorator) { _decorator = decorator; }
+	bool hasDecorator() const { return _decorator != nullptr; }
+	void drawTileFrame(const Common::Rect &card, int thickness);
+
 	/** The layer of the dialogs being drawn, background or foreground. */
 	DrawLayer getLayerToDraw() const { return _layerToDraw; }
 
@@ -746,6 +774,8 @@ protected:
 	 * be loaded.
 	 */
 	void unloadTheme();
+
+	void applyHolidayColors();
 
 	/**
 	 * Unload the language specific font loaded via loadExtraFont()
@@ -807,6 +837,11 @@ public:
 	 */
 	static void listUsableThemes(Common::List<ThemeDescriptor> &list);
 private:
+	ThemeDecorator *_decorator = nullptr;
+	HolidayColors _skinColors, _holidayColors;
+	/** The skin's own text colors, while it has other ones. */
+	Common::Array<TextColorData> _ownTextColors;
+
 	static bool themeConfigUsable(const Common::FSNode &node, Common::String &themeName);
 	static bool themeConfigUsable(const Common::ArchiveMember &member, Common::String &themeName);
 	static bool themeConfigParseHeader(Common::String header, Common::String &themeName);

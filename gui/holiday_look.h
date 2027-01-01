@@ -1,0 +1,117 @@
+/* ScummVM - Graphic Adventure Engine
+ *
+ * ScummVM is the legal property of its developers, whose names
+ * are too numerous to list here. Please refer to the COPYRIGHT
+ * file distributed with this source distribution.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+#ifndef GUI_HOLIDAY_LOOK_H
+#define GUI_HOLIDAY_LOOK_H
+
+#include "audio/mixer.h"
+#include "common/array.h"
+#include "common/ptr.h"
+
+#include "graphics/surface.h"
+
+#include "gui/ThemeEngine.h"
+#include "gui/holiday_settings.h"
+
+namespace Common {
+class SeekableReadStream;
+}
+
+namespace Graphics {
+class BackdropHost;
+}
+
+namespace GUI {
+
+class MenuMusicStream;
+
+/** Open one of the app's holiday files, named from its holiday folder. Null if it isn't there. */
+Common::SeekableReadStream *openHolidayFile(const Common::String &name);
+bool loadHolidayThemes(HolidayThemes &themes);
+
+/**
+ * Gives the GUI the look and sound of the day's holiday theme. What a theme
+ * leaves out, or whose file can't be read, stays as the app's usual look.
+ * Without a themes.json it does nothing.
+ */
+class HolidayLook : public ThemeDecorator {
+public:
+	HolidayLook();
+	~HolidayLook() override;
+
+	/** The GUI comes on screen, and goes. */
+	void enter();
+	void leave();
+	/** Once per pass of the GUI's loop: the effects, the music, and a new day. */
+	void tick();
+	/** Pick the theme again, as the day or the settings may have changed. */
+	void refresh();
+	/** Give a newly loaded skin the theme's colors. */
+	void dressTheme();
+
+	void drawMain(Graphics::ManagedSurface &surface, const Common::Rect &area, bool library) override;
+	void drawPanel(Graphics::ManagedSurface &surface, const Common::Rect &panel) override;
+	void drawTileFrame(Graphics::ManagedSurface &surface, const Common::Rect &card, int thickness, const Common::Rect &clip) override;
+	bool showsBehindOverlay() const override;
+
+private:
+	typedef Common::SharedPtr<Graphics::Surface> Picture;
+
+	const HolidayVariant *pickVariant(Common::String &key) const;
+	Picture loadPicture(const Common::String &name, const Common::String &basicName) const;
+	void sendBackdrop();
+	void clearBackdrop();
+	void moveSprites(uint32 now);
+	void playJingle();
+	void updateMusic();
+	/** How much of the background color text needs over a part of the picture. */
+	float washFor(const Common::Rect &area, int width, int height, bool sprites) const;
+	HolidayColor textColor(TextColor id) const;
+
+	HolidayThemes _themes;
+	bool _offered;
+	bool _entered;
+
+	/** What is shown: a theme's id and style, or "" for Basic. */
+	Common::String _key;
+	HolidayVariant _look;
+
+	Picture _background, _frame, _corner;
+	Common::Array<Picture> _effectPictures;
+	/** The background at 1/20 of its size, to see how light its parts are. */
+	Picture _sample;
+	/** The background at the overlay's size, for a screen that can't show it behind. */
+	Picture _scaled;
+
+	Graphics::BackdropHost *_host; ///< The one that has our backdrop
+	bool _libraryShown;
+	float _bandTop, _bandBottom;   ///< The header's end and the footer's start, in screen heights
+	uint32 _lastCheck, _lastSprites, _spritesStart, _lastMusic;
+
+	bool _jinglePlayed;
+	Audio::SoundHandle _jingleHandle, _musicHandle;
+	MenuMusicStream *_music;
+	Common::String _musicName;
+};
+
+} // End of namespace GUI
+
+#endif

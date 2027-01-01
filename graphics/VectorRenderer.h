@@ -545,7 +545,7 @@ public:
 	 * Applies a whole-screen shading effect, used before opening a new dialog.
 	 * Currently supports screen dimmings and luminance (b&w).
 	 */
-	virtual void applyScreenShading(GUI::ThemeEngine::ShadingStyle) = 0;
+	virtual void applyScreenShading(GUI::ThemeEngine::ShadingStyle, bool keepAlpha = false) = 0;
 
 protected:
 	ManagedSurface *_activeSurface; /**< Pointer to the surface currently being drawn */

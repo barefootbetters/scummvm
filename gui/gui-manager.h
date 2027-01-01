@@ -68,6 +68,7 @@ enum {
 };
 
 class Dialog;
+class HolidayLook;
 class ThemeEval;
 class GuiObject;
 class Tooltip;
@@ -108,6 +109,8 @@ public:
 	Common::Keymap *getKeymap() const;
 	void scheduleTopDialogRedraw();
 	void scheduleFullRedraw();
+
+	HolidayLook &holidayLook() { return *_holidayLook; }
 
 	bool isActive() const	{ return ! _dialogStack.empty(); }
 
@@ -255,6 +258,8 @@ protected:
 	// pressed while it is still down
 	bool _handlingKeyRepeat;
 	Common::KeyCode _heldKey;
+
+	HolidayLook *_holidayLook; ///< Made when the GUI first shows
 
 	// Each UI sound's file, read once; empty when it isn't there
 	Common::Array<byte> _uiSoundData[kUiSoundCount];

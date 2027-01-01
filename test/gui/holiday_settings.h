@@ -8,8 +8,8 @@
 class HolidaySettingsTestSuite : public CxxTest::TestSuite {
 	static const char *goodFile() {
 		return "{\"basic\":{\"thumbnail\":\"basic.png\"},\"preview\":\"christmas\",\"themes\":["
-			"{\"id\":\"october\",\"secular\":{\"name\":\"Halloween\"},\"faith\":{\"name\":\"Harvest\"}},"
-			"{\"id\":\"christmas\",\"secular\":{\"name\":\"Christmas\",\"thumbnail\":\"s.png\"},\"faith\":{\"name\":\"No\\u00ebl\",\"thumbnail\":\"f.png\"}}]}";
+			"{\"id\":\"october\",\"from\":\"10-01\",\"to\":\"10-31\",\"secular\":{\"name\":\"Halloween\"},\"faith\":{\"name\":\"Harvest\"}},"
+			"{\"id\":\"christmas\",\"from\":\"thanksgiving+1\",\"to\":\"12-31\",\"secular\":{\"name\":\"Christmas\",\"thumbnail\":\"s.png\"},\"faith\":{\"name\":\"No\\u00ebl\",\"thumbnail\":\"f.png\"}}]}";
 	}
 
 	static const char *settingsFile() { return "test/holiday-settings-test.ini"; }
@@ -56,10 +56,11 @@ public:
 	void test_bad_themes() {
 		static const char *const bad[] = {
 			"", "nonsense", "[]", "{}", "{\"themes\":[]}", "{\"themes\":[3]}",
+			"{\"themes\":[{\"id\":\"a\",\"secular\":{\"name\":\"A\"},\"faith\":{\"name\":\"A\"}}]}",
 			"{\"themes\":[{\"id\":\"a,b\",\"secular\":{\"name\":\"A\"},\"faith\":{\"name\":\"A\"}}]}",
-			"{\"themes\":[{\"id\":\"a\",\"secular\":{\"name\":\"A\"}}]}",
-			"{\"themes\":[{\"id\":\"a\",\"secular\":{\"name\":\"A\"},\"faith\":{\"name\":\"A\"}},"
-				"{\"id\":\"a\",\"secular\":{\"name\":\"A\"},\"faith\":{\"name\":\"A\"}}]}"
+			"{\"themes\":[{\"id\":\"a\",\"from\":\"01-01\",\"to\":\"01-31\",\"secular\":{\"name\":\"A\"}}]}",
+			"{\"themes\":[{\"id\":\"a\",\"from\":\"01-01\",\"to\":\"01-31\",\"secular\":{\"name\":\"A\"},\"faith\":{\"name\":\"A\"}},"
+				"{\"id\":\"a\",\"from\":\"01-01\",\"to\":\"01-31\",\"secular\":{\"name\":\"A\"},\"faith\":{\"name\":\"A\"}}]}"
 		};
 		for (uint i = 0; i < ARRAYSIZE(bad); ++i) {
 			GUI::HolidayThemes themes;

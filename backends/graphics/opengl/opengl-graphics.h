@@ -24,6 +24,7 @@
 
 #include "backends/graphics/opengl/framebuffer.h"
 #include "backends/graphics/windowed.h"
+#include "graphics/backdrop.h"
 #include "graphics/side_panel.h"
 
 #include "base/plugins.h"
@@ -58,7 +59,7 @@ enum {
 	GFX_OPENGL = 0
 };
 
-class OpenGLGraphicsManager : virtual public WindowedGraphicsManager, public Graphics::SidePanelHost {
+class OpenGLGraphicsManager : virtual public WindowedGraphicsManager, public Graphics::SidePanelHost, public Graphics::BackdropHost {
 public:
 	OpenGLGraphicsManager();
 	virtual ~OpenGLGraphicsManager();
@@ -142,6 +143,10 @@ public:
 	 * look like input that went nowhere.
 	 */
 	void showBusySign();
+
+	// BackdropHost interface
+	void setBackdrop(const Graphics::Surface *background, const Common::Array<const Graphics::Surface *> &pictures) override;
+	void setBackdropSprites(const Common::Array<Graphics::BackdropSprite> &sprites) override;
 
 	// SidePanelHost interface
 	Common::Rect getSidePanelRect() const override;
@@ -383,6 +388,13 @@ protected:
 	 * is always smooth, since uneven pixels show more in a smaller picture.
 	 */
 	bool isGameFiltered() const;
+
+	void renderBackdrop();
+
+	/** The picture behind the GUI, or nullptr without one. */
+	Surface *_backdropSurface;
+	Common::Array<Surface *> _backdropPictures;
+	Common::Array<Graphics::BackdropSprite> _backdropSprites;
 
 	void renderSidePanel();
 	void renderSidePanelNote();

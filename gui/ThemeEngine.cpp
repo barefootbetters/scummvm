@@ -72,6 +72,8 @@ struct TextDrawData {
 struct WidgetDrawData {
 	/** List of all the steps needed to draw this widget */
 	Common::List<Graphics::DrawStep> _steps;
+	/** As the skin has them, while _steps have a holiday theme's colors */
+	Common::List<Graphics::DrawStep> _ownSteps;
 
 	TextData _textDataId;
 	TextColor _textColorId;
@@ -790,6 +792,8 @@ void ThemeEngine::loadTheme(const Common::String &themeId) {
 		                                        child->_backgroundOffset + 1 + child->_shadowOffset);
 	}
 
+	applyHolidayColors();
+
 	debug(6, "Finished loading theme %s", themeId.c_str());
 }
 
@@ -814,9 +818,106 @@ void ThemeEngine::unloadTheme() {
 		delete _textColors[i];
 		_textColors[i] = nullptr;
 	}
+	_ownTextColors.clear();
 
 	_themeEval->reset();
 	_themeOk = false;
+}
+
+void ThemeEngine::setHolidayColors(const HolidayColors &skin, const HolidayColors &theme) {
+	_skinColors = skin;
+	_holidayColors = theme;
+	if (_themeOk)
+		applyHolidayColors();
+}
+
+void ThemeEngine::applyHolidayColors() {
+	// Start from the skin's own colors each time
+	const bool changed = !_ownTextColors.empty();
+	if (!changed && _holidayColors.empty())
+		return;
+	for (WidgetDrawData *widget : _widgets) {
+		if (widget && changed)
+			widget->_steps = widget->_ownSteps;
+		else if (widget)
+			widget->_ownSteps = widget->_steps;
+	}
+	if (!changed)
+		_ownTextColors.resize(kTextColorMAX);
+	for (int i = 0; i < kTextColorMAX; ++i) {
+		if (_textColors[i] && changed)
+			*_textColors[i] = _ownTextColors[i];
+		else if (_textColors[i])
+			_ownTextColors[i] = *_textColors[i];
+	}
+	if (_holidayColors.empty()) {
+		_ownTextColors.clear();
+		return;
+	}
+
+	auto recolor = [this](const HolidayColor &color) {
+		for (const auto &entry : _skinColors) {
+			if (entry._value == color && _holidayColors.contains(entry._key))
+				return _holidayColors[entry._key];
+		}
+		return color;
+	};
+	for (WidgetDrawData *widget : _widgets) {
+		if (!widget)
+			continue;
+		for (Graphics::DrawStep &step : widget->_steps) {
+			Graphics::DrawStep::Color *colors[] = { &step.fgColor, &step.bgColor, &step.gradColor1, &step.gradColor2, &step.bevelColor };
+			for (Graphics::DrawStep::Color *color : colors) {
+				if (!color->set)
+					continue;
+				const HolidayColor to = recolor(HolidayColor(color->r, color->g, color->b));
+				color->r = to.r;
+				color->g = to.g;
+				color->b = to.b;
+			}
+		}
+	}
+
+	// What each text color is drawn on
+	static const struct {
+		TextColor text;
+		const char *surfaces[3];
+	} kPairs[] = {
+		{ kTextColorNormal, { "background", "accent", "field" } },
+		{ kTextColorNormalHover, { "background", "accent", "field" } },
+		{ kTextColorAlternative, { "background", "accent", "field" } },
+		{ kTextColorAlternativeHover, { "background", "accent", "field" } },
+		{ kTextColorNormalInverted, { "focus", nullptr, nullptr } },
+		{ kTextColorAlternativeInverted, { "focus", nullptr, nullptr } },
+		{ kTextColorButton, { "button", nullptr, nullptr } },
+		{ kTextColorButtonHover, { "focus", nullptr, nullptr } },
+		{ kTextColorGridItem, { "panel", nullptr, nullptr } },
+		{ kTextColorGridItemInverted, { "accent", nullptr, nullptr } }
+	};
+	for (const auto &pair : kPairs) {
+		TextColorData *text = _textColors[pair.text];
+		if (!text)
+			continue;
+		Common::Array<HolidayColor> surfaces;
+		for (const char *surface : pair.surfaces) {
+			if (surface && _skinColors.contains(surface))
+				surfaces.push_back(recolor(_skinColors[surface]));
+		}
+		const HolidayColor color = readableOn(recolor(HolidayColor(text->r, text->g, text->b)), surfaces);
+		text->r = color.r;
+		text->g = color.g;
+		text->b = color.b;
+	}
+}
+
+void ThemeEngine::drawTileFrame(const Common::Rect &card, int thickness) {
+	if (!_decorator || !ready() || _layerToDraw == kDrawLayerBackground)
+		return;
+	_decorator->drawTileFrame(*_vectorRenderer->getActiveSurface(), card, thickness, _clip);
+	Common::Rect dirty(card);
+	dirty.clip(_clip);
+	if (!dirty.isEmpty())
+		addDirtyRect(dirty);
 }
 
 void ThemeEngine::unloadExtraFont() {
@@ -1237,6 +1338,7 @@ void ThemeEngine::drawScrollbar(const Common::Rect &r, int sliderY, int sliderHe
 static DrawData drawDataFromBgType(ThemeEngine::DialogBackground bgtype) {
 	switch (bgtype) {
 	case ThemeEngine::kDialogBackgroundMain:
+	case ThemeEngine::kDialogBackgroundLibrary:
 		return kDDMainDialogBackground;
 	case ThemeEngine::kDialogBackgroundSpecial:
 		return kDDSpecialColorBackground;
@@ -1293,6 +1395,14 @@ void ThemeEngine::drawDialogBackground(const Common::Rect &r, DialogBackground b
 
 	DrawData type = drawDataFromBgType(bgtype);
 	if (type == kDDNone) {
+		return;
+	}
+
+	if (_decorator && type == kDDMainDialogBackground && _layerToDraw == kDrawLayerBackground) {
+		Common::Rect area(r);
+		area.clip(_screen.w, _screen.h);
+		_decorator->drawMain(*_vectorRenderer->getActiveSurface(), area, bgtype == kDialogBackgroundLibrary);
+		addDirtyRect(area);
 		return;
 	}
 
@@ -1371,6 +1481,14 @@ void ThemeEngine::drawWidgetBackground(const Common::Rect &r, WidgetBackground b
 		break;
 
 	case kGridItemBackground:
+		if (_decorator) {
+			// A patch of the panel's color would hide what shows through it
+			Common::Rect area(r);
+			area.clip(_clip);
+			if (!area.isEmpty() && _layerToDraw == kDrawLayerForeground)
+				restoreBackground(area);
+			break;
+		}
 		drawDD(kDDGridItemIdle, r);
 		break;
 
@@ -1379,6 +1497,13 @@ void ThemeEngine::drawWidgetBackground(const Common::Rect &r, WidgetBackground b
 		break;
 
 	case kGridBackground:
+		if (_decorator && _layerToDraw == kDrawLayerBackground) {
+			Common::Rect area(r);
+			area.clip(_screen.w, _screen.h);
+			_decorator->drawPanel(*_vectorRenderer->getActiveSurface(), area);
+			addDirtyRect(Common::Rect(_screen.w, _screen.h));
+			break;
+		}
 		drawDD(_widgets[kDDGridBackground] ? kDDGridBackground : kDDWidgetBackgroundDefault, r);
 		break;
 
@@ -1683,7 +1808,7 @@ void ThemeEngine::updateDirtyScreen() {
 
 void ThemeEngine::applyScreenShading(ShadingStyle style) {
 	if (style != kShadingNone) {
-		_vectorRenderer->applyScreenShading(style);
+		_vectorRenderer->applyScreenShading(style, _decorator && _decorator->showsBehindOverlay());
 		addDirtyRect(Common::Rect(0, 0, _screen.w, _screen.h));
 	}
 }

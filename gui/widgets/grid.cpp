@@ -141,6 +141,9 @@ void GridItemWidget::drawWidget() {
 	g_gui.theme()->drawWidgetBackground(band.isEmpty() ? cover : Common::Rect(_x, cover.top, _x + thumbWidth, band.bottom),
 										ThemeEngine::kThumbnailBackground);
 
+	// In the card's own margin, so that it never covers the picture
+	g_gui.theme()->drawTileFrame(band.isEmpty() ? cover : Common::Rect(_x, cover.top, _x + thumbWidth, band.bottom), margin);
+
 	// Draw Thumbnail
 	if (!_thumbGfx) {
 		// Draw Title when thumbnail is missing
@@ -269,8 +272,9 @@ void GridItemWidget::drawWidget() {
 			GUI::ThemeEngine::kTextInversionFocus : GUI::ThemeEngine::kTextInversionNone;
 		Common::Rect r(_x, _y + thumbHeight, _x + thumbWidth, _y + thumbHeight + kLineHeight);
 		for (uint k = 0; k < MIN(2U, titleLines.size()); ++k) {
+			// Without restoring the background, which would show through the highlight
 			g_gui.theme()->drawText(r, titleLines[k], GUI::ThemeEngine::kStateEnabled, Graphics::kTextAlignCenter, inversion,
-									0, true, ThemeEngine::kFontStyleBold, color);
+									0, true, ThemeEngine::kFontStyleBold, color, false);
 			r.translate(0, kLineHeight);
 		}
 	}

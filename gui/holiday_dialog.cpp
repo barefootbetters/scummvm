@@ -22,7 +22,6 @@
 #include "gui/holiday_dialog.h"
 
 #include "common/config-manager.h"
-#include "common/fs.h"
 #include "common/ptr.h"
 #include "common/stream.h"
 #include "common/system.h"
@@ -32,6 +31,7 @@
 #include "graphics/surface.h"
 
 #include "gui/gui-manager.h"
+#include "gui/holiday_look.h"
 #include "gui/ThemeEval.h"
 #include "gui/widget.h"
 
@@ -50,30 +50,6 @@ enum {
 };
 
 namespace {
-
-/** Open one of the app's holiday files, named from its holiday folder. */
-Common::SeekableReadStream *openHolidayFile(const Common::String &name) {
-	const Common::Path path(Common::String("holiday/") + name, '/');
-	Common::SeekableReadStream *stream = SearchMan.createReadStreamForMember(path);
-	if (!stream && ConfMan.hasKey("extrapath")) {
-		// As with the guides, a desktop build has them in the extra path
-		Common::FSNode node(ConfMan.getPath("extrapath").join(path));
-		if (node.exists() && !node.isDirectory())
-			stream = node.createReadStream();
-	}
-	return stream;
-}
-
-bool loadThemes(HolidayThemes &themes) {
-	Common::ScopedPtr<Common::SeekableReadStream> stream(openHolidayFile("themes.json"));
-	if (!stream)
-		return false;
-	Common::String error;
-	if (themes.parse(stream->readString(0, stream->size()), error))
-		return true;
-	warning("Holiday themes: themes.json is bad: %s", error.c_str());
-	return false;
-}
 
 /** The part of the screen that no TV cuts off. */
 Common::Rect placeFullScreen(int16 &w, int16 &h) {
@@ -164,13 +140,13 @@ private:
 
 bool HolidayDialog::isOffered() {
 	HolidayThemes themes;
-	return loadThemes(themes);
+	return loadHolidayThemes(themes);
 }
 
 HolidayDialog::HolidayDialog()
 	: Dialog(0, 0, g_system->getOverlayWidth(), g_system->getOverlayHeight()) {
 	_backgroundType = ThemeEngine::kDialogBackgroundMain;
-	loadThemes(_themes);
+	loadHolidayThemes(_themes);
 
 	// Placed by reflowLayout, as themes have no layout for them
 	_backButton = new ButtonWidget(this, 0, 0, 1, 1, _("Back"), Common::U32String(), kCloseCmd);
@@ -263,6 +239,7 @@ void HolidayDialog::handleCommand(CommandSender *sender, uint32 cmd, uint32 data
 	switch (cmd) {
 	case kHolidayStyleCmd:
 		HolidaySettings::setStyle((HolidayStyle)data);
+		g_gui.holidayLook().refresh();
 		updateControls();
 		break;
 	case kBirthdaysCmd:
@@ -337,6 +314,7 @@ void ChooseHolidaysDialog::handleCommand(CommandSender *sender, uint32 cmd, uint
 	}
 	for (uint i = 0; i < _switches.size(); ++i)
 		HolidaySettings::setThemeOn(_themes.getThemes()[i].id, _switches[i]->getState());
+	g_gui.holidayLook().refresh();
 }
 
 } // End of namespace GUI
