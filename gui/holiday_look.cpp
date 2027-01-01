@@ -538,7 +538,8 @@ void HolidayLook::drawPanel(Graphics::ManagedSurface &surface, const Common::Rec
 	const int margin = filmMargin(panel.height()), strip = margin - filmGap(panel.height());
 	_filmSize = 0;
 	if (margin > 0 && panel.left >= margin && surface.w - panel.right >= margin) {
-		_filmSize = strip / (float)surface.h;
+		// Exact, so that the pictures meet
+		_filmSize = panel.height() * _filmPictures[0]->w / (float)(_look.film.shown * _filmPictures[0]->h * surface.h);
 		_filmLeft = (panel.left - margin + strip / 2.0f) / surface.w;
 		_filmRight = (panel.right + margin - strip / 2.0f) / surface.w;
 	}
