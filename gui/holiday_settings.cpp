@@ -215,6 +215,7 @@ void save(const char *key, const Common::String &value) {
 bool HolidayThemes::parse(const Common::String &json, Common::String &error) {
 	_themes.clear();
 	_basic = HolidayVariant();
+	_birthday = BirthdayLook();
 	_panelOpacity = 1.0f;
 	_previewTheme.clear();
 	error.clear();
@@ -259,6 +260,12 @@ bool HolidayThemes::parse(const Common::String &json, Common::String &error) {
 	_themes = themes;
 	if (const Common::JSONValue *basic = readObject(root.get(), "basic"))
 		readLook(basic, _basic);
+	if (const Common::JSONValue *birthday = readObject(root.get(), "birthday")) {
+		_birthday.balloon = readFile(birthday, "balloon");
+		_birthday.banner = readFile(birthday, "banner");
+		_birthday.cake = readFile(birthday, "cake");
+		_birthday.jingle = readFile(birthday, "jingle");
+	}
 	// Thinner than this, the titles on it would be hard to read
 	_panelOpacity = readNumber(root.get(), "panelOpacity", 1.0f, 0.5f, 1.0f);
 	_previewTheme = readString(root.get(), "preview");

@@ -141,6 +141,11 @@ protected:
 	ButtonWidget	*_loadButton;
 	Widget			*_editButton;
 	Widget			*_mainHelpButton;
+	/** A balloon beside the logo, all day on a birthday. Placed by updateBirthdayBadge */
+	GraphicsWidget	*_birthdayBadge = nullptr;
+	Common::String	_birthdayBadgeKey;
+	uint32			_birthdayChecked = 0;
+	void updateBirthdayBadge();
 	Common::StringArray		_domains;
 	BrowserDialog	*_browser;
 	SaveLoadChooser	*_loadDialog;
@@ -165,6 +170,7 @@ protected:
 #endif // !DISABLE_LAUNCHERDISPLAY_GRID
 
 	void reflowLayout() override;
+	void handleTickle() override;
 
 	/**
 	 * Fill the list widget with all currently configured targets, and trigger

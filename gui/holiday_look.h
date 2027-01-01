@@ -29,6 +29,7 @@
 #include "graphics/surface.h"
 
 #include "gui/ThemeEngine.h"
+#include "gui/birthdays.h"
 #include "gui/holiday_settings.h"
 
 namespace Common {
@@ -67,6 +68,32 @@ public:
 	/** Give a newly loaded skin the theme's colors. */
 	void dressTheme();
 
+	// Birthdays
+
+	BirthdayList &birthdays() { return _birthdays; }
+	/** Whose birthday is celebrated today: nobody's with birthdays switched off. */
+	Common::Array<Common::U32String> birthdayNames() const;
+	/**
+	 * Whether to greet them now: once a day, when the player has just come to
+	 * the home screen. Saying yes counts as the day's greeting.
+	 */
+	bool takeBirthdayGreeting();
+	/** The birthday jingle, unless this day has had it since the app started. */
+	void playBirthdayJingle();
+	/** The player pressed something. */
+	void noteInput();
+
+	// For screens that draw themselves
+
+	typedef Common::SharedPtr<Graphics::Surface> Picture;
+	/** One of the theme's pictures, or the Basic look's if it can't be read, or null. */
+	Picture loadPicture(const Common::String &name, const Common::String &basicName = Common::String()) const;
+	/** The day's color for a part of the launcher, such as "panel". */
+	HolidayColor getColor(const char *role) const;
+	const BirthdayLook &getBirthdayLook() const { return _themes.getBirthday(); }
+	/** What is shown: a theme's id and style, or "" for Basic. */
+	const Common::String &getKey() const { return _key; }
+
 	/** How much of each side of a library this tall the film strips need, or 0. */
 	int filmMargin(int libraryHeight) const;
 
@@ -76,10 +103,7 @@ public:
 	bool showsBehindOverlay() const override;
 
 private:
-	typedef Common::SharedPtr<Graphics::Surface> Picture;
-
 	const HolidayVariant *pickVariant(Common::String &key) const;
-	Picture loadPicture(const Common::String &name, const Common::String &basicName) const;
 	void sendBackdrop();
 	void clearBackdrop();
 	void moveSprites(uint32 now);
@@ -93,7 +117,6 @@ private:
 	bool _offered;
 	bool _entered;
 
-	/** What is shown: a theme's id and style, or "" for Basic. */
 	Common::String _key;
 	HolidayVariant _look;
 
@@ -111,6 +134,13 @@ private:
 	float _bandTop, _bandBottom;   ///< The header's end and the footer's start, in screen heights
 	float _filmLeft, _filmRight, _filmSize; ///< The strips' centres, and their width in screen heights, or 0
 	uint32 _lastCheck, _lastSprites, _spritesStart, _lastMusic;
+
+	BirthdayList _birthdays;
+	bool _arrived;        ///< The player has just opened the app, or come back to it
+	bool _newDay;         ///< The day changed while the app was open
+	int _day;             ///< The day last looked at
+	uint32 _lastTick;
+	int _birthdayJingleDay;
 
 	bool _jinglePlayed;
 	Audio::SoundHandle _jingleHandle, _musicHandle;

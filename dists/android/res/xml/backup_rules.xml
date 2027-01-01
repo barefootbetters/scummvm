@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android 11 and older. Everything is backed up but the TV's account link,
      which a restored copy must not share (AccountLink.java), and the Google
-     account picked on it (PlayUser.java) -->
+     account picked on it (PlayUser.java), and the family's birthdays, which
+     stay on the device (gui/birthdays.h) -->
 <full-backup-content>
 	<exclude domain="sharedpref" path="account_link.xml" />
 	<exclude domain="sharedpref" path="play_user.xml" />
+	<exclude domain="file" path="birthdays.json" />
+	<exclude domain="file" path="birthdays.json.tmp" />
 </full-backup-content>

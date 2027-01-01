@@ -30,6 +30,7 @@
 #include "graphics/managed_surface.h"
 #include "graphics/surface.h"
 
+#include "gui/birthday_dialog.h"
 #include "gui/gui-manager.h"
 #include "gui/holiday_look.h"
 #include "gui/ThemeEval.h"
@@ -167,8 +168,6 @@ HolidayDialog::HolidayDialog()
 	_birthdays = new CheckboxWidget(this, 0, 0, 1, 1, _("Celebrate birthdays"), Common::U32String(), kBirthdaysCmd);
 	// I18N: Button that opens the list of birthdays in the family
 	_familyButton = new ButtonWidget(this, 0, 0, 1, 1, _("Family birthdays"), Common::U32String(), kFamilyBirthdaysCmd);
-	// There's no list to open yet
-	_familyButton->setEnabled(false);
 
 	_styleGroup->setValue(HolidaySettings::getStyle());
 	_birthdays->setState(HolidaySettings::getBirthdays());
@@ -219,7 +218,9 @@ void HolidayDialog::reflowLayout() {
 
 	_birthdays->setPos(area.left, y + (buttonH - switchHeight()) / 2);
 	_birthdays->setSize(cardW, switchHeight());
-	_familyButton->setPos(area.left + cardW + gap, y);
+	y += buttonH + gap / 2;
+	// On a row of its own, so that Down leads to one after the other
+	_familyButton->setPos(area.left, y);
 	_familyButton->setSize(widthFor(_familyButton), buttonH);
 
 	Dialog::reflowLayout();
@@ -246,6 +247,11 @@ void HolidayDialog::handleCommand(CommandSender *sender, uint32 cmd, uint32 data
 		HolidaySettings::setBirthdays(_birthdays->getState());
 		updateControls();
 		break;
+	case kFamilyBirthdaysCmd: {
+		FamilyBirthdaysDialog family;
+		family.runModal();
+		break;
+	}
 	case kChooseHolidaysCmd: {
 		ChooseHolidaysDialog holidays(_themes, (HolidayStyle)_styleGroup->getValue());
 		holidays.runModal();

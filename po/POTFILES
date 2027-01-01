@@ -1,6 +1,7 @@
 audio/mac_plugin.cpp
 
 gui/about.cpp
+gui/birthday_dialog.cpp
 gui/browser.cpp
 gui/chooser.cpp
 gui/cloudconnectionwizard.cpp

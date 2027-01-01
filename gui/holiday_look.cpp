@@ -54,6 +54,8 @@ const float kSpriteOpacityBehindText = 0.25f;
 /** Over how much of the screen's height a sprite gets that faint. */
 const float kBandFade = 0.05f;
 const int kSampleScale = 20;
+/** The GUI's loop stands still this long only while the app is in the background. */
+const uint32 kAwayTime = 3000;
 /** Of what it's recorded at: it's there to be quiet. */
 const int kMusicVolume = Audio::Mixer::kMaxChannelVolume / 2;
 const int kDuckedMusicVolume = kMusicVolume / 5;
@@ -254,8 +256,12 @@ bool loadHolidayThemes(HolidayThemes &themes) {
 HolidayLook::HolidayLook()
 	: _entered(false), _host(nullptr), _libraryShown(false), _bandTop(0), _bandBottom(1),
 	  _filmLeft(0), _filmRight(0), _filmSize(0),
-	  _lastCheck(0), _lastSprites(0), _spritesStart(0), _lastMusic(0), _jinglePlayed(false), _music(nullptr) {
+	  _lastCheck(0), _lastSprites(0), _spritesStart(0), _lastMusic(0),
+	  _arrived(false), _newDay(false), _day(0), _lastTick(0), _birthdayJingleDay(0), _jinglePlayed(false), _music(nullptr) {
 	_offered = loadHolidayThemes(_themes);
+	// Without the file's text, as the log must not have names in it
+	if (_offered && !_birthdays.load(BirthdayList::getFile()))
+		warning("Holiday themes: can't read the family's birthdays");
 }
 
 HolidayLook::~HolidayLook() {
@@ -298,6 +304,10 @@ void HolidayLook::refresh() {
 	if (!_offered)
 		return;
 	_lastCheck = g_system->getMillis(true);
+
+	const int day = today().dayNumber();
+	_newDay |= _day != 0 && day != _day;
+	_day = day;
 
 	Common::String key;
 	const HolidayVariant *variant = pickVariant(key);
@@ -348,8 +358,11 @@ void HolidayLook::enter() {
 	_entered = true;
 	refresh();
 	dressTheme();
-	if (!g_engine)
+	_lastTick = g_system->getMillis(true);
+	if (!g_engine) {
+		_arrived = true;
 		playJingle();
+	}
 	updateMusic();
 }
 
@@ -363,6 +376,9 @@ void HolidayLook::tick() {
 	if (!_offered || !_entered)
 		return;
 	const uint32 now = g_system->getMillis(true);
+	if (now - _lastTick >= kAwayTime)
+		_arrived = true;
+	_lastTick = now;
 	if (now - _lastCheck >= 1000)
 		refresh();
 	if (now - _lastMusic >= 200)
@@ -460,10 +476,10 @@ HolidayColor HolidayLook::textColor(TextColor id) const {
 	return color ? HolidayColor(color->r, color->g, color->b) : HolidayColor(255, 255, 255);
 }
 
-static HolidayColor roleColor(const HolidayVariant &look, const HolidayVariant &basic, const char *role) {
-	if (look.colors.contains(role))
-		return look.colors[role];
-	return basic.colors.getValOrDefault(role, HolidayColor());
+HolidayColor HolidayLook::getColor(const char *role) const {
+	if (_look.colors.contains(role))
+		return _look.colors.getVal(role);
+	return _themes.getBasic().colors.getValOrDefault(role, HolidayColor());
 }
 
 float HolidayLook::washFor(const Common::Rect &area, int width, int height, bool sprites, bool logo) const {
@@ -492,7 +508,7 @@ float HolidayLook::washFor(const Common::Rect &area, int width, int height, bool
 		darkest = blendColors(darkest, HolidayColor(0, 0, 0), kSpriteOpacityBehindText);
 		brightest = blendColors(brightest, HolidayColor(255, 255, 255), kSpriteOpacityBehindText);
 	}
-	const HolidayColor wash = roleColor(_look, _themes.getBasic(), "background");
+	const HolidayColor wash = getColor("background");
 	const float opacity = solidEnough(wash, textColor(kTextColorNormal), darkest, brightest, 0);
 	// Large lettering such as a logo's needs less contrast than text
 	if (logo && _themes.getBasic().colors.contains("logo"))
@@ -518,7 +534,7 @@ void HolidayLook::drawMain(Graphics::ManagedSurface &surface, const Common::Rect
 	_libraryShown = library;
 	// Text can be anywhere on the other screens; the library says where its own is
 	if (!library)
-		Painter(surface).fill(area, roleColor(_look, _themes.getBasic(), "background"), (uint)(washFor(area, surface.w, surface.h, false) * 255 + 0.5f));
+		Painter(surface).fill(area, getColor("background"), (uint)(washFor(area, surface.w, surface.h, false) * 255 + 0.5f));
 }
 
 void HolidayLook::drawPanel(Graphics::ManagedSurface &surface, const Common::Rect &panel) {
@@ -526,7 +542,7 @@ void HolidayLook::drawPanel(Graphics::ManagedSurface &surface, const Common::Rec
 	const bool sprites = !_look.effects.empty() && showsBehindOverlay();
 
 	// The header and the footer hold text right on the picture
-	const HolidayColor wash = roleColor(_look, _themes.getBasic(), "background");
+	const HolidayColor wash = getColor("background");
 	const Common::Rect header(0, 0, surface.w, panel.top), footer(0, panel.bottom, surface.w, surface.h);
 	const uint headerAlpha = (uint)(washFor(header, surface.w, surface.h, sprites, true) * 255 + 0.5f);
 	const uint footerAlpha = (uint)(washFor(footer, surface.w, surface.h, sprites) * 255 + 0.5f);
@@ -553,7 +569,7 @@ void HolidayLook::drawPanel(Graphics::ManagedSurface &surface, const Common::Rec
 		painter.fill(Common::Rect(panel.right, lower, surface.w, lower + 1), wash, footerAlpha * (fade - i) / fade);
 	}
 
-	const HolidayColor color = roleColor(_look, _themes.getBasic(), "panel");
+	const HolidayColor color = getColor("panel");
 	const uint alpha = (uint)(solidEnough(color, textColor(kTextColorGridItem), HolidayColor(0, 0, 0), HolidayColor(255, 255, 255), _themes.getPanelOpacity()) * 255 + 0.5f);
 	const int radius = MAX(surface.h / 90, 2);
 	for (int y = panel.top; y < panel.bottom; ++y) {
@@ -621,11 +637,55 @@ void HolidayLook::playJingle() {
 	_jinglePlayed = true;
 	if (!ConfMan.getBool("gui_sounds") || !g_system->getMixer()->isReady())
 		return;
-	Audio::SeekableAudioStream *stream = openSound(_look.jingle);
+	Audio::SeekableAudioStream *stream = nullptr;
+	if (!birthdayNames().empty()) {
+		stream = openSound(_themes.getBirthday().jingle);
+		_birthdayJingleDay = _day;
+	}
+	if (!stream)
+		stream = openSound(_look.jingle);
 	if (!stream)
 		stream = openSound(_themes.getBasic().jingle);
 	if (stream)
 		g_system->getMixer()->playStream(Audio::Mixer::kSFXSoundType, &_jingleHandle, stream);
+}
+
+// Birthdays
+
+Common::Array<Common::U32String> HolidayLook::birthdayNames() const {
+	if (!_offered || !HolidaySettings::getBirthdays())
+		return Common::Array<Common::U32String>();
+	return _birthdays.namesOn(today());
+}
+
+bool HolidayLook::takeBirthdayGreeting() {
+	if (!_arrived)
+		return false;
+	// A birthday added later waits for the next time
+	_arrived = _newDay = false;
+	const HolidayDate date = today();
+	if (birthdayNames().empty() || (_birthdays.greeted.isValid() && _birthdays.greeted.dayNumber() == date.dayNumber()))
+		return false;
+	_birthdays.greeted = date;
+	if (!_birthdays.save(BirthdayList::getFile()))
+		warning("Holiday themes: can't save the family's birthdays");
+	return true;
+}
+
+void HolidayLook::playBirthdayJingle() {
+	if (_birthdayJingleDay == _day || !ConfMan.getBool("gui_sounds") || !g_system->getMixer()->isReady())
+		return;
+	_birthdayJingleDay = _day;
+	Audio::Mixer *mixer = g_system->getMixer();
+	mixer->stopHandle(_jingleHandle);
+	if (Audio::SeekableAudioStream *stream = openSound(_themes.getBirthday().jingle))
+		mixer->playStream(Audio::Mixer::kSFXSoundType, &_jingleHandle, stream);
+}
+
+void HolidayLook::noteInput() {
+	// An app left open overnight greets when someone is there, not at midnight
+	if (_newDay)
+		_arrived = true;
 }
 
 void HolidayLook::updateMusic() {
