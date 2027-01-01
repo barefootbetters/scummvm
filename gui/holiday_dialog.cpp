@@ -237,7 +237,8 @@ void HolidayDialog::reflowLayout() {
 	y += cardH + gap;
 
 	_holidaysButton->setPos(area.left, y);
-	_holidaysButton->setSize(widthFor(_holidaysButton), buttonH);
+	// Under all three pictures, so that Down from any of them leads to it
+	_holidaysButton->setSize(area.width(), buttonH);
 	y += buttonH + gap;
 
 	_birthdays->setPos(area.left, y + (buttonH - switchHeight()) / 2);
@@ -255,11 +256,13 @@ void HolidayDialog::updateControls() {
 }
 
 void HolidayDialog::handleCommand(CommandSender *sender, uint32 cmd, uint32 data) {
+	// Showing the settings isn't picking them: one never picked follows the default
+	if (!isVisible())
+		return;
+
 	switch (cmd) {
 	case kHolidayStyleCmd:
-		// Showing the style isn't picking it: one never picked follows the default
-		if (isVisible())
-			HolidaySettings::setStyle((HolidayStyle)data);
+		HolidaySettings::setStyle((HolidayStyle)data);
 		updateControls();
 		break;
 	case kBirthdaysCmd:
