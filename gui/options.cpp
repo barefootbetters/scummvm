@@ -24,6 +24,7 @@
 #include "gui/themebrowser.h"
 #include "gui/message.h"
 #include "gui/gui-manager.h"
+#include "gui/holiday_dialog.h"
 #include "gui/options.h"
 #include "gui/widgets/popup.h"
 #include "gui/widgets/tab.h"
@@ -101,6 +102,7 @@ enum {
 	kChoosePluginsDirCmd	= 'chpl',
 	kPluginsPathClearCmd	= 'clpl',
 	kChooseThemeCmd			= 'chtf',
+	kHolidayThemesCmd		= 'hldy',
 	kUpdateIconsCmd			= 'upic',
 	kUpdateShadersCmd		= 'upsh',
 	kChooseShaderCmd        = 'chsh',
@@ -2760,6 +2762,12 @@ void GlobalOptionsDialog::addGUIControls(GuiObject *boss, const Common::String &
 		_guiSounds->setState(ConfMan.getBool("gui_sounds", _domain));
 	}
 
+	// Likewise only in a build with holiday themes, and a theme with a place for the button
+	int16 holidayX, holidayY, holidayW, holidayH;
+	if (HolidayDialog::isOffered() &&
+			g_gui.xmlEval()->getWidgetData(prefix + "HolidayThemes", holidayX, holidayY, holidayW, holidayH))
+		new ButtonWidget(boss, prefix + "HolidayThemes", _("Holiday Themes"), _("Choose how the launcher looks at holidays"), kHolidayThemesCmd);
+
 	_guiDisableBDFScaling = new CheckboxWidget(boss, prefix + "DisableBDFScaling",
 		_("Disable fixed font scaling"),
 		_("Do not upscale fixed size fonts in the GUI. This reduces artefacts on low resolution screens.")
@@ -3549,6 +3557,11 @@ void GlobalOptionsDialog::handleCommand(CommandSender *sender, uint32 cmd, uint3
 			_curTheme->setLabel(browser.getSelectedName());
 			_curTheme->setFontColor(ThemeEngine::FontColor::kFontColorNormal);
 		}
+		break;
+	}
+	case kHolidayThemesCmd: {
+		HolidayDialog holidays;
+		holidays.runModal();
 		break;
 	}
 	case kRandomSeedClearCmd: {
