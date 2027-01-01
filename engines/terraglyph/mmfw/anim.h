@@ -153,8 +153,10 @@ public:
 	/**
 	 * Stop, then start at @p label (0x4064F0): the sprites are hidden and the
 	 * channels stopped (0x423DB0, 0x406A30) before the next frame runs.
+	 * With @p showUntilFrame the sprites are hidden only as that frame runs,
+	 * for the room, which may be drawn before it.
 	 */
-	void playLabel(int16 label);
+	void playLabel(int16 label, bool showUntilFrame = false);
 	/** A callback under @p key (0x406290): op 10 with the key fires it */
 	void registerKey(int32 key);
 	/** The next key an op 10 fired, or -1 */
@@ -193,6 +195,7 @@ private:
 
 	void execute(uint k);
 	void clearRepeat();
+	void hideSprites();
 	void stopChannel(uint channel);
 	bool isChannelBusy(int channel) const;
 	void warnStep(uint k, const Common::String &what);
@@ -215,6 +218,7 @@ private:
 	int32 _time = kHold;
 	uint32 _nextAt = 0;
 	bool _due = false, _ended = false;
+	bool _hideFirst = false; // playLabel()'s sprites, still to hide
 	int16 _label = 0;
 	uint _frameStep = 0;
 	bool _repeat = false;

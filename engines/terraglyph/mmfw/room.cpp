@@ -881,6 +881,12 @@ uint ToolbarChecker::run() {
 	return failed;
 }
 
+/** The labels Scooby's class plays at once (0x42F690's table, 0x42F72C); it queues the rest until its rest label's key 1 (WP-173) */
+bool isUnqueuedLabel(int16 label) {
+	static const int16 kLabels[] = { 26, 27, 28, 29, 32, 33, 65, 66, 67, 72, 73, 74, 75, 234, 236, 238, 240 };
+	return Common::find(kLabels, kLabels + ARRAYSIZE(kLabels), label) != kLabels + ARRAYSIZE(kLabels);
+}
+
 } // End of anonymous namespace
 
 uint checkToolbarObjects(const MmfwScripts &sc, const TerraglyphEngine &engine) {
@@ -1536,8 +1542,11 @@ bool MmfwRoom::sayAs(Avatar &a, MmfwScripts::Resource sound, uint32 now, bool fr
 	}
 	debugC(1, kDebugAudio, "room %s: %s says %s, %u ms, %u lip-sync bytes%s", _name.c_str(), a.name.c_str(),
 	       _engine.describeResource(sound.value, false).c_str(), a.lengthMs, a.lip.size(), _silent ? ", silently" : "");
-	// 0x4416C0: the talking label, then the lips every tick (tag 4).
-	goLabel(a, kTalkLabel);
+	// 0x4416C0: the talking label, with the stop (0x44172A), then the lips
+	// every tick (tag 4). Scooby's class queues the line until his rest
+	// label's key 1 (0x42F620), when nothing of his plays; here it starts at
+	// once, so without the stop (WP-173).
+	goLabel(a, kTalkLabel, !a.keyedClass);
 	a.talking = true;
 	a.fromSequence = fromSequence;
 	a.startedAt = now;
@@ -1569,8 +1578,9 @@ void MmfwRoom::lineEnded(Avatar &a, uint32 now) {
 	debugC(2, kDebugScript, "room %s: line ended, %s; shown %s", _name.c_str(), said.probe.c_str(), said.shown.c_str());
 	_said.push_back(said);
 	// Back to rest when the line ends (Inferred: 0x440320 counts the line
-	// done; the avatar's talking label loops until it's sent elsewhere).
-	goLabel(a, a.restLabel);
+	// done; the avatar's talking label loops until it's sent elsewhere), with
+	// the stop (0x441B0C).
+	goLabel(a, a.restLabel, true);
 	// A sequence's line ends its wait (0x440320); a click's or the idle
 	// timer's (0x42FF20) only the room's talking.
 	if (a.fromSequence)
@@ -1585,10 +1595,30 @@ void MmfwRoom::playLabel(int32 id, int32 label, uint32 now) {
 		        label);
 		return;
 	}
-	// 0x441A10: back to the rest label, then to this one.
-	Avatar &a = *_avatars[k];
-	goLabel(a, a.restLabel);
-	goLabel(a, (int16)label);
+	playFromRest(*_avatars[k], (int16)label, now);
+}
+
+void MmfwRoom::playFromRest(Avatar &a, int16 label, uint32 now) {
+	// 0x441A10: the voice stopped and its line over, the rest label (0x441A2D),
+	// then this one (0x441AE5), each with the stop. A label Scooby's class
+	// queues starts in the game once nothing of his plays; here it starts at
+	// once, so it cuts nothing.
+	const bool stop = !a.keyedClass || isUnqueuedLabel(label);
+	if (stop)
+		cutLine(a, now);
+	goLabel(a, a.restLabel, stop);
+	goLabel(a, label, stop);
+}
+
+void MmfwRoom::cutLine(Avatar &a, uint32 now) {
+	if (!a.talking)
+		return;
+	debugC(1, kDebugScript, "room %s: %s's line cut off after %u ms of %u", _name.c_str(), a.name.c_str(), now - a.startedAt, a.lengthMs);
+	g_system->getMixer()->stopHandle(a.voice);
+	// Its end is called back, as a whole line's is (0x40EAA0).
+	if (a.fromSequence)
+		_sequence.lineEnded();
+	a.talking = a.fromSequence = false;
 }
 
 bool MmfwRoom::hasAvatarLabel(int32 id, int32 label) const {
@@ -1702,11 +1732,7 @@ void MmfwRoom::cutLines(uint32 now) {
 	// 0x4401A0: each of the room's avatars to label 2 through its +8
 	// (0x441A10), which stops its voice first. Scrappy isn't one of them.
 	for (const Common::SharedPtr<Avatar> &a : _avatars) {
-		if (a->talking) {
-			debugC(1, kDebugScript, "room %s: %s's line cut off after %u ms of %u", _name.c_str(), a->name.c_str(), now - a->startedAt, a->lengthMs);
-			a->talking = a->fromSequence = false;
-			g_system->getMixer()->stopHandle(a->voice);
-		}
+		cutLine(*a, now);
 		playLabel(a->id, 2, now);
 	}
 }
@@ -1762,7 +1788,7 @@ bool MmfwRoom::update(uint32 now) {
 		// Its keys (WP-158).
 		for (int32 key = a.player->takeFiredKey(); key >= 0; key = a.player->takeFiredKey()) {
 			if (key == 0) {
-				goLabel(a, a.restLabel); // 0x4418A0: 0x4064C0 with its rest label
+				goLabel(a, a.restLabel, false); // 0x4418A0: 0x4064C0 with its rest label, no stop
 			} else if (key == 2) {
 				a.keyHeld = true; // 0x441820: 0x406530, its time the hold
 				break;
@@ -1795,8 +1821,8 @@ bool MmfwRoom::update(uint32 now) {
 		changed |= _toolbar.snackBox->update(now);
 		for (int32 key = _toolbar.snackBox->takeFiredKey(); key >= 0; key = _toolbar.snackBox->takeFiredKey()) {
 			// 0x4428E0: label 231, the box at rest, and both digits shown
-			// with the pictures they last held.
-			_toolbar.snackBox->gotoLabel(231);
+			// with the pictures they last held. With the stop (0x4428E8).
+			_toolbar.snackBox->playLabel(231, true);
 			if (_toolbar.digitsSet) {
 				_toolbar.tens.shown = _toolbar.units.shown = true;
 				_toolbar.digitsShown = true;
@@ -2359,13 +2385,16 @@ bool MmfwRoom::isBusy(const Avatar &a) const {
 	return !a.player->isHeld() && !a.keyHeld;
 }
 
-void MmfwRoom::goLabel(Avatar &a, int16 label) {
+void MmfwRoom::goLabel(Avatar &a, int16 label, bool stop) {
 	a.keyHeld = false;
 	// Scooby's class sets its busy byte as it plays a label (Inferred: it is
 	// cleared only by its rest label's key 1, 0x42F810).
 	if (label != a.restLabel)
 		a.keyedBusy = true;
-	a.player->gotoLabel(label);
+	if (stop)
+		a.player->playLabel(label, true);
+	else
+		a.player->gotoLabel(label);
 }
 
 bool MmfwRoom::isQuiet() const {
@@ -2395,8 +2424,7 @@ Common::String MmfwRoom::fidget(Avatar &a, uint32 now) {
 	// 0x42F190: the label it holds, after the rest label (the vtable's +8);
 	// then the next, if it is under 6 and the animation has it, else 3.
 	const int16 label = a.fidget;
-	goLabel(a, a.restLabel);
-	goLabel(a, label);
+	playFromRest(a, label, now);
 	const Common::Array<int16> &labels = a.player->getAnimation().getLabels();
 	const int16 next = label + 1;
 	a.fidget = next < 6 && Common::find(labels.begin(), labels.end(), next) != labels.end() ? next : 3;
@@ -2984,7 +3012,7 @@ Common::SharedPtr<MmfwRoom::Avatar> MmfwRoom::loadAvatar(const byte *p, Common::
 		return Common::SharedPtr<Avatar>();
 	}
 	a->player->setSilent(_silent);
-	a->player->gotoLabel(a->restLabel);
+	a->player->playLabel(a->restLabel, true); // 0x44155F
 	// Its keys (WP-158); Scooby's class by its rest label's key 1.
 	a->player->registerKey(0);
 	a->player->registerKey(1);
@@ -3122,8 +3150,9 @@ bool MmfwRoom::loadToolbar(int32 value, Common::String &wrong) {
 			if (t.tag == 4) {
 				tb.van = player;
 				tb.vanAt = at;
-				// At rest at label 226 (0x442D10, its first).
-				tb.van->gotoLabel(226);
+				// At rest at label 226 (0x442C3C). 0x442D10 plays it too,
+				// under key 0, which no step of TOOLBAR_MM fires.
+				tb.van->playLabel(226, true);
 			} else {
 				tb.snackBox = player;
 				tb.snackAt = at;
@@ -3266,10 +3295,11 @@ void MmfwRoom::setSlot(uint k, int32 item) {
 
 void MmfwRoom::showDigits() {
 	// 0x442940: the count's tens and units from the digits, side by side and
-	// centred on the snack box's place plus tag 7; label 231.
+	// centred on the snack box's place plus tag 7; label 231, with the stop
+	// (0x442A9E), which ends a shake's sound.
 	Toolbar &tb = _toolbar;
 	tb.count = _state.slots[0];
-	tb.snackBox->gotoLabel(231);
+	tb.snackBox->playLabel(231, true);
 	tb.digitsShown = tb.digitsSet = false;
 	tb.tens.shown = tb.units.shown = false;
 	if (tb.digits.size() < 10)
@@ -3300,10 +3330,10 @@ bool MmfwRoom::isSnackBoxShown() const {
 }
 
 void MmfwRoom::hideDigits() {
-	// 0x442910: the digits hidden, label 232.
+	// 0x442910: the digits hidden, label 232, with the stop (0x442934).
 	_toolbar.tens.shown = _toolbar.units.shown = false;
 	_toolbar.digitsShown = false;
-	_toolbar.snackBox->gotoLabel(232);
+	_toolbar.snackBox->playLabel(232, true);
 }
 
 void MmfwRoom::refreshToolbar() {
@@ -3348,7 +3378,8 @@ void MmfwRoom::slideTick() {
 	// 0x444BF0, every +0x24 ms. From shut: +0x28 px a tick to 0, label 229
 	// when its left passes the screen's width less the distance (-120), 226
 	// at 0. From open: on to the right, off the screen; back at -640, label
-	// 229; on to its rest, 226 there.
+	// 229; on to its rest, 226 there. Only 226 is played with the stop
+	// (0x444D5E, 0x444DF3); 227 and 229 go by 0x4064C0.
 	Toolbar &tb = _toolbar;
 	const int32 width = 640;
 	int32 x = tb.x + tb.step;
@@ -3377,7 +3408,7 @@ void MmfwRoom::slideTick() {
 	if (!done)
 		return;
 	tb.sliding = false;
-	tb.van->gotoLabel(226);
+	tb.van->playLabel(226, true);
 	tb.wrapped = false;
 	const int callback = tb.fromOpen ? 0 : tb.callback;
 	tb.callback = 0;
@@ -3655,9 +3686,8 @@ Common::String MmfwRoom::clickSnack(int k, uint32 now) {
 		backToNormal(now);
 		return who + "busy, so nothing; the normal state, the refresh";
 	}
-	// 0x438120: label 199 (Inferred: from the rest label, as op 2's).
-	goLabel(a, a.restLabel);
-	goLabel(a, kSnackLabel);
+	// 0x438120: label 199 by the vtable's +8 (0x438219), as op 2's.
+	playFromRest(a, kSnackLabel, now);
 	// The room's +0x48: the Game Center's (0x44DEC0) sets flag 5, then
 	// 0x438260; a GenericScene's is 0x438260 alone (WP-167). 0x438260: slot
 	// 0 less one, the toolbar shut.

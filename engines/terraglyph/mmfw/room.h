@@ -334,6 +334,9 @@ public:
 	bool isHidden() const { return _film || _fullScreen; }
 	uint getAvatarCount() const { return _avatars.size(); }
 	const Avatar &getAvatar(uint index) const { return *_avatars[index]; }
+	/** The toolbar's Mystery Machine and snack box, for the self-test; null with no toolbar (WP-173) */
+	const MmfwAnimPlayer *getVan() const { return _toolbar.van.get(); }
+	const MmfwAnimPlayer *getSnackBox() const { return _toolbar.snackBox.get(); }
 	int findAvatar(int32 id) const;
 	const Common::Array<Region> &getRegions() const { return _regions; }
 	/** What a region's index names: an exit's scene, a picture's or an animation's ID */
@@ -478,6 +481,8 @@ private:
 	int32 findTagged(uint16 tag) const;
 	int findSequence(int32 id) const;
 	void lineEnded(Avatar &a, uint32 now);
+	/** Stop @p a's line before its end, if it says one (0x441A1F) */
+	void cutLine(Avatar &a, uint32 now);
 	bool startFilm(const MmfwFilms &films, uint index, uint32 now);
 	void filmOver(uint32 now);
 	/** The screen's MD5, for the self-test's silent passes; "" otherwise */
@@ -523,8 +528,10 @@ private:
 	/** A draw from @p lo to @p hi (0x42B950), or the raw draw (0x42B8D0) for 0 to 0x7FFFFFFF */
 	int32 draw(int32 lo, int32 hi);
 	bool isBusy(const Avatar &a) const;
-	/** Send @p a to @p label, ending a key 2's hold */
-	void goLabel(Avatar &a, int16 label);
+	/** Send @p a to @p label, ending a key 2's hold; with @p stop its animation is stopped first (0x4064F0, not 0x4064C0) */
+	void goLabel(Avatar &a, int16 label, bool stop);
+	/** 0x441A10: @p a's line cut, its rest label, then @p label, each with the stop */
+	void playFromRest(Avatar &a, int16 label, uint32 now);
 	bool anyTalking() const;
 	/** 0x42F190: the next fidget */
 	Common::String fidget(Avatar &a, uint32 now);
