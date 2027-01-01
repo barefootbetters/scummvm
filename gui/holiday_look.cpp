@@ -253,6 +253,7 @@ bool loadHolidayThemes(HolidayThemes &themes) {
 
 HolidayLook::HolidayLook()
 	: _entered(false), _host(nullptr), _libraryShown(false), _bandTop(0), _bandBottom(1),
+	  _filmLeft(0), _filmRight(0), _filmSize(0),
 	  _lastCheck(0), _lastSprites(0), _spritesStart(0), _lastMusic(0), _jinglePlayed(false), _music(nullptr) {
 	_offered = loadHolidayThemes(_themes);
 }
@@ -308,8 +309,11 @@ void HolidayLook::refresh() {
 
 	clearBackdrop();
 	_scaled.reset();
+	_frameScaled.reset();
 	_sample.reset();
 	_effectPictures.clear();
+	_filmPictures.clear();
+	_filmSize = 0;
 	const HolidayVariant &basic = _themes.getBasic();
 	_background = loadPicture(_look.background, basic.background);
 	_frame = loadPicture(_look.frame, basic.frame);
@@ -318,6 +322,11 @@ void HolidayLook::refresh() {
 		_sample = Picture(_background->scale(MAX(_background->w / kSampleScale, 1), MAX(_background->h / kSampleScale, 1), true), Graphics::SurfaceDeleter());
 		for (const HolidayEffect &effect : _look.effects)
 			_effectPictures.push_back(loadPicture(effect.image, Common::String()));
+		// A strip closes up over a picture that can't be read
+		for (const Common::String &image : _look.film.images) {
+			if (Picture picture = loadPicture(image, Common::String()))
+				_filmPictures.push_back(picture);
+		}
 	}
 
 	dressTheme();
@@ -377,6 +386,8 @@ void HolidayLook::sendBackdrop() {
 	nothing.init(1, 1, 4, const_cast<byte *>(kClear), Graphics::PixelFormat::createFormatRGBA32());
 	for (const Picture &picture : _effectPictures)
 		pictures.push_back(picture ? picture.get() : &nothing);
+	for (const Picture &picture : _filmPictures)
+		pictures.push_back(picture.get());
 	_host->setBackdrop(_background.get(), pictures);
 	_spritesStart = _lastSprites = g_system->getMillis(true);
 }
@@ -389,7 +400,7 @@ void HolidayLook::clearBackdrop() {
 }
 
 void HolidayLook::moveSprites(uint32 now) {
-	if (_look.effects.empty())
+	if (_look.effects.empty() && _filmPictures.empty())
 		return;
 	_lastSprites = now;
 	Common::Array<Graphics::BackdropSprite> sprites;
@@ -411,8 +422,37 @@ void HolidayLook::moveSprites(uint32 now) {
 				sprites.push_back(sprite);
 			}
 		}
+
+		if (_filmSize > 0) {
+			const HolidayFilm &film = _look.film;
+			const float height = (_bandBottom - _bandTop) / film.shown;
+			for (int i = 0; i < 2 * (film.shown + 1); ++i) {
+				const bool right = i > film.shown;
+				float offset;
+				Graphics::BackdropSprite sprite;
+				sprite.picture = _look.effects.size() + film.getPicture(right, i % (film.shown + 1), now - _spritesStart, _filmPictures.size(), offset);
+				sprite.x = right ? _filmRight : _filmLeft;
+				sprite.y = right ? _bandBottom - (offset + 0.5f) * height : _bandTop + (offset + 0.5f) * height;
+				sprite.size = _filmSize;
+				sprite.opacity = 1;
+				sprite.top = _bandTop;
+				sprite.bottom = _bandBottom;
+				sprites.push_back(sprite);
+			}
+		}
 	}
 	_host->setBackdropSprites(sprites);
+}
+
+static int filmGap(int libraryHeight) {
+	return libraryHeight / 32;
+}
+
+int HolidayLook::filmMargin(int libraryHeight) const {
+	if (!_offered || _filmPictures.empty() || !showsBehindOverlay())
+		return 0;
+	const Graphics::Surface &picture = *_filmPictures[0];
+	return libraryHeight * picture.w / (_look.film.shown * picture.h) + filmGap(libraryHeight);
 }
 
 HolidayColor HolidayLook::textColor(TextColor id) const {
@@ -426,7 +466,7 @@ static HolidayColor roleColor(const HolidayVariant &look, const HolidayVariant &
 	return basic.colors.getValOrDefault(role, HolidayColor());
 }
 
-float HolidayLook::washFor(const Common::Rect &area, int width, int height, bool sprites) const {
+float HolidayLook::washFor(const Common::Rect &area, int width, int height, bool sprites, bool logo) const {
 	const Common::Rect place = coverScreen(*_sample, width, height);
 	HolidayColor darkest(255, 255, 255), brightest(0, 0, 0);
 	float low = 22, high = 0;
@@ -452,7 +492,12 @@ float HolidayLook::washFor(const Common::Rect &area, int width, int height, bool
 		darkest = blendColors(darkest, HolidayColor(0, 0, 0), kSpriteOpacityBehindText);
 		brightest = blendColors(brightest, HolidayColor(255, 255, 255), kSpriteOpacityBehindText);
 	}
-	return solidEnough(roleColor(_look, _themes.getBasic(), "background"), textColor(kTextColorNormal), darkest, brightest, 0);
+	const HolidayColor wash = roleColor(_look, _themes.getBasic(), "background");
+	const float opacity = solidEnough(wash, textColor(kTextColorNormal), darkest, brightest, 0);
+	// Large lettering such as a logo's needs less contrast than text
+	if (logo && _themes.getBasic().colors.contains("logo"))
+		return solidEnough(wash, _themes.getBasic().colors.getVal("logo"), darkest, brightest, opacity, 3);
+	return opacity;
 }
 
 void HolidayLook::drawMain(Graphics::ManagedSurface &surface, const Common::Rect &area, bool library) {
@@ -483,12 +528,20 @@ void HolidayLook::drawPanel(Graphics::ManagedSurface &surface, const Common::Rec
 	// The header and the footer hold text right on the picture
 	const HolidayColor wash = roleColor(_look, _themes.getBasic(), "background");
 	const Common::Rect header(0, 0, surface.w, panel.top), footer(0, panel.bottom, surface.w, surface.h);
-	const uint headerAlpha = (uint)(washFor(header, surface.w, surface.h, sprites) * 255 + 0.5f);
+	const uint headerAlpha = (uint)(washFor(header, surface.w, surface.h, sprites, true) * 255 + 0.5f);
 	const uint footerAlpha = (uint)(washFor(footer, surface.w, surface.h, sprites) * 255 + 0.5f);
 	painter.fill(header, wash, headerAlpha);
 	painter.fill(footer, wash, footerAlpha);
 	_bandTop = panel.top / (float)surface.h;
 	_bandBottom = panel.bottom / (float)surface.h;
+	// The strips go in the room that the library left for them
+	const int margin = filmMargin(panel.height()), strip = margin - filmGap(panel.height());
+	_filmSize = 0;
+	if (margin > 0 && panel.left >= margin && surface.w - panel.right >= margin) {
+		_filmSize = strip / (float)surface.h;
+		_filmLeft = (panel.left - margin + strip / 2.0f) / surface.w;
+		_filmRight = (panel.right + margin - strip / 2.0f) / surface.w;
+	}
 	// Beside the panel they end softly
 	const int fade = MIN<int>(surface.h / 10, panel.height() / 2);
 	for (int i = 0; i < fade; ++i) {
@@ -532,20 +585,31 @@ void HolidayLook::drawPanel(Graphics::ManagedSurface &surface, const Common::Rec
 void HolidayLook::drawTileFrame(Graphics::ManagedSurface &surface, const Common::Rect &card, int thickness, const Common::Rect &clip) {
 	if (!_frame || thickness <= 0 || card.width() <= 2 * thickness || card.height() <= 2 * thickness)
 		return;
-	// The picture's outer thirds are the frame's corners and sides
-	const int fromX[] = { 0, _frame->w / 3, _frame->w - _frame->w / 3, _frame->w };
-	const int fromY[] = { 0, _frame->h / 3, _frame->h - _frame->h / 3, _frame->h };
-	const int toX[] = { card.left, card.left + thickness, card.right - thickness, card.right };
-	const int toY[] = { card.top, card.top + thickness, card.bottom - thickness, card.bottom };
+	// The picture's outer thirds, at the frame's size: its corners, and sides that repeat
+	if (!_frameScaled || _frameScaled->w != 3 * thickness)
+		_frameScaled = Picture(_frame->scale(3 * thickness, 3 * thickness, true), Graphics::SurfaceDeleter());
+	const int right = card.right - thickness, bottom = card.bottom - thickness;
 	Painter painter(surface);
-	for (int row = 0; row < 3; ++row) {
-		for (int column = 0; column < 3; ++column) {
-			if (row == 1 && column == 1)
-				continue;
-			painter.stretch(*_frame, Common::Rect(fromX[column], fromY[row], fromX[column + 1], fromY[row + 1]),
-				Common::Rect(toX[column], toY[row], toX[column + 1], toY[row + 1]), clip);
-		}
+	auto draw = [&](int column, int row, int x, int y, const Common::Rect &area) {
+		Common::Rect visible(area);
+		visible.clip(clip);
+		if (visible.isEmpty())
+			return;
+		painter.stretch(*_frameScaled, Common::Rect(column * thickness, row * thickness, (column + 1) * thickness, (row + 1) * thickness),
+			Common::Rect(x, y, x + thickness, y + thickness), visible);
+	};
+	for (int x = card.left + thickness; x < right; x += thickness) {
+		draw(1, 0, x, card.top, Common::Rect(x, card.top, MIN(x + thickness, right), card.top + thickness));
+		draw(1, 2, x, bottom, Common::Rect(x, bottom, MIN(x + thickness, right), card.bottom));
 	}
+	for (int y = card.top + thickness; y < bottom; y += thickness) {
+		draw(0, 1, card.left, y, Common::Rect(card.left, y, card.left + thickness, MIN(y + thickness, bottom)));
+		draw(2, 1, right, y, Common::Rect(right, y, card.right, MIN(y + thickness, bottom)));
+	}
+	draw(0, 0, card.left, card.top, card);
+	draw(2, 0, right, card.top, card);
+	draw(0, 2, card.left, bottom, card);
+	draw(2, 2, right, bottom, card);
 }
 
 // Sound

@@ -34,6 +34,7 @@ struct BackdropSprite {
 	float x, y;     ///< Its centre
 	float size;     ///< Its width, in window heights
 	float opacity;
+	float top = 0.0f, bottom = 1.0f; ///< What is above or below these isn't shown
 };
 
 /**

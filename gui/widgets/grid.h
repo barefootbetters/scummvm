@@ -259,6 +259,8 @@ public:
 	bool			_playBand;
 
 	bool			_isTitlesVisible;
+	/** Room the layout gives the grid that it leaves free at each side. */
+	int				_sideMargin = 0;
 
 	GridItemInfo	*_selectedEntry;
 

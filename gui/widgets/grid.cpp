@@ -1402,6 +1402,8 @@ void GridWidget::calcEntrySizes() {
 
 void GridWidget::reflowLayout() {
 	Widget::reflowLayout();
+	_x += _sideMargin;
+	_w = MAX(_w - 2 * _sideMargin, 1);
 	destroyItems();
 
 	// Recompute thumbnail size

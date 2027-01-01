@@ -26,6 +26,7 @@
 #include "common/hash-str.h"
 #include "common/hashmap.h"
 #include "common/str.h"
+#include "common/str-array.h"
 #include "common/ustr.h"
 
 #include "gui/holiday_calendar.h"
@@ -59,7 +60,7 @@ HolidayColor readableOn(const HolidayColor &text, const Common::Array<HolidayCol
  * How solid a color has to be so that text on it reads over anything between
  * two colors. At least @p opacity.
  */
-float solidEnough(const HolidayColor &color, const HolidayColor &text, const HolidayColor &darkest, const HolidayColor &brightest, float opacity);
+float solidEnough(const HolidayColor &color, const HolidayColor &text, const HolidayColor &darkest, const HolidayColor &brightest, float opacity, float contrast = 4.5f);
 
 /** Colors by the part of the launcher they're for, such as "panel". */
 typedef Common::HashMap<Common::String, HolidayColor> HolidayColors;
@@ -88,6 +89,27 @@ struct HolidayEffect {
 };
 
 /** One holiday theme in one style. Files are in the holiday folder; "" is none. */
+/**
+ * Pictures that pass beside the library like two strips of film. The left one
+ * climbs and starts with the first picture at its top. The right one comes
+ * down and starts with the last picture at its bottom. Both go round.
+ */
+struct HolidayFilm {
+	Common::StringArray images;
+	int shown;         ///< How many pictures fit beside the library
+	float secondsEach; ///< How long a picture takes to make room for the next
+
+	HolidayFilm() : shown(5), secondsEach(4) {}
+
+	/**
+	 * What is at a place on a strip, of count pictures. Places count from
+	 * where the strip starts: the left one's top and the right one's bottom.
+	 * @param offset  set to where the picture's start is, in pictures: 0 is
+	 *                the strip's start, and it's -1 when it has just left
+	 */
+	int getPicture(bool rightStrip, int place, uint32 milliseconds, int count, float &offset) const;
+};
+
 struct HolidayVariant {
 	Common::U32String name;
 	Common::String thumbnail;
@@ -98,6 +120,7 @@ struct HolidayVariant {
 	Common::String jingle;
 	Common::String music;
 	Common::Array<HolidayEffect> effects;
+	HolidayFilm film; ///< The same in both styles
 };
 
 struct HolidayTheme {

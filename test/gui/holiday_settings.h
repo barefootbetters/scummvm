@@ -53,6 +53,35 @@ public:
 		TS_ASSERT_EQUALS(themes.getPreview(GUI::kHolidayStyleFaith), "f.png");
 	}
 
+	void test_film() {
+		GUI::HolidayThemes themes;
+		Common::String error;
+		TS_ASSERT(themes.parse("{\"themes\":[{\"id\":\"a\",\"from\":\"02-01\",\"to\":\"02-29\","
+			"\"film\":{\"images\":[\"1.png\",\"../2.png\",3,\"2.png\",\"3.png\"],\"shown\":2,\"secondsEach\":0},"
+			"\"secular\":{\"name\":\"A\"},\"faith\":{\"name\":\"A\"}}]}", error));
+		const GUI::HolidayFilm &film = themes.getThemes()[0].faith.film;
+		TS_ASSERT_EQUALS(film.images.size(), 3u);
+		TS_ASSERT_EQUALS(film.images[1], "2.png");
+		TS_ASSERT_EQUALS(film.secondsEach, 2);
+		TS_ASSERT_EQUALS(themes.getThemes()[0].secular.film.images.size(), 3u);
+
+		// The left strip starts with the first picture, the right one with the last
+		float offset;
+		TS_ASSERT_EQUALS(film.getPicture(false, 0, 0, 3, offset), 0);
+		TS_ASSERT_EQUALS(offset, 0);
+		TS_ASSERT_EQUALS(film.getPicture(false, 1, 0, 3, offset), 1);
+		TS_ASSERT_EQUALS(film.getPicture(true, 0, 0, 3, offset), 2);
+		TS_ASSERT_EQUALS(film.getPicture(true, 1, 0, 3, offset), 1);
+		// Half of the first picture has gone
+		TS_ASSERT_EQUALS(film.getPicture(false, 0, 1000, 3, offset), 0);
+		TS_ASSERT_DELTA(offset, -0.5f, 0.001f);
+		// The next one, and round again
+		TS_ASSERT_EQUALS(film.getPicture(false, 0, 2000, 3, offset), 1);
+		TS_ASSERT_EQUALS(film.getPicture(true, 0, 2000, 3, offset), 1);
+		TS_ASSERT_EQUALS(film.getPicture(false, 2, 4000, 3, offset), 1);
+		TS_ASSERT_EQUALS(film.getPicture(true, 0, 6000, 3, offset), 2);
+	}
+
 	void test_bad_themes() {
 		static const char *const bad[] = {
 			"", "nonsense", "[]", "{}", "{\"themes\":[]}", "{\"themes\":[3]}",

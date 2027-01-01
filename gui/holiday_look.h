@@ -67,6 +67,9 @@ public:
 	/** Give a newly loaded skin the theme's colors. */
 	void dressTheme();
 
+	/** How much of each side of a library this tall the film strips need, or 0. */
+	int filmMargin(int libraryHeight) const;
+
 	void drawMain(Graphics::ManagedSurface &surface, const Common::Rect &area, bool library) override;
 	void drawPanel(Graphics::ManagedSurface &surface, const Common::Rect &panel) override;
 	void drawTileFrame(Graphics::ManagedSurface &surface, const Common::Rect &card, int thickness, const Common::Rect &clip) override;
@@ -83,7 +86,7 @@ private:
 	void playJingle();
 	void updateMusic();
 	/** How much of the background color text needs over a part of the picture. */
-	float washFor(const Common::Rect &area, int width, int height, bool sprites) const;
+	float washFor(const Common::Rect &area, int width, int height, bool sprites, bool logo = false) const;
 	HolidayColor textColor(TextColor id) const;
 
 	HolidayThemes _themes;
@@ -96,14 +99,17 @@ private:
 
 	Picture _background, _frame, _corner;
 	Common::Array<Picture> _effectPictures;
+	Common::Array<Picture> _filmPictures;
 	/** The background at 1/20 of its size, to see how light its parts are. */
 	Picture _sample;
 	/** The background at the overlay's size, for a screen that can't show it behind. */
 	Picture _scaled;
+	Picture _frameScaled;
 
 	Graphics::BackdropHost *_host; ///< The one that has our backdrop
 	bool _libraryShown;
 	float _bandTop, _bandBottom;   ///< The header's end and the footer's start, in screen heights
+	float _filmLeft, _filmRight, _filmSize; ///< The strips' centres, and their width in screen heights, or 0
 	uint32 _lastCheck, _lastSprites, _spritesStart, _lastMusic;
 
 	bool _jinglePlayed;
