@@ -488,8 +488,10 @@ void CSTimeChar::idleTalk() {
 void CSTimeChar::stopFlapping() {
 	_flappingState = 0;
 	removeChr();
-	// FIXME: stupid hardcoded hack for case 5
-	setupAmbientAnims(true);
+	// 0x4292ab in the Windows TIME32.EXE. In case 5, Murasaki goes on writing
+	// once the moon shines in.
+	bool isWriting = _vm->getCase()->getId() == 5 && _scene->getId() == 1 && _vm->_caseVariable[5];
+	setupAmbientAnims(!isWriting);
 }
 
 CSTimeConversation::CSTimeConversation(MohawkEngine_CSTime *vm, uint id) : _vm(vm), _id(id) {

@@ -2135,8 +2135,13 @@ void CSTimeCarmenNote::addPiece(uint16 piece, uint16 speech) {
 	// Get the Good Guide to say something.
 	if (i == 2)
 		speech = 9900; // Found the third piece.
-	if (speech != 0xffff)
+	if (speech != 0xffff) {
+		// In case 5's winter house, the Good Guide stays behind the guard, who
+		// gives us the note (0x437f62 in the Windows TIME32.EXE).
+		if (_vm->getCase()->getId() == 5 && _vm->getCase()->getCurrScene()->getId() == 4)
+			_vm->addEvent(CSTimeEvent(kCSTimeEventSetInsertBeforeChar, 1, 0xffff));
 		_vm->addEvent(CSTimeEvent(kCSTimeEventCharStartFlapping, _vm->getCase()->getCurrScene()->getHelperId(), speech));
+	}
 
 	// Remove the note feature, if any.
 	uint16 noteFeatureId = _vm->getCase()->getNoteFeatureId(piece);
@@ -2148,12 +2153,7 @@ void CSTimeCarmenNote::addPiece(uint16 piece, uint16 speech) {
 	if (i != 2)
 		return;
 
-	// TODO: special-casing for case 5
-
 	_vm->addEvent(CSTimeEvent(kCSTimeEventCharPlayNIS, _vm->getCase()->getCurrScene()->getHelperId(), 3));
-
-	// TODO: special-casing for case 5
-
 	_vm->addEvent(CSTimeEvent(kCSTimeEventCharStartFlapping, _vm->getCase()->getCurrScene()->getHelperId(), 9901));
 	_vm->addEvent(CSTimeEvent(kCSTimeEventActivateCuffs, 0xffff, 0xffff));
 }

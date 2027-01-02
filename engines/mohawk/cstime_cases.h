@@ -90,6 +90,31 @@ protected:
 	void winVote(uint16 sceneChar);
 };
 
+class CSTimeCase5 : public CSTimeCase {
+public:
+	CSTimeCase5(MohawkEngine_CSTime *vm);
+	~CSTimeCase5() override;
+
+	void installExtraPalettes() override;
+	bool checkConvCondition(uint16 conditionId) override;
+	bool checkAmbientCondition(uint16 charId, uint16 ambientId) override;
+	bool checkObjectCondition(uint16 objectId) override;
+	void selectHelpStrings() override;
+	void handleConditionalEvent(const CSTimeEvent &event) override;
+
+protected:
+	void insertEvent(uint16 type, uint16 param1, uint16 param2);
+	void talk(uint16 charId, uint16 speech);
+	void installClothesPalette(uint16 item);
+	bool isWorn(uint16 item);
+	bool isMirrorLit(uint16 mirror);
+	bool isMirrorAt(uint16 mirror, uint16 objectId);
+	void tryMirror(uint16 mirror, uint16 jacket, uint16 lining, uint16 praise, uint16 wrong, uint16 halfWrong);
+	void turnMirror(uint16 mirror, uint16 praise);
+	void refuseMirror(uint16 speech);
+	void putOn(uint16 item);
+};
+
 } // End of namespace Mohawk
 
 #endif
