@@ -230,6 +230,7 @@ public:
 	uint16 findNearestDropHotspot(const CSTimeInventoryObject *invObj, const Common::Point &pos, uint &squareDistance);
 	CSTimeChar *getChar(uint id) { return _chars[id]; }
 	uint16 getHelperId() { return _helperId; }
+	void setHelperId(uint16 id) { _helperId = id; }
 	uint getId() { return _id; }
 
 	// The character or object that the next feature of a character goes
@@ -284,6 +285,8 @@ public:
 	uint16 getNoteFeatureId(uint16 id) { return _noteFeatureId[id]; }
 	// The base id of a scene's art. Some cases have two sets for one scene.
 	virtual uint16 getSceneResourceId(uint sceneId) { return 10000 + 2000 * (sceneId - 1); }
+	// Palettes that go on top of the scene's.
+	virtual void installExtraPalettes() { }
 
 	// Hard-coded per-case logic, implemented in subclasses.
 	virtual bool checkConvCondition(uint16 conditionId) = 0;

@@ -376,6 +376,8 @@ CSTimeCase *MohawkEngine_CSTime::createCase(uint16 id) {
 		return new CSTimeCase3(this);
 	case 4:
 		return new CSTimeCase4(this);
+	case 5:
+		return new CSTimeCase5(this);
 	default:
 		return nullptr;
 	}
@@ -1083,7 +1085,7 @@ void MohawkEngine_CSTime::triggerEvent(CSTimeEvent &event) {
 
 		// This ends the scene change's fade.
 		_case->getCurrScene()->installPalette();
-		// TODO: In case 5, the original also installs palettes 9000 + n here.
+		_case->installExtraPalettes();
 
 		// FIXME: swapCursor(true)
 		break;

@@ -21,6 +21,8 @@
 
 #include "mohawk/cstime_cases.h"
 #include "mohawk/cstime_ui.h"
+#include "mohawk/cstime_view.h"
+#include "mohawk/resource.h"
 
 #include "common/textconsole.h"
 
@@ -1821,6 +1823,465 @@ void CSTimeCase4::winVote(uint16 sceneChar) {
 	talk(kCase4CharLeif, 22761);
 
 	_vm->_caseVariable[kCase4Thing] = kCase4ThingSettled;
+}
+
+// The variables of the fifth case.
+enum {
+	// How each guard's mirror is turned: 0 not touched yet, 1, 2, or 3, which
+	// sends the moonlight on.
+	kCase5SummerMirror = 1,
+	kCase5AutumnMirror = 2,
+	kCase5WinterMirror = 3,
+	kCase5SpringMirror = 4,
+	kCase5MoonIsHere = 5,
+	kCase5MoonSeen = 6,
+	kCase5PoemsSeen = 7,
+	// What the Good Guide wears, by inventory id. 0 is none.
+	kCase5Lining = 8,
+	kCase5Jacket = 9,
+	// The last guard didn't let us touch his mirror.
+	kCase5MirrorRefused = 10
+};
+
+enum {
+	kCase5MirrorTurned = 3
+};
+
+enum {
+	kCase5LavenderJacket = 1,
+	kCase5RedJacket = 3,
+	kCase5GoldJacket = 4,
+	kCase5SilverJacket = 5,
+	kCase5GreenLining = 6,
+	kCase5YellowLining = 7,
+	kCase5BlueLining = 8,
+	kCase5RedLining = 9
+};
+
+enum {
+	kCase5ConvMurasaki = 0,
+	kCase5ConvPoems = 5
+};
+
+enum {
+	// In the guards' houses, scenes 2 to 5.
+	kCase5CharGuard = 1,
+	// In her room, scene 1, and behind the screen, scene 6.
+	kCase5CharMurasaki = 2,
+	kCase5CharScreen = 2
+};
+
+CSTimeCase5::CSTimeCase5(MohawkEngine_CSTime *vm) : CSTimeCase(vm, 5) {
+}
+
+CSTimeCase5::~CSTimeCase5() {
+}
+
+void CSTimeCase5::installExtraPalettes() {
+	// The colors of the Good Guide's jacket and lining (0x42e609).
+	const uint16 *vars = _vm->_caseVariable;
+
+	if (vars[kCase5Jacket])
+		installClothesPalette(vars[kCase5Jacket]);
+	if (vars[kCase5Lining])
+		installClothesPalette(vars[kCase5Lining]);
+}
+
+bool CSTimeCase5::checkConvCondition(uint16 conditionId) {
+	// 0x41e397.
+	switch (conditionId) {
+	case 1:
+		return _vm->_caseVariable[kCase5PoemsSeen] != 0;
+	case 2:
+		// Has the guard stepped in front of his mirror?
+		return !getCurrScene()->getChar(kCase5CharGuard)->_enabled;
+	case 3:
+		return !_vm->getInterface()->getCarmenNote()->havePiece(1);
+	default:
+		break;
+	}
+
+	return true;
+}
+
+bool CSTimeCase5::checkAmbientCondition(uint16 charId, uint16 ambientId) {
+	// 0x41e645. Murasaki writes again once the moon shines in.
+	if (_currScene == 1 && charId == kCase5CharMurasaki) {
+		if (ambientId == 0)
+			return !_vm->_caseVariable[kCase5MoonIsHere];
+		if (ambientId == 1)
+			return _vm->_caseVariable[kCase5MoonIsHere] != 0;
+	}
+
+	return true;
+}
+
+bool CSTimeCase5::checkObjectCondition(uint16 objectId) {
+	// 0x41e6ba.
+	const uint16 *vars = _vm->_caseVariable;
+
+	switch (_currScene) {
+	case 1:
+		// The moonlight, and the first note piece.
+		if (objectId == 0)
+			return vars[kCase5MoonIsHere] != 0;
+		if (objectId == 1)
+			return getCurrScene()->getHotspot(3).state > 0;
+		break;
+
+	case 2:
+		return isMirrorAt(kCase5SummerMirror, objectId);
+
+	case 3:
+	case 4:
+	case 5: {
+		// The first three show the mirror with moonlight on it, and the other
+		// three without.
+		uint16 mirror = _currScene - 1;
+		if (isMirrorLit(mirror) != (objectId < 3))
+			return false;
+		return isMirrorAt(mirror, objectId);
+	}
+
+	case 6:
+		// The clothes on the racks, and on the hook one of the two.
+		if (objectId == 16)
+			return vars[kCase5Lining] && !vars[kCase5Jacket];
+		if (objectId > 10 && objectId < 16)
+			return vars[kCase5Jacket] && !vars[kCase5Lining] && objectId == vars[kCase5Jacket] + 10;
+		return !isWorn(objectId);
+
+	case 7:
+		// The moonlight between the houses.
+		for (uint16 mirror = kCase5SummerMirror; mirror <= kCase5SpringMirror && mirror <= objectId; mirror++)
+			if (vars[mirror] != kCase5MirrorTurned)
+				return false;
+		return true;
+
+	case 8:
+		// The third note piece, and the clothes on the racks.
+		if (objectId == 0)
+			return !_vm->getInterface()->getCarmenNote()->havePiece(2);
+		return !isWorn(objectId);
+
+	default:
+		break;
+	}
+
+	return true;
+}
+
+void CSTimeCase5::selectHelpStrings() {
+	// 0x41e41a.
+	const uint16 *vars = _vm->_caseVariable;
+	CSTimeHelp *help = _vm->getInterface()->getHelp();
+	CSTimeCarmenNote *note = _vm->getInterface()->getCarmenNote();
+
+	if (!_conversations[kCase5ConvMurasaki]->getAsked(0, 2)) {
+		// Should talk to Murasaki.
+		help->addQaR(10, 50);
+	} else if (!vars[kCase5MoonIsHere]) {
+		bool seenHouse = false;
+		for (uint i = 2; i <= 5; i++)
+			if (_scenes[i - 1]->_visitCount)
+				seenHouse = true;
+
+		if (!seenHouse) {
+			// Should go outside.
+			help->addQaR(11, 51);
+		} else {
+			// Should use the mirrors, the summer house's first.
+			help->addQaR(12, 52);
+			if (help->getAsked(12) && vars[kCase5SummerMirror] != kCase5MirrorTurned)
+				help->addQaR(13, 53);
+
+			if (_currScene >= 2 && _currScene <= 5 && !getCurrScene()->getChar(kCase5CharGuard)->_enabled) {
+				help->addQaR(14, 54);
+			} else if (vars[kCase5MirrorRefused]) {
+				if (!vars[kCase5PoemsSeen])
+					help->addQaR(21, 61);
+				else
+					help->addQaR(22, 62);
+			}
+		}
+
+		if (_currScene == 6)
+			help->addQaR(15, 55);
+	} else {
+		// The note, and then the thief.
+		if (!note->havePiece(0))
+			help->addQaR(16, 56);
+		else if (!note->havePiece(1))
+			help->addQaR(17, 57);
+		else if (!note->havePiece(2))
+			help->addQaR(18, 58);
+		else
+			help->addQaR(19, 59);
+
+		if (_currScene == 8)
+			help->addQaR(20, 60);
+	}
+
+	help->addQaR(99, 0);
+}
+
+void CSTimeCase5::handleConditionalEvent(const CSTimeEvent &event) {
+	// 0x41ea22. (Events are added at the front backwards, so read each part
+	// from the bottom up.)
+	uint16 *vars = _vm->_caseVariable;
+	uint16 helper = getCurrScene()->getHelperId();
+
+	switch (event.param2) {
+	case 0:
+		// Coming back to Murasaki's room.
+		if (!vars[kCase5MoonIsHere]) {
+			if (getCurrScene()->_visitCount == 2 || _vm->_rnd->getRandomNumberRng(0, 3) == 0)
+				talk(kCase5CharMurasaki, _vm->_rnd->getRandomNumberRng(0, 1) ? 10556 : 10563);
+		} else if (!vars[kCase5MoonSeen]) {
+			vars[kCase5MoonSeen] = 1;
+			talk(0, 10353);
+			talk(kCase5CharMurasaki, 10561);
+		}
+		insertEvent(kCSTimeEventInitScene, event.param1, event.param2);
+		insertEvent(kCSTimeEventHelperSetupRestPos, event.param1, event.param2);
+		break;
+
+	case 1:
+		// Talking to Murasaki.
+		if (!vars[kCase5MoonIsHere])
+			insertEvent(kCSTimeEventStartConversation, kCase5CharMurasaki, kCase5ConvMurasaki);
+		else
+			talk(kCase5CharMurasaki, 10502);
+		break;
+
+	case 2:
+		// Her mirror.
+		if (!vars[kCase5MoonIsHere])
+			talk(kCase5CharMurasaki, 10501);
+		else
+			talk(0, 10306);
+		break;
+
+	case 3:
+		// Her poems.
+		insertEvent(kCSTimeEventStartConversation, kCase5CharMurasaki, kCase5ConvPoems);
+		if (!vars[kCase5PoemsSeen]) {
+			vars[kCase5PoemsSeen] = 1;
+			talk(helper, 10304);
+		} else {
+			talk(helper, 10307);
+		}
+		break;
+
+	case 4:
+		// Her wardrobe, which has light enough to search once the moon's here.
+		insertEvent(kCSTimeEventNewScene, event.param1, vars[kCase5MoonIsHere] ? 8 : 6);
+		if (!_scenes[5]->_visitCount)
+			talk(kCase5CharMurasaki, 10553);
+		break;
+
+	case 5:
+		// Going outside. We have to know what she needs, and be dressed for it.
+		if (!_conversations[kCase5ConvMurasaki]->getAsked(0, 2))
+			talk(helper, 10355);
+		else if (!vars[kCase5Jacket])
+			talk(kCase5CharMurasaki, 10562);
+		else
+			insertEvent(kCSTimeEventNewScene, event.param1, 7);
+		break;
+
+	case 6:
+		tryMirror(kCase5SummerMirror, kCase5RedJacket, kCase5YellowLining, 12551, 12553, 12554);
+		break;
+
+	case 7:
+		tryMirror(kCase5AutumnMirror, kCase5GoldJacket, kCase5GreenLining, 14551, 14553, 14554);
+		break;
+
+	case 8:
+		tryMirror(kCase5WinterMirror, kCase5SilverJacket, kCase5RedLining, 16551, 16554, 16555);
+		break;
+
+	case 9:
+		tryMirror(kCase5SpringMirror, kCase5LavenderJacket, kCase5BlueLining, 18551, 18553, 18554);
+		break;
+
+	case 10:
+		// Behind the screen, the Good Guide has changed.
+		installExtraPalettes();
+		break;
+
+	case 11:
+		putOn(event.param1);
+		break;
+
+	case 12:
+		if (_vm->_rnd->getRandomNumberRng(0, 4) == 0)
+			talk(0, 22351);
+		break;
+
+	default:
+		error("unknown Conditional Event type %d for case 5", event.param2);
+	}
+}
+
+void CSTimeCase5::insertEvent(uint16 type, uint16 param1, uint16 param2) {
+	_vm->insertEventAtFront(CSTimeEvent(type, param1, param2));
+}
+
+void CSTimeCase5::talk(uint16 charId, uint16 speech) {
+	insertEvent(kCSTimeEventCharStartFlapping, charId, speech);
+}
+
+void CSTimeCase5::installClothesPalette(uint16 item) {
+	Common::SeekableReadStream *stream = _vm->getResource(ID_TPAL, 9000 + item);
+	_vm->getView()->setColors(stream);
+	delete stream;
+}
+
+bool CSTimeCase5::isWorn(uint16 item) {
+	return item && (item == _vm->_caseVariable[kCase5Lining] || item == _vm->_caseVariable[kCase5Jacket]);
+}
+
+bool CSTimeCase5::isMirrorLit(uint16 mirror) {
+	// The moon shines into the summer house, and from there from one house to
+	// the next.
+	for (uint16 i = kCase5SummerMirror; i < mirror; i++)
+		if (_vm->_caseVariable[i] != kCase5MirrorTurned)
+			return false;
+
+	return true;
+}
+
+bool CSTimeCase5::isMirrorAt(uint16 mirror, uint16 objectId) {
+	// 0x41e309. A mirror nobody has touched looks like position 1.
+	uint16 position = _vm->_caseVariable[mirror];
+	return (objectId % 3) + 1 == (position ? position : 1);
+}
+
+void CSTimeCase5::tryMirror(uint16 mirror, uint16 jacket, uint16 lining, uint16 praise, uint16 wrong, uint16 halfWrong) {
+	bool jacketFits = _vm->_caseVariable[kCase5Jacket] == jacket;
+	bool liningFits = _vm->_caseVariable[kCase5Lining] == lining;
+
+	if (jacketFits && liningFits)
+		turnMirror(mirror, praise);
+	else
+		refuseMirror((jacketFits || liningFits) ? halfWrong : wrong);
+}
+
+void CSTimeCase5::turnMirror(uint16 mirror, uint16 praise) {
+	// 0x41dfb6.
+	uint16 *vars = _vm->_caseVariable;
+	bool lit = isMirrorLit(mirror);
+	bool first = !vars[mirror];
+
+	vars[kCase5MirrorRefused] = 0;
+	if (first)
+		vars[mirror] = 1;
+	uint16 oldPosition = vars[mirror];
+	vars[mirror] = (oldPosition % 3) + 1;
+
+	// The summer house only has the three with moonlight.
+	uint16 base = lit ? 0 : 3;
+	insertEvent(kCSTimeEventPlaySound, 0xffff, 10150);
+	insertEvent(kCSTimeEventAddFeature, 0xffff, base + vars[mirror] - 1);
+	if (lit)
+		insertEvent(kCSTimeEventSetInsertBeforeChar, kCase5CharGuard, 0xffff);
+	insertEvent(kCSTimeEventDisableFeature, 0xffff, base + oldPosition - 1);
+
+	if (first)
+		talk(kCase5CharGuard, praise);
+
+	if (!getCurrScene()->getChar(0)->_enabled) {
+		insertEvent(kCSTimeEventCharPlayNIS, 0, 1);
+		insertEvent(kCSTimeEventCharSetState, 0, 1);
+	}
+
+	vars[kCase5MoonIsHere] = isMirrorLit(kCase5SpringMirror + 1) ? 1 : 0;
+	// TODO: The music of scenes 1 to 7 changes to 10101, plus 2000 for each
+	// mirror that's turned the right way.
+}
+
+void CSTimeCase5::refuseMirror(uint16 speech) {
+	// 0x41ddc0. The guard steps in front of his mirror.
+	_vm->_caseVariable[kCase5MirrorRefused] = 1;
+
+	insertEvent(kCSTimeEventCharPlayNIS, 0, 0);
+	insertEvent(kCSTimeEventSetInsertBeforeChar, kCase5CharGuard, 0);
+	insertEvent(kCSTimeEventCharSetState, 0, 0);
+	talk(kCase5CharGuard, speech);
+	insertEvent(kCSTimeEventCharPlayNIS, kCase5CharGuard, 0);
+	if (!getCurrScene()->getChar(kCase5CharGuard)->_enabled)
+		insertEvent(kCSTimeEventCharPlayNIS, kCase5CharGuard, 1);
+	else
+		insertEvent(kCSTimeEventCharSetState, kCase5CharGuard, 0);
+	insertEvent(kCSTimeEventCharPlayNIS, 0, 1);
+	insertEvent(kCSTimeEventSetInsertBeforeChar, kCase5CharGuard, 1);
+	insertEvent(kCSTimeEventCharSetState, 0, 1);
+}
+
+void CSTimeCase5::putOn(uint16 item) {
+	// A jacket or a lining for the Good Guide, who changes once there's one of
+	// each. Until then it hangs on the hook.
+	uint16 *vars = _vm->_caseVariable;
+	bool isJacket = item < kCase5GreenLining;
+	uint16 worn = isJacket ? kCase5Jacket : kCase5Lining;
+	uint16 other = isJacket ? kCase5Lining : kCase5Jacket;
+
+	if (vars[worn] && !vars[other]) {
+		// Two of the same won't do. It goes back on its rack.
+		talk(1, 20359);
+		if (!isJacket)
+			insertEvent(kCSTimeEventWait, 1, 250);
+		insertEvent(kCSTimeEventAddFeature, 1, item);
+		_vm->addEvent(CSTimeEvent(kCSTimeEventEnableHotspot, 1, item));
+		return;
+	}
+
+	uint16 oldItem = vars[worn];
+	vars[worn] = item;
+
+	if (!vars[kCase5Jacket]) {
+		installClothesPalette(item);
+		talk(1, 30115);
+		insertEvent(kCSTimeEventAddFeature, 1, 16);
+		return;
+	}
+	if (!vars[kCase5Lining]) {
+		talk(1, 30114);
+		insertEvent(kCSTimeEventAddFeature, 1, item + 10);
+		return;
+	}
+
+	if (_vm->_rnd->getRandomNumberRng(0, 1))
+		talk(0, 20354 + _vm->_rnd->getRandomNumberRng(0, 4));
+	insertEvent(kCSTimeEventWait, 0, 250);
+	if (oldItem) {
+		insertEvent(kCSTimeEventAddFeature, 0, oldItem);
+		insertEvent(kCSTimeEventEnableHotspot, 0, oldItem);
+	}
+	insertEvent(kCSTimeEventAddFeature, 0, 17);
+	insertEvent(kCSTimeEventCharPlayNIS, kCase5CharScreen, 0);
+	insertEvent(kCSTimeEventCondition, kCase5CharScreen, 10);
+
+	CSTimeScene *scene = getCurrScene();
+	if (!scene->getChar(0)->_unknown2) {
+		// From now on, here and in Murasaki's room, the Good Guide is the one
+		// in the kimono.
+		scene->setHelperId(0);
+		_scenes[0]->setHelperId(0);
+		_scenes[0]->getChar(1)->_unknown2 = 0;
+		_scenes[0]->getChar(0)->_unknown2 = 1;
+		insertEvent(kCSTimeEventCharSetupRestPos, 0, 10);
+		insertEvent(kCSTimeEventRemoveChar, 1, 10);
+		insertEvent(kCSTimeEventUnknown26, 1, 10);
+		insertEvent(kCSTimeEventUnknown25, 0, 10);
+		insertEvent(kCSTimeEventDisableFeature, 0, vars[kCase5Jacket] + 10);
+		insertEvent(kCSTimeEventDisableFeature, 0, 16);
+	}
+
+	insertEvent(kCSTimeEventCharPlayNIS, kCase5CharScreen, 1);
+	insertEvent(kCSTimeEventDisableFeature, kCase5CharScreen, 17);
 }
 
 } // End of namespace Mohawk
