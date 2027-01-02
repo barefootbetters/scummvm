@@ -53,4 +53,8 @@ public final class TestFeatures {
 	public static void removePackages(Activity activity, String ids) {
 		Packages.removePackages(activity, ids);
 	}
+
+	/** Runs just before RetroArch starts with its one game: the guide's panel is for test builds. */
+	public static void onRetroArchStart(Context context) {
+	}
 }

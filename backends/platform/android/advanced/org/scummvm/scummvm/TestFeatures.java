@@ -7,6 +7,7 @@ import android.view.KeyEvent;
 
 import org.scummvm.scummvm.advanced.AdvancedMode;
 import org.scummvm.scummvm.advanced.Packages;
+import org.scummvm.scummvm.retro.RetroGuideService;
 
 import java.io.File;
 
@@ -52,5 +53,10 @@ public final class TestFeatures {
 	/** The library deletes downloaded packages (ids, one per line); saves are kept. */
 	public static void removePackages(Activity activity, String ids) {
 		Packages.removePackages(activity, ids);
+	}
+
+	/** Runs just before RetroArch starts with its one game: the guide's panel. */
+	public static void onRetroArchStart(Context context) {
+		RetroGuideService.start(context);
 	}
 }
