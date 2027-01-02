@@ -128,6 +128,10 @@ final class BookList {
 		Log.i(ScummVM.LOG_TAG, "BookList: " + books.length() + " book(s) installed");
 	}
 
+	static boolean isRetroArch(String appId) {
+		return RETROARCH.equals(appId);
+	}
+
 	/** What starts a listed book; null for any other app, or when it isn't installed */
 	static Intent launchIntent(Context context, String appId) {
 		if (RETROARCH.equals(appId))

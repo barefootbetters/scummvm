@@ -2895,6 +2895,8 @@ public class ScummVMActivity extends Activity {
 			Log.i(ScummVM.LOG_TAG, "openUrl: " + appId + " isn't an installed book");
 			return false;
 		}
+		if (BookList.isRetroArch(appId))
+			TestFeatures.onRetroArchStart(this);
 		try {
 			startActivity(intent);
 			return true;

@@ -2,6 +2,11 @@
 <!-- Merged into the debug (test) build only. The release build has no advanced mode.
      The install screen both builds have is in dists/android/AndroidManifest.xml. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+	<!-- The Castlevania guide's panel over RetroArch (retro/RetroGuideService).
+	     A person still has to turn on "display over other apps". -->
+	<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+	<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 	<!-- Lets PackagesActivity tell a real share target from the TV framework's stub -->
 	<queries>
 		<intent>
@@ -16,5 +21,13 @@
 			android:configChanges="orientation|keyboard|keyboardHidden|navigation|screenSize|smallestScreenSize|screenLayout"
 			android:exported="false"
 			android:theme="@android:style/Theme.DeviceDefault" />
+		<service
+			android:name="org.scummvm.scummvm.retro.RetroGuideService"
+			android:exported="false"
+			android:foregroundServiceType="specialUse">
+			<property
+				android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+				android:value="Shows a game guide beside a game running in RetroArch" />
+		</service>
 	</application>
 </manifest>
