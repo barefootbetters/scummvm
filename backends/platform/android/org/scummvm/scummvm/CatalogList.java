@@ -60,6 +60,8 @@ final class CatalogList {
 	private static final int MAX_ART_SIDE = 8192;
 	// Covers are kept at the size the launcher's own have
 	private static final int ART_WIDTH = 512;
+	// How many new covers the launcher is shown at a time: two rows
+	private static final int ART_BATCH = 8;
 
 	private static final Pattern ID = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
 	private static final String PLAY_PAGE = "https://play.google.com/store/apps/details?id=";
@@ -132,7 +134,7 @@ final class CatalogList {
 				games = saved(dir);
 			if (games != null) {
 				write(context, filesDir, games);
-				if (fetched && fetchArt(dir, games))
+				if (fetched && fetchArt(context, filesDir, games))
 					write(context, filesDir, games);
 			}
 		} catch (JSONException e) {
@@ -280,10 +282,11 @@ final class CatalogList {
 	}
 
 	/** Fetches the covers that aren't here and deletes those no longer listed; true if one came */
-	private static boolean fetchArt(File dir, JSONArray games) throws JSONException {
-		File art = new File(dir, ART);
+	private static boolean fetchArt(Context context, File filesDir, JSONArray games) throws JSONException {
+		File art = new File(new File(filesDir, FOLDER), ART);
 		Set<String> named = new HashSet<>();
 		boolean came = false;
+		int unshown = 0;
 		for (int i = 0; i < games.length(); i++) {
 			JSONObject g = games.getJSONObject(i);
 			String url = g.getString("arturl");
@@ -299,7 +302,14 @@ final class CatalogList {
 			}
 			try {
 				// Not following a redirect, which could lead to any host
-				came |= StoreList.write(art, name, toCover(StoreList.download(url, MAX_ART_BYTES, false)));
+				if (StoreList.write(art, name, toCover(StoreList.download(url, MAX_ART_BYTES, false)))) {
+					came = true;
+					// A long list's covers take a while: show them as they come
+					if (++unshown == ART_BATCH) {
+						write(context, filesDir, games);
+						unshown = 0;
+					}
+				}
 			} catch (IOException e) {
 				Log.w(ScummVM.LOG_TAG, "CatalogList: no cover for " + g.getString("id") + ": " + e.getMessage());
 			}
