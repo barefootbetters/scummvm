@@ -1,9 +1,11 @@
 package org.scummvm.scummvm;
 
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.os.Environment;
 import android.util.Log;
 
 import org.json.JSONArray;
@@ -22,6 +24,11 @@ import java.util.Arrays;
  * Open tiles. A book is an app of its own: Classics lists it and starts it as
  * a home screen would, and shares nothing else with it.
  *
+ * A game that runs in RetroArch gets an Open tile too, when RetroArch is
+ * installed: Classics starts RetroArch and names the core, the game and the
+ * settings file to use (CL-022). Those files are RetroArch's, out of our
+ * reach, so the tile can't tell whether they're there.
+ *
  * The launcher reads books/installed.json under the app's files and notices
  * when it changes.
  */
@@ -35,6 +42,19 @@ final class BookList {
 	private static final String[][] BOOKS = {
 		{ "com.barefootbetters.storybook.spike", "storybook", "aesops-fables" },
 	};
+
+	// RetroArch's 32-bit Android app, and what its activity takes to start a game
+	private static final String RETROARCH = "com.retroarch.ra32";
+	private static final String RETROARCH_ACTIVITY = "com.retroarch.browser.retroactivity.RetroActivityFuture";
+
+	// The one game that runs there. Its folder is under RetroArch's own
+	// external files; the core is where RetroArch installs cores
+	private static final String RETRO_TITLE = "Castlevania: Symphony of the Night";
+	private static final String RETRO_ENGINE = "playstation";
+	private static final String RETRO_GAME = "castlevania-symphony-of-the-night";
+	private static final String RETRO_FOLDER = "sotn";
+	private static final String RETRO_DISC = "Castlevania - Symphony of the Night (USA).cue";
+	private static final String RETRO_CORE = "pcsx_rearmed_libretro_android.so";
 
 	private BookList() {
 	}
@@ -62,6 +82,14 @@ final class BookList {
 				o.put("appid", book[0]);
 				o.put("engineid", book[1]);
 				o.put("gameid", book[2]);
+				books.put(o);
+			}
+			if (retroArchIntent(context) != null) {
+				JSONObject o = new JSONObject();
+				o.put("title", RETRO_TITLE);
+				o.put("appid", RETROARCH);
+				o.put("engineid", RETRO_ENGINE);
+				o.put("gameid", RETRO_GAME);
 				books.put(o);
 			}
 			JSONObject root = new JSONObject();
@@ -102,6 +130,8 @@ final class BookList {
 
 	/** What starts a listed book; null for any other app, or when it isn't installed */
 	static Intent launchIntent(Context context, String appId) {
+		if (RETROARCH.equals(appId))
+			return retroArchIntent(context);
 		for (String[] book : BOOKS) {
 			if (!book[0].equals(appId))
 				continue;
@@ -110,6 +140,32 @@ final class BookList {
 			return intent != null ? intent : pm.getLaunchIntentForPackage(appId);
 		}
 		return null;
+	}
+
+	/** What starts the game in RetroArch; null when RetroArch isn't installed */
+	private static Intent retroArchIntent(Context context) {
+		ApplicationInfo info;
+		try {
+			info = context.getPackageManager().getApplicationInfo(RETROARCH, 0);
+		} catch (PackageManager.NameNotFoundException e) {
+			return null;
+		}
+		if (!info.enabled)
+			return null;
+		String storage = Environment.getExternalStorageDirectory().getAbsolutePath();
+		String files = storage + "/Android/data/" + RETROARCH + "/files";
+		String folder = files + "/" + RETRO_FOLDER;
+		// The same values RetroArch's own start screen passes
+		return new Intent(Intent.ACTION_MAIN)
+			.setComponent(new ComponentName(RETROARCH, RETROARCH_ACTIVITY))
+			.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+			.putExtra("ROM", folder + "/" + RETRO_DISC)
+			.putExtra("LIBRETRO", info.dataDir + "/cores/" + RETRO_CORE)
+			.putExtra("CONFIGFILE", folder + "/retroarch.cfg")
+			.putExtra("DATADIR", info.dataDir)
+			.putExtra("APK", info.sourceDir)
+			.putExtra("SDCARD", storage)
+			.putExtra("EXTERNAL", files);
 	}
 
 	private static boolean sameContent(File file, byte[] bytes) {

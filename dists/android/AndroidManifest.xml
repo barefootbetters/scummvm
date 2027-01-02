@@ -53,6 +53,8 @@
 	<queries>
 		<!-- Storybooks the library lists and opens (BookList.java) -->
 		<package android:name="com.barefootbetters.storybook.spike" />
+		<!-- RetroArch, for the game it runs (BookList.java) -->
+		<package android:name="com.retroarch.ra32" />
 		<intent>
 			<action android:name="android.intent.action.TTS_SERVICE" />
 		</intent>
