@@ -141,6 +141,9 @@ struct HolidayTheme {
 	int priority;
 	HolidayVariant secular;
 	HolidayVariant faith;
+
+	/** Its dates this year, or next year's once they're over. */
+	void getNextDates(const HolidayDate &today, HolidayDate &first, HolidayDate &last) const;
 };
 
 /** The themes a packaged app ships, from its holiday/themes.json. */

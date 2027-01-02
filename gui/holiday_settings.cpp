@@ -336,6 +336,12 @@ float solidEnough(const HolidayColor &color, const HolidayColor &text, const Hol
 	return 1;
 }
 
+void HolidayTheme::getNextDates(const HolidayDate &today, HolidayDate &first, HolidayDate &last) const {
+	const int year = to.dayNumber(today.year) < today.dayNumber() ? today.year + 1 : today.year;
+	first = HolidayDate::fromDayNumber(from.dayNumber(year));
+	last = HolidayDate::fromDayNumber(to.dayNumber(year));
+}
+
 const HolidayTheme *HolidayThemes::findTheme(const HolidayDate &date) const {
 	const int day = date.dayNumber();
 	const HolidayTheme *found = nullptr;

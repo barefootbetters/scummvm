@@ -36,6 +36,7 @@ struct HolidayDate {
 
 	/** Days since 1 January 1970, so that dates can be compared and added to. */
 	int dayNumber() const;
+	static HolidayDate fromDayNumber(int number);
 	bool isValid() const;
 	/** Read a "2026-12-25". @return an invalid date if it isn't one */
 	static HolidayDate parse(const Common::String &text);

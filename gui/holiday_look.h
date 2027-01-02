@@ -65,6 +65,13 @@ public:
 	void tick();
 	/** Pick the theme again, as the day or the settings may have changed. */
 	void refresh();
+	/**
+	 * Show a theme whatever the day and the settings, until stopPreview().
+	 * Nothing is saved.
+	 */
+	void preview(const Common::String &id, HolidayStyle style);
+	void stopPreview();
+	HolidayDate getDate() const;
 	/** Give a newly loaded skin the theme's colors. */
 	void dressTheme();
 
@@ -131,6 +138,8 @@ private:
 
 	Common::String _key;
 	HolidayVariant _look;
+	Common::String _previewId; ///< The theme being previewed, or ""
+	HolidayStyle _previewStyle;
 
 	Picture _background, _frame, _corner;
 	Common::Array<Picture> _effectPictures;

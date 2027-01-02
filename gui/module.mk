@@ -31,6 +31,7 @@ MODULE_OBJS := \
 	holiday_calendar.o \
 	holiday_dialog.o \
 	holiday_look.o \
+	holiday_preview.o \
 	holiday_settings.o \
 	imagealbum-dialog.o \
 	launcher.o \

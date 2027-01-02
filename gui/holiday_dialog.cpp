@@ -33,6 +33,7 @@
 #include "gui/birthday_dialog.h"
 #include "gui/gui-manager.h"
 #include "gui/holiday_look.h"
+#include "gui/holiday_preview.h"
 #include "gui/ThemeEval.h"
 #include "gui/widget.h"
 
@@ -44,6 +45,7 @@ namespace GUI {
 
 enum {
 	kHolidayStyleCmd = 'HSTY',
+	kPreviewHolidaysCmd = 'HPRE',
 	kChooseHolidaysCmd = 'HCHO',
 	kHolidaySwitchCmd = 'HSWI',
 	kSideArtCmd = 'HSID',
@@ -164,6 +166,8 @@ HolidayDialog::HolidayDialog()
 	// I18N: A holiday style: the Nativity, the Resurrection, harvest, gratitude
 	_styles.push_back(new HolidayStyleWidget(this, _styleGroup, kHolidayStyleFaith, _("Traditional/Faith Holidays"), _themes.getPreview(kHolidayStyleFaith)));
 
+	// I18N: Button that opens a screen to look through every holiday's look
+	_previewButton = new ButtonWidget(this, 0, 0, 1, 1, _("Preview the holidays"), Common::U32String(), kPreviewHolidaysCmd);
 	// I18N: Button that opens a list of holidays to switch on or off
 	_holidaysButton = new ButtonWidget(this, 0, 0, 1, 1, _("Choose holidays"), Common::U32String(), kChooseHolidaysCmd);
 	// I18N: Whether the holiday theme also fills the empty space left and right of a game
@@ -215,8 +219,11 @@ void HolidayDialog::reflowLayout() {
 	}
 	y += cardH + gap;
 
-	_holidaysButton->setPos(area.left, y);
 	// Under all three pictures, so that Down from any of them leads to it
+	_previewButton->setPos(area.left, y);
+	_previewButton->setSize(area.width(), buttonH);
+	y += buttonH + gap;
+	_holidaysButton->setPos(area.left, y);
 	_holidaysButton->setSize(area.width(), buttonH);
 	y += buttonH + gap;
 
@@ -262,6 +269,12 @@ void HolidayDialog::handleCommand(CommandSender *sender, uint32 cmd, uint32 data
 	case kFamilyBirthdaysCmd: {
 		FamilyBirthdaysDialog family;
 		family.runModal();
+		break;
+	}
+	case kPreviewHolidaysCmd: {
+		const HolidayStyle style = (HolidayStyle)_styleGroup->getValue();
+		HolidayPreviewDialog preview(_themes, style == kHolidayStyleBasic ? kDefaultHolidayStyle : style);
+		preview.runModal();
 		break;
 	}
 	case kChooseHolidaysCmd: {

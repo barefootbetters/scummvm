@@ -24,6 +24,7 @@
 
 #include "gui/dialog.h"
 #include "gui/widgets/scrollbar.h"
+#include "common/platform.h"
 #include "common/str.h"
 
 #include "image/bmp.h"
@@ -56,6 +57,11 @@ enum {
 	// An Open tile asks for its storybook's app
 	kOpenBookCmd = 'BOOK'
 };
+
+/** A picture from the icon set, or null if it isn't there. The size is for an SVG. */
+Common::SharedPtr<Graphics::ManagedSurface> loadSurfaceFromFile(const Common::String &name, int renderWidth = 0, int renderHeight = 0);
+/** Scale a picture to fit in a space, with its own proportions. */
+Common::SharedPtr<Graphics::ManagedSurface> scaleGfx(Common::SharedPtr<Graphics::ManagedSurface> &gfx, int w, int h, bool filtering);
 
 /* GridItemInfo */
 struct GridItemInfo {
